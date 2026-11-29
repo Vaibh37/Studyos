@@ -1,3 +1,5 @@
+import { hasNativeFocus } from "../services/nativeFocus";
+import { AndroidPermissionSettings } from "../components/AndroidPermissionSetup";
 import { scrollWorkspaceToTop } from "../services/workspaceScroll";
 import { clearDecks, exportDecks, restoreDecks } from "../services/flashcards";
 import { applyTheme, readTheme, saveTheme, ILLUSTRATED_THEMES } from "../services/theme";
@@ -3278,7 +3280,7 @@ function Settings() {
           ================================================ */}
 
           {activeSection ===
-            "notifications" && (
+            "notifications" && (hasNativeFocus() ? <AndroidPermissionSettings /> :
             <section className="settings-v2-section-stack">
 
               <div className="settings-v2-panel">

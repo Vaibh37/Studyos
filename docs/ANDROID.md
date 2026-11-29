@@ -130,10 +130,13 @@ controller reconciles newer device control revisions on reopening; signed-in
 sessions still use the existing verified start/save endpoints. A notification
 never claims XP or a saved record, and an uncertain save remains recoverable.
 
-- Start a Focus session and allow notifications. Use **Enable precise background
-  alerts** while a session is active to grant Android's Alarms & reminders
-  special access if required. Without it, the deadline is still retained but
-  Android may delay the completion alert.
+- In v1.9.1 and later, notification and precise-alarm access are offered once
+  in the Android setup popup before the workspace opens. Users may opt out
+  of either permission, or skip setup completely. Android owns the actual
+  system permission screens; StudyOS opens them sequentially. Update or revoke
+  permissions later under **Settings → Notifications → Android permissions**.
+  Without precise alarms, the deadline is still retained but Android may
+  delay the completion alert. Focus itself never asks for permissions.
 - Add the **StudyOS Focus** widget through the Android launcher. Start Focus
   opens the real Focus page. Pause/Resume work directly in the widget.
 - Tap **Finish in app** or **Review** to open the timer and save through the

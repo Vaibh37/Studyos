@@ -13,6 +13,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import org.json.JSONObject;
@@ -44,13 +46,21 @@ public class NativeFocus extends Plugin {
         NativeFocus plugin = active.get();
         if (plugin != null) plugin.getActivity().runOnUiThread(() -> plugin.notifyListeners("changed", new JSObject()));
     }
-    private static JSObject response(Context c, JSONObject state) {
+    private static JSObject permissions(Context c) {
         JSObject result = new JSObject();
-        result.put("state", NativeFocusState.isActive(state) ? state : JSONObject.NULL);
         result.put("exactAllowed", NativeFocusState.exactAllowed(c));
         NotificationManager manager = c.getSystemService(NotificationManager.class);
         result.put("notificationsAllowed", manager != null && manager.areNotificationsEnabled());
         return result;
+    }
+    private static JSObject response(Context c, JSONObject state) {
+        JSObject result = permissions(c);
+        result.put("state", NativeFocusState.isActive(state) ? state : JSONObject.NULL);
+        return result;
+    }
+    // Device permission status is available regardless of sign-in.
+    @PluginMethod public void getPermissionStatus(PluginCall call) {
+        call.resolve(permissions(getContext()));
     }
     @PluginMethod public void setScope(PluginCall call) {
         NativeFocusState.activate(getContext(), call.getString("scope", ""));
@@ -90,28 +100,49 @@ public class NativeFocus extends Plugin {
             notificationPermission(call);
         } else if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.DENIED &&
             getPermissionState("notifications") != PermissionState.GRANTED) {
-            requestPermissionForAlias("notifications", call, "notificationPermission");
+            getActivity().runOnUiThread(() -> {
+                try { requestPermissionForAlias("notifications", call, "notificationPermission"); }
+                catch (RuntimeException unavailable) { call.reject("Notification permission unavailable"); }
+            });
         } else {
             try {
                 Intent settings = Build.VERSION.SDK_INT >= 26
                     ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName())
                     : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName()));
-                getActivity().startActivity(settings);
-                call.resolve();
+                launchPermissionSettings(call, settings, "Notification settings unavailable");
             } catch (RuntimeException unavailable) { call.reject("Notification settings unavailable"); }
         }
     }
+    private void launchPermissionSettings(PluginCall call, Intent intent, String error) {
+        getActivity().runOnUiThread(() -> {
+            try { startActivityForResult(call, intent, "permissionSettingsResult"); }
+            catch (RuntimeException unavailable) { call.reject(error); }
+        });
+    }
     @PermissionCallback private void notificationPermission(PluginCall call) {
+        finishPermissionRequest(call);
+    }
+    @ActivityCallback private void permissionSettingsResult(PluginCall call, ActivityResult result) {
+        finishPermissionRequest(call);
+    }
+    private void finishPermissionRequest(PluginCall call) {
         NativeFocusState.refresh(getContext());
-        call.resolve();
+        if (call != null) call.resolve(permissions(getContext()));
+    }
+    @PluginMethod public void openAppPermissionSettings(PluginCall call) {
+        try {
+            launchPermissionSettings(call, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getContext().getPackageName())), "App settings unavailable");
+        } catch (RuntimeException unavailable) { call.reject("App settings unavailable"); }
     }
     @PluginMethod public void openExactAlarmSettings(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 31 && !NativeFocusState.exactAllowed(getContext())) {
             try {
-                getActivity().startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                    Uri.parse("package:" + getContext().getPackageName())));
+                launchPermissionSettings(call, new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:" + getContext().getPackageName())), "Alarm settings unavailable");
+                return;
             } catch (RuntimeException unavailable) { call.reject("Alarm settings unavailable"); return; }
         }
-        call.resolve();
+        finishPermissionRequest(call);
     }
 }

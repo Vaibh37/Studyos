@@ -75,6 +75,7 @@ const Contact = lazyPage(
 // APPLICATION SHELL
 // =========================================================
 
+const AndroidPermissionSetup = lazyPage(() => import("./components/AndroidPermissionSetup"));
 const AndroidFirstRunGate = lazyPage(() => import("./components/AndroidFirstRunGate"));
 
 const StudyApp = lazyPage(
@@ -265,9 +266,10 @@ function ProtectedStudyApp() {
   }
 
   const workspace = <StudyApp key={mode === "guest" ? "guest" : `account:${firebaseUser?.uid}`} />;
-  return isAndroidPreview && mode === "guest"
-    ? <AndroidFirstRunGate>{workspace}</AndroidFirstRunGate>
-    : workspace;
+  if (!isAndroidPreview) return workspace;
+  return <AndroidPermissionSetup>
+    {mode === "guest" ? <AndroidFirstRunGate>{workspace}</AndroidFirstRunGate> : workspace}
+  </AndroidPermissionSetup>;
 }
 
 // =========================================================

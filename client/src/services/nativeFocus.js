@@ -35,11 +35,18 @@ function withScope(scope, operation) {
 }
 export const readNativeFocus = scope => withScope(scope, () => plugin.getState({ scope }));
 export const syncNativeFocus = (scope, state) => withScope(scope, () => plugin.sync({ scope, state }));
+// Permission management is independent of the current signed-in Focus run.
+export function readNativeFocusPermissions() {
+  return hasNativeFocus() ? plugin.getPermissionStatus().catch(() => null) : Promise.resolve(null);
+}
 export function enableNativeFocusNotifications() {
-  return hasNativeFocus() ? plugin.enableNotifications().catch(() => {}) : Promise.resolve();
+  return hasNativeFocus() ? plugin.enableNotifications().catch(() => null) : Promise.resolve(null);
 }
 export function openNativeAlarmSettings() {
-  return hasNativeFocus() ? plugin.openExactAlarmSettings().catch(() => {}) : Promise.resolve();
+  return hasNativeFocus() ? plugin.openExactAlarmSettings().catch(() => null) : Promise.resolve(null);
+}
+export function openNativeAppPermissionSettings() {
+  return hasNativeFocus() ? plugin.openAppPermissionSettings().catch(() => null) : Promise.resolve(null);
 }
 export function watchNativeFocus(onChange, onOpen = null) {
   if (!hasNativeFocus()) return () => {};

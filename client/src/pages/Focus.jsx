@@ -1,4 +1,4 @@
-import { focusScope, hasNativeFocus, readNativeFocus, syncNativeFocus, watchNativeFocus, enableNativeFocusNotifications, openNativeAlarmSettings } from "../services/nativeFocus";
+import { focusScope, hasNativeFocus, readNativeFocus, syncNativeFocus, watchNativeFocus } from "../services/nativeFocus";
 import { mergeNativeFocus } from "../services/nativeFocusState";
 import { isAndroidPreview } from "../services/androidPreview";
 import DialogSurface from "../components/DialogSurface";
@@ -330,8 +330,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
   const nativeReconcilingRef = useRef(false);
   const nativeReadPromiseRef = useRef(null);
   const savePendingRef = useRef(false);
-  const [nativeExactAllowed, setNativeExactAllowed] = useState(true);
-  const [nativeNotificationsAllowed, setNativeNotificationsAllowed] = useState(true);
 
 
   // =======================================================
@@ -932,8 +930,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
         if (hasNativeFocus()) {
           const result = await readNativeFocus(nativeScope);
           if (result) {
-            setNativeExactAllowed(result.exactAllowed);
-            setNativeNotificationsAllowed(result.notificationsAllowed);
             saved = mergeNativeFocus(saved, result.state);
           }
           nativeRevisionRef.current = saved.nativeRevision || 0;
@@ -1467,8 +1463,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
   // Only the existing controller saves sessions or awards leaderboard credit.
   nativeApplyRef.current = result => {
     if (!result) return false;
-    setNativeExactAllowed(result.exactAllowed);
-    setNativeNotificationsAllowed(result.notificationsAllowed);
     if (finishInFlightRef.current || savePendingRef.current) {
       if (result.state?.runId === activeRunId) nativeRevisionRef.current = Math.max(nativeRevisionRef.current, result.state.revision || 0);
       return false;
@@ -1870,15 +1864,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
       savePendingRef.current = false;
       setActiveRunId(issuedRunId);
       setCanSavePersonal(false);
-      if (hasNativeFocus()) {
-        try {
-          if (!localStorage.getItem("studyos_native_focus_notification_prompt")) {
-            localStorage.setItem("studyos_native_focus_notification_prompt", "1");
-            void enableNativeFocusNotifications();
-          }
-        } catch {}
-      }
-
       const selectedSubject =
         subjects.find(
           (
@@ -3389,17 +3374,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
 
               </div>
 
-              {hasNativeFocus() && !nativeExactAllowed && status !== "idle" && (
-                <button type="button" className="v2f-secondary-action" onClick={openNativeAlarmSettings}>
-                  Enable precise background alerts
-                </button>
-              )}
-              {hasNativeFocus() && !nativeNotificationsAllowed && (
-                <button type="button" className="v2f-secondary-action" onClick={async () => {
-                  await enableNativeFocusNotifications();
-                  await nativeReadRef.current();
-                }}>Enable timer notifications</button>
-              )}
               {status === "idle" ? (
                 <p className="v2f-persistence-note">
                   Your timer stays active when you leave this page.
