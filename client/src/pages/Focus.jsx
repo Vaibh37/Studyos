@@ -2871,13 +2871,17 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
     }
   }, [view, hydrated]);
 
+  // Recovery belongs to the shared timer, not an individual page.
+  const canRecoverSession = !isGuest && Boolean(activeRunId) && status === "paused" && canSavePersonal;
+  const onSavePersonal = canRecoverSession ? () => finishSession(false, null, true) : null;
+
   return <>
     {RoomPanel && <RoomPanel {...{
       isGuest, uid: firebaseUser?.uid, groups, loading, hydrated, status, remainingSeconds, elapsedSeconds,
       subjectOptions, selectedSubjectId, setSelectedSubjectId, activeSubjectName,
       plannedMinutes, chooseDuration, customDuration, customUnit, handleCustomDuration, handleCustomUnit,
       savingSession, startingSession, startSession, pauseSession, resumeSession, finishSession,
-      error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion,
+      onSavePersonal, error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion,
       roomView: view === "study-rooms", onRoomActive,
     }} />}
     {view === "focus" && <div className="v2f-page v2f-clean">
@@ -3224,12 +3228,12 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                       <CheckCircle2 size={17} />
                       {savingSession ? "Saving..." : "Finish"}
                     </button>
-                    {!isGuest && activeRunId && canSavePersonal && (
+                    {onSavePersonal && (
                       <button
                         type="button"
                         className="v2f-secondary-action"
                         disabled={savingSession}
-                        onClick={() => finishSession(false, null, true)}
+                        onClick={onSavePersonal}
                         title="Save this session without leaderboard credit"
                       >
                         Save privately
@@ -3397,7 +3401,10 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
           status={status}
           animate={true}
           error={error}
-          saving={savingSession || startingSession || (status === "paused" && remainingSeconds <= 0)}
+          saving={savingSession || startingSession}
+          toggleDisabled={status === "paused" && remainingSeconds <= 0}
+          onSavePersonal={onSavePersonal}
+          onFinish={status === "paused" && remainingSeconds <= 0 ? () => finishSession(false) : null}
           onToggle={status === "running" ? pauseSession : status === "paused" ? resumeSession : startSession}
           onClose={() => setZenOpen(false)}
         />
