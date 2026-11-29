@@ -15,6 +15,7 @@ import { useRoomMotion } from "../hooks/useRoomMotion";
 import { useRoomAudio } from "../hooks/useRoomAudio";
 import RoomAtmosphere from "./RoomAtmosphere";
 import { allowedInvitedRoom, roomInviteURL } from "../services/studyRoomLinks";
+import { copyPublicInvite } from "../services/inviteActions";
 import "../styles/study-rooms.css";
 
 const PUBLIC_ROOMS = [
@@ -167,7 +168,7 @@ function RoomInvitePanel({ room, onClose }) {
   const input = useRef(null);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyPublicInvite(url);
       setCopied(true);
     } catch { input.current?.focus(); input.current?.select(); }
   };
