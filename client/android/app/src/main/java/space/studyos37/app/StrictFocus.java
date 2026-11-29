@@ -33,10 +33,14 @@ final class StrictFocus {
     static String mode(Context c) { return ownsConfig(c) ? prefs(c).getString("mode","normal") : "normal"; }
     static boolean autoReturn(Context c) { return ownsConfig(c) && prefs(c).getBoolean("autoReturn","strict".equals(mode(c))); }
     static Set<String> packages(Context c) { return ownsConfig(c)?new HashSet<>(prefs(c).getStringSet("packages",Collections.emptySet())):Collections.emptySet(); }
+    static boolean timerRunning(Context c) {
+        JSONObject s=NativeFocusState.read(c);
+        return ("running".equals(s.optString("status")) && NativeFocusState.remaining(s)>0)||PomodoroClock.focusing(c);
+    }
     static boolean enabled(Context c) {
         JSONObject s=NativeFocusState.read(c);
         return !NativeFocusState.scope(c).isEmpty() && NativeFocusState.scope(c).equals(prefs(c).getString("owner","")) &&
-            (("running".equals(s.optString("status")) && NativeFocusState.remaining(s)>0)||PomodoroClock.focusing(c)) &&
+            timerRunning(c) &&
             !(PomodoroClock.focusing(c)?PomodoroClock.run(c):s.optString("runId")).equals(prefs(c).getString("bypass",""));
     }
     // Only resolve actual system roles, not broad substring matches (e.g.

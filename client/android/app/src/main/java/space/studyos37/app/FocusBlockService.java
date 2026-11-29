@@ -23,9 +23,15 @@ import java.util.Set;
 public class FocusBlockService extends Service {
     static final String END = "space.studyos37.app.END_PROTECTION";
     private static final int NOTIFICATION = 3790;
-    private static final long POLL = 400, WINDOW = 15000;
+    private static final long POLL = 350, WINDOW = 30000;
     private static WeakReference<FocusBlockService> instance = new WeakReference<>(null);
     private static volatile boolean studyOsVisible;
+    private static volatile long departureAt;
+    private static volatile String testState="idle", signal="waiting";
+    private static String testPackage="";
+    private static long testDeadline;
+    private static boolean testDetected, testAttached, testReturnRequested;
+    private static volatile int polls;
     private static volatile String serviceState="idle", serviceIssue="";
     private static boolean starting;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -44,6 +50,22 @@ public class FocusBlockService extends Service {
     static boolean isRunning(){return "active".equals(serviceState);}
     static String state(){return serviceState;}
     static String issue(){return serviceIssue;}
+    static String testState(){return testState;}
+    static String signal(){return signal;}
+    static int polls(){return polls;}
+    private static void test(Context c,String stage){
+        if(!stage.equals(testState)){testState=stage;NativeExperience.changed(c);}
+    }
+    static void beginTest(Context c,String pkg) {
+        testPackage=pkg;testDeadline=SystemClock.elapsedRealtime()+16000;
+        testDetected=false;testAttached=false;testReturnRequested=false;test(c,"launching");
+    }
+    static void cancelTest(Context c,String reason){testPackage="";testDeadline=0;test(c,reason);}
+    private static void checkTestTimeout(Context c){
+        if(!testPackage.isEmpty()&&SystemClock.elapsedRealtime()>=testDeadline){
+            cancelTest(c,testAttached?"overlay_only":testDetected?"detected_no_overlay":"no_event");
+        }
+    }
     private static void report(Context c,String state,String issue){
         boolean changed=!state.equals(serviceState)||!issue.equals(serviceIssue);
         serviceState=state;serviceIssue=issue;
@@ -51,10 +73,12 @@ public class FocusBlockService extends Service {
     }
     static void appVisible(Context c, boolean visible) {
         studyOsVisible=visible;
+        if(!visible)departureAt=System.currentTimeMillis();
+        if(visible&&!testPackage.isEmpty()&&testAttached)cancelTest(c,testReturnRequested?"returned":"overlay_only");
         FocusBlockService s=instance.get();
         if(s!=null)s.handler.post(()->{
             if(visible){s.hide();s.foreground.reset(System.currentTimeMillis());}
-            else{s.suspended=false;s.foreground.reset(System.currentTimeMillis()-500);}
+            else{s.suspended=false;s.foreground.reset(departureAt-250);signal="waiting";}
             s.evaluate();
         });
         // The last visible activity is still eligible to start the service.
@@ -85,7 +109,7 @@ public class FocusBlockService extends Service {
     @Override public void onCreate(){
         super.onCreate();
         synchronized(FocusBlockService.class){instance=new WeakReference<>(this);starting=false;}
-        monitoringSince=System.currentTimeMillis();
+        monitoringSince=System.currentTimeMillis();polls=0;signal="waiting";
         foreground.reset(monitoringSince-500);
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
@@ -98,7 +122,7 @@ public class FocusBlockService extends Service {
             PendingIntent end=PendingIntent.getService(this,3791,new Intent(this,FocusBlockService.class).setAction(END),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n=new NotificationCompat.Builder(this,"studyos_focus_protection")
                 .setSmallIcon(R.drawable.ic_focus_notification).setContentTitle("StudyOS focus protection")
-                .setContentText("Blocking is active during your focus session.")
+                .setContentText("Monitoring during your focus session.")
                 .setOngoing(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setContentIntent(NativeFocusState.open(this)).addAction(0,"Release blocking",end).build();
             if(Build.VERSION.SDK_INT>=34)startForeground(NOTIFICATION,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -110,17 +134,19 @@ public class FocusBlockService extends Service {
             report(this,"failed","Android could not start foreground protection.");
             stopMonitoring(true);
         }
-        return START_NOT_STICKY;
+        return running&&StrictFocus.shouldMonitor(this)?START_STICKY:START_NOT_STICKY;
     }
     @Override public IBinder onBind(Intent intent){return null;}
     private void stopMonitoring(boolean preserveError){
         handler.removeCallbacks(tick);hide();running=false;
+        if(!testPackage.isEmpty())cancelTest(this,"stopped");
         if(!preserveError)report(this,"idle","");
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     private void evaluate(){
         handler.removeCallbacks(tick);
         if(!running)return;
+        checkTestTimeout(this);
         if(!StrictFocus.shouldMonitor(this)){stopMonitoring(false);return;}
         PowerManager power=getSystemService(PowerManager.class);
         KeyguardManager keyguard=getSystemService(KeyguardManager.class);
@@ -136,7 +162,15 @@ public class FocusBlockService extends Service {
                     roleRefresh=now+10000;
                 }
                 UsageStatsManager manager=getSystemService(UsageStatsManager.class);
-                UsageEvents events=manager==null?null:manager.queryEvents(Math.max(monitoringSince-500,now-WINDOW),now);
+                long start=Math.max(Math.max(monitoringSince-500,departureAt-250),now-WINDOW);
+                // Only resume/pause events are needed; never query screen contents.
+                UsageEvents events=null;
+                if(manager!=null){
+                    if(Build.VERSION.SDK_INT>=35)events=manager.queryEvents(new android.app.usage.UsageEventsQuery.Builder(start,now)
+                        .setEventTypes(UsageEvents.Event.ACTIVITY_RESUMED,UsageEvents.Event.ACTIVITY_PAUSED).build());
+                    else events=manager.queryEvents(start,now);
+                }
+                polls++;
                 if(events==null){hide();foreground.reset(now);report(this,"active","Android usage events are temporarily unavailable.");}
                 else{
                     UsageEvents.Event event=new UsageEvents.Event();
@@ -144,8 +178,10 @@ public class FocusBlockService extends Service {
                         events.getNextEvent(event);
                         int type=event.getEventType();
                         if(type==UsageEvents.Event.ACTIVITY_RESUMED||type==UsageEvents.Event.ACTIVITY_PAUSED)
-                            foreground.accept(event.getPackageName(),event.getTimeStamp(),type==UsageEvents.Event.ACTIVITY_RESUMED);
+                            foreground.accept(event.getPackageName(),event.getClassName(),event.getTimeStamp(),type==UsageEvents.Event.ACTIVITY_RESUMED);
                     }
+                    signal=foreground.pkg.isEmpty()?"waiting":essential.contains(foreground.pkg)?"essential":launchable.contains(foreground.pkg)?"app_detected":"unclassified";
+                    if(!testPackage.isEmpty()&&testPackage.equals(foreground.pkg)&&!testAttached){testDetected=true;test(this,"detected");}
                     if(!StrictFocus.blocked(this,foreground.pkg,essential,launchable)){
                         hide();report(this,"active","");
                     }else{
@@ -171,9 +207,10 @@ public class FocusBlockService extends Service {
         // Android may refuse a background activity launch; the release button
         // must remain available in that case.
         try{
+            if(!testPackage.isEmpty()&&testAttached){testReturnRequested=true;test(this,"return_requested");}
             startActivity(new Intent(this,MainActivity.class).setAction(NativeFocusState.OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
-        }catch(RuntimeException ex){report(this,"active","Android did not permit automatic return. Tap Release blocking to exit.");}
+        }catch(RuntimeException ex){if(!testPackage.isEmpty())cancelTest(this,"overlay_only");report(this,"active","Android did not permit automatic return. Tap Release blocking to exit.");}
     }
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable background(int color,int stroke){
@@ -190,26 +227,26 @@ public class FocusBlockService extends Service {
     }
     private Button button(String label,boolean primary){
         Button b=new Button(this);b.setText(label);b.setTextSize(15);b.setAllCaps(false);
-        b.setMinHeight(dp(52));b.setTextColor(primary?0xff101113:0xffe5e7eb);
-        b.setBackground(background(primary?0xfff4f4f5:0xff191a1e,primary?0:0xff3a3b40));
-        b.setBackgroundTintList(ColorStateList.valueOf(primary?0xfff4f4f5:0xff191a1e));
+        b.setMinHeight(dp(52));b.setTextColor(primary?0xff111714:0xffe5e7eb);
+        b.setBackground(background(primary?0xffd6ebd9:0xff202923,primary?0:0xff3a3b40));
+        b.setBackgroundTintList(ColorStateList.valueOf(primary?0xffd6ebd9:0xff202923));
         b.setPadding(dp(12),dp(12),dp(12),dp(12));return b;
     }
     private void show(String pkg){
         if(!Settings.canDrawOverlays(this))return;
         if(studyOsVisible||!StrictFocus.shouldMonitor(this))return;
-        ScrollView screen=new ScrollView(this);screen.setFillViewport(true);screen.setBackgroundColor(0xff101113);
+        ScrollView screen=new ScrollView(this);screen.setFillViewport(true);screen.setBackgroundColor(0xff111714);
         LinearLayout center=new LinearLayout(this);center.setOrientation(LinearLayout.VERTICAL);center.setGravity(Gravity.CENTER);center.setPadding(dp(28),dp(32),dp(28),dp(32));
         screen.addView(center,new ScrollView.LayoutParams(-1,-1));
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setGravity(Gravity.CENTER);
         int width=Math.min(getResources().getDisplayMetrics().widthPixels-dp(56),dp(360));
         center.addView(box,new LinearLayout.LayoutParams(Math.max(dp(160),width),-2));
-        TextView mark=text("S",30,Color.WHITE,true);mark.setBackground(background(0xff28292e,0xff414249));
+        ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_focus_notification);mark.setPadding(dp(19),dp(19),dp(19),dp(19));mark.setColorFilter(0xffd5e8d7);mark.setBackground(background(0xff20352c,0xff375446));
         LinearLayout.LayoutParams logo=new LinearLayout.LayoutParams(dp(68),dp(68));box.addView(mark,logo);
-        add(box,text("STUDYOS  /  FOCUS PROTECTION",11,0xffa5a6ae,true),24);
-        add(box,text("Stay with your focus.",28,Color.WHITE,true),14);
-        add(box,text("This app is outside your focus plan. Your study timer is still running.",15,0xffb5b6bf,false),12);
-        if(StrictFocus.autoReturn(this))add(box,text("Returning to StudyOS…",13,0xffb5b6bf,true),20);
+        add(box,text("FOCUS SESSION",11,0xffa5a6ae,true),24);
+        add(box,text("Back to studying?",28,Color.WHITE,true),14);
+        add(box,text("This app is blocked until your focus session ends. Your timer is still running.",15,0xffb5b6bf,false),12);
+        if(StrictFocus.autoReturn(this))add(box,text("Returning to your timer…",13,0xffb5b6bf,true),20);
         Button back=button("Return to StudyOS",true);back.setOnClickListener(v->{handler.removeCallbacks(automaticReturn);returnToStudyOS();});add(box,back,30);
         Button release=button("Release blocking",false);release.setOnClickListener(v->{StrictFocus.emergency(this);stopMonitoring(false);});add(box,release,10);
         add(box,text("You can always release protection. Calls and system settings remain accessible.",12,0xff92949d,false),18);
@@ -217,8 +254,16 @@ public class FocusBlockService extends Service {
         WindowManager.LayoutParams lp=new WindowManager.LayoutParams(-1,-1,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,android.graphics.PixelFormat.OPAQUE);
         try{
             getSystemService(WindowManager.class).addView(screen,lp);overlay=screen;overlayPackage=pkg;report(this,"active","");
-            if(StrictFocus.autoReturn(this))handler.postDelayed(automaticReturn,2200);
-        }catch(RuntimeException ex){report(this,"active","Android prevented StudyOS from displaying its focus overlay.");}
+            screen.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+                @Override public void onViewAttachedToWindow(View v){markAttached(pkg);}
+                @Override public void onViewDetachedFromWindow(View v){}
+            });
+            if(screen.isAttachedToWindow())markAttached(pkg);
+            if(StrictFocus.autoReturn(this))handler.postDelayed(automaticReturn,1500);
+        }catch(RuntimeException ex){if(pkg.equals(testPackage))cancelTest(this,"overlay_failed");report(this,"active","Android prevented StudyOS from displaying its focus overlay.");}
+    }
+    private void markAttached(String pkg){
+        if(pkg.equals(testPackage)){testAttached=true;test(this,"overlay_attached");}
     }
     @Override public void onDestroy(){
         handler.removeCallbacksAndMessages(null);hide();running=false;

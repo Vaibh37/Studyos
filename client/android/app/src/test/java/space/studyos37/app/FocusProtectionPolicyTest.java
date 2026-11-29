@@ -17,6 +17,16 @@ public class FocusProtectionPolicyTest {
         assertFalse(FocusProtectionPolicy.blocked("selective","notes",set("social"),set(),set("social","notes")));
         assertFalse(FocusProtectionPolicy.blocked("normal","social",set("social"),set(),set("social")));
     }
+    @Test public void activityChangeDoesNotForgetForegroundApp(){
+        FocusProtectionPolicy.Foreground f=new FocusProtectionPolicy.Foreground();
+        f.reset(100);f.accept("social","OldActivity",110,true);f.accept("social","NewActivity",130,true);
+        f.accept("social","OldActivity",135,false);assertEquals("social",f.pkg);
+        f.accept("social","NewActivity",150,false);assertEquals("",f.pkg);
+    }
+    @Test public void explicitlySelectedAppStillBlocksWithoutLauncherClassification(){
+        assertTrue(FocusProtectionPolicy.blocked("selective","social",set("social"),set(),set()));
+        assertFalse(FocusProtectionPolicy.blocked("selective","settings",set("settings"),set("settings"),set()));
+    }
     @Test public void foregroundClearsOnPauseAndIgnoresStaleEvents(){
         FocusProtectionPolicy.Foreground f=new FocusProtectionPolicy.Foreground();
         f.reset(100);f.accept("social",99,true);assertEquals("",f.pkg);

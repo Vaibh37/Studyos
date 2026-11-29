@@ -42,18 +42,55 @@ public class NativeExperience extends Plugin {
         s.put("protectionService",FocusBlockService.state());
         s.put("protectionIssue",FocusBlockService.issue());
         s.put("focusAutoReturn",StrictFocus.autoReturn(c));
+        s.put("protectionTimerRunning",StrictFocus.timerRunning(c));
+        s.put("protectionConfigured",StrictFocus.ownsConfig(c));
+        s.put("protectionReleased",StrictFocus.timerRunning(c)&&StrictFocus.ownsConfig(c)&&!StrictFocus.enabled(c));
+        s.put("protectionTest",FocusBlockService.testState());
+        s.put("protectionSignal",FocusBlockService.signal());
+        s.put("protectionPolls",FocusBlockService.polls());
         return s;
     }
-    @PluginMethod public void requestUsageAccess(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS),"protectionResult");}
-    @PluginMethod public void requestOverlayAccess(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getContext().getPackageName())),"protectionResult");}
-    @PluginMethod public void requestDnd(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),"protectionResult");}
+    private void openAccess(PluginCall call,Intent intent,Intent fallback){
+        getActivity().runOnUiThread(()->{
+            try{startActivityForResult(call,intent,"protectionResult");}
+            catch(RuntimeException e){
+                try{startActivityForResult(call,fallback,"protectionResult");}
+                catch(RuntimeException ex){call.reject("Android could not open this access setting.");}
+            }
+        });
+    }
+    @PluginMethod public void requestUsageAccess(PluginCall call){Intent i=new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS);openAccess(call,i,i);}
+    @PluginMethod public void requestOverlayAccess(PluginCall call){openAccess(call,new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getContext().getPackageName())),new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION));}
+    @PluginMethod public void requestDnd(PluginCall call){Intent i=new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);openAccess(call,i,i);}
+    @PluginMethod public void retryProtection(PluginCall call){getActivity().runOnUiThread(()->{FocusBlockService.refresh(getContext());call.resolve(status());});}
+    @PluginMethod public void testProtection(PluginCall call){
+        getActivity().runOnUiThread(()->{
+            Context c=getContext();String pkg=call.getString("packageName","");
+            if(!StrictFocus.shouldMonitor(c)||!FocusBlockService.isRunning()){call.reject("Start focus with app blocking enabled and both Android access grants.");return;}
+            if(!StrictFocus.blocked(c,pkg,StrictFocus.essentialPackages(c),StrictFocus.launchablePackages(c))){call.reject("Choose an app that is blocked by your saved mode.");return;}
+            Intent launch=c.getPackageManager().getLaunchIntentForPackage(pkg);
+            if(launch==null){call.reject("Android could not open this app.");return;}
+            FocusBlockService.beginTest(c,pkg);
+            try{getActivity().startActivity(launch);call.resolve(status());}
+            catch(RuntimeException e){FocusBlockService.cancelTest(c,"launch_failed");call.reject("Android could not open the test app.");}
+        });
+    }
     @com.getcapacitor.annotation.ActivityCallback private void protectionResult(PluginCall call,androidx.activity.result.ActivityResult result){if(call!=null){FocusBlockService.refresh(getContext());call.resolve(status());}}
     @PluginMethod public void listApps(PluginCall call){
         JSArray apps=new JSArray();android.content.pm.PackageManager pm=getContext().getPackageManager();
         java.util.Set<String> seen=new java.util.HashSet<>(), essential=StrictFocus.essentialPackages(getContext());
         for(android.content.pm.ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
             String pkg=r.activityInfo.packageName;if(!seen.add(pkg)||essential.contains(pkg))continue;
-            JSObject app=new JSObject();app.put("packageName",pkg);app.put("label",r.loadLabel(pm).toString());apps.put(app);
+            JSObject app=new JSObject();app.put("packageName",pkg);app.put("label",r.loadLabel(pm).toString());
+            try{
+                android.graphics.drawable.Drawable icon=r.loadIcon(pm);
+                android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888);
+                icon.setBounds(0,0,64,64);icon.draw(new android.graphics.Canvas(bitmap));
+                java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes);bitmap.recycle();
+                app.put("icon","data:image/png;base64,"+android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP));
+            }catch(RuntimeException ignored){}
+            apps.put(app);
         }
         JSObject out=new JSObject();out.put("apps",apps);call.resolve(out);
     }

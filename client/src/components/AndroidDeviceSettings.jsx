@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Bell, LockKeyhole, Timer, Database, ShieldCheck, ShieldAlert, Search, Check, ChevronDown } from "./icons";
+import { createPortal } from "react-dom";
+import DialogSurface from "./DialogSurface";
+import { Bell, LockKeyhole, Timer, Database, ShieldCheck, ShieldAlert, Search, Check, ChevronDown, ChevronRight, ArrowLeft, X } from "./icons";
 import { callDevice, deviceStatus, hasNativeDevice, watchDevice } from "../services/nativeDevice";
 import { nativeSyncStatus, syncNativeStudyData, discardNativeSync } from "../services/api";
 import { deckSyncStatus, syncNativeDecks, discardDeckSync } from "../services/nativeDeckSync";
 import { useAuth } from "../context/AuthContext";
-import { AndroidPermissionDialog } from "./AndroidPermissionSetup";
-import { readNativeFocusPermissions } from "../services/nativeFocus";
 import "./AndroidDeviceSettings.css";
 
 const sounds = [{value:"rain",label:"Rain"},{value:"ocean",label:"Ocean waves"},{value:"brown",label:"Brown noise"},{value:"fan",label:"Soft fan"}];
@@ -91,92 +91,118 @@ export function PomodoroControls({timerActive=false}){
   </div></details>;
 }
 const PROTECTION_MODES = [
-  {id:"normal", title:"Off", description:"Use your phone normally."},
-  {id:"selective", title:"Block distractions", description:"Block only the apps you select."},
-  {id:"strict", title:"Strict", description:"Block every app except your allowlist."},
+  {id:"normal", title:"Off", description:"No app restrictions."},
+  {id:"selective", title:"Block selected apps", description:"Choose the distractions to block."},
+  {id:"strict", title:"Block all apps", description:"Only StudyOS, essential apps and your allowlist."},
 ];
-export function StrictFocusControls({inFocus=false}){
-  const [status,setStatus]=useDeviceStatus();
-  const [apps,setApps]=useState([]),[appsError,setAppsError]=useState(false),[appsLoading,setAppsLoading]=useState(true);
+const TEST_RESULTS = {
+  launching:"Opening your test app…", detected:"App detected. Waiting for overlay…",
+  overlay_attached:"Overlay attached.", return_requested:"Overlay attached. Returning to StudyOS…",
+  returned:"Passed: app detected, overlay attached and StudyOS resumed.",
+  overlay_only:"Overlay attached, but automatic return was not confirmed.",
+  no_event:"Test failed: no foreground app event was detected.",
+  detected_no_overlay:"Test failed: the app was detected but no overlay attached.",
+  overlay_failed:"Test failed: Android refused the overlay.",
+  stopped:"Test stopped because protection ended.",
+  launch_failed:"Android could not open the test app.",
+};
+const ModeSwitch=({title,description,checked,onChange})=><label className="fp-switch fp-row"><span><strong>{title}</strong><small>{description}</small></span><input type="checkbox" role="switch" checked={checked} onChange={e=>onChange(e.target.checked)}/><i aria-hidden="true"/></label>;
+export function StrictFocusControls({inFocus=false,timerRunning=false}){
+  const [status,setStatus]=useDeviceStatus(),[screen,setScreen]=useState(""),[apps,setApps]=useState(null),[appsError,setAppsError]=useState(false);
   const [mode,setMode]=useState("normal"),[packages,setPackages]=useState([]),[query,setQuery]=useState("");
   const [dnd,setDnd]=useState(false),[countdown,setCountdown]=useState(true),[minutes,setMinutes]=useState(25),[autoReturn,setAutoReturn]=useState(false);
-  const [message,setMessage]=useState(""),[busy,setBusy]=useState(false),[permissionDialog,setPermissionDialog]=useState(null);
-  const storedMode=status?.focusMode||"normal";
-  useEffect(()=>{
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
+  const storedMode=status?.focusMode||"normal", active=!!status?.protectionActive, ready=!!status?.blockerAllowed;
+  const requested=!!status?.protectionRequested;
+  const stateLabel=!status?"Checking":storedMode==="normal"?"Off":!ready?"Access needed":active?"Monitoring":status?.protectionReleased?"Released":requested||timerRunning?"Not running":"Ready";
+  const issue=status?.protectionIssue||(storedMode!=="normal"&&timerRunning&&!status?.protectionTimerRunning?"The native timer has not synchronized. Pause and resume focus.":requested&&!active&&ready?"Protection service is not running. Retry below.":"");
+  const result=TEST_RESULTS[status?.protectionTest]||"";
+  const dirty=!!status&&(mode!==storedMode||JSON.stringify([...packages].sort())!==JSON.stringify([...(status.focusPackages||[])].sort())||dnd!==!!status.focusDnd||countdown!==(status.countdown!==false)||Number(minutes)!==(status.focusMinutes||25)||autoReturn!==(status.focusAutoReturn??(storedMode==="strict")));
+  const open=()=>{
     if(!status)return;
     setMode(storedMode);setPackages(status.focusPackages||[]);setDnd(!!status.focusDnd);
     setCountdown(status.countdown!==false);setMinutes(status.focusMinutes||25);setAutoReturn(status.focusAutoReturn??(storedMode==="strict"));
-  },[storedMode,status?.focusDnd,status?.countdown,status?.focusMinutes,status?.focusAutoReturn,JSON.stringify(status?.focusPackages)]);
-  useEffect(()=>{
-    let active=true;
-    if(hasNativeDevice())callDevice("listApps").then(r=>{if(active)setApps((r.apps||[]).sort((a,b)=>a.label.localeCompare(b.label)));})
-      .catch(()=>{if(active)setAppsError(true);}).finally(()=>{if(active)setAppsLoading(false);});
-    return()=>{active=false;};
-  },[]);
-  const missing=status&&!status.blockerAllowed;
-  const active=!!status?.protectionActive;
-  const requested=!!status?.protectionRequested;
-  const ready=!!status?.blockerAllowed;
-  const selected=packages.length,filtered=apps.filter(a=>a.label.toLowerCase().includes(query.trim().toLowerCase()));
-  const stateLabel=!status?"Checking":active?"Active":requested?(status.protectionService==="starting"?"Starting":"Not running"):storedMode==="normal"?"Off":missing?"Access needed":"Ready";
-  const issue=requested&&!active?(status?.protectionIssue||(!ready?"Usage access and overlay access are required.":"Protection has not started. Return to StudyOS and resume the timer.")):status?.protectionIssue;
-  const dirty=!!status&&(mode!==storedMode||JSON.stringify([...packages].sort())!==JSON.stringify([...(status.focusPackages||[])].sort())||dnd!==!!status.focusDnd||countdown!==(status.countdown!==false)||Number(minutes)!==(status.focusMinutes||25)||autoReturn!==(status.focusAutoReturn??(storedMode==="strict")));
-  const toggleMode=id=>{if(mode===id)return;setMode(id);setPackages([]);setQuery("");setAutoReturn(id==="strict");setMessage("");};
-  const togglePackage=pkg=>setPackages(prev=>prev.includes(pkg)?prev.filter(x=>x!==pkg):[...prev,pkg]);
-  async function save(){
+    setMessage("");setScreen("settings");
+  };
+  const close=()=>setScreen("");
+  function toggleMode(next){if(next===mode)return;setMode(next);setPackages([]);setAutoReturn(next!=="normal");}
+  function togglePackage(pkg){setPackages(prev=>prev.includes(pkg)?prev.filter(p=>p!==pkg):[...prev,pkg]);}
+  async function loadApps(next){
+    setQuery("");setMessage("");setScreen(next);
+    if(apps&&!appsError)return;
+    setAppsError(false);
+    try{const r=await callDevice("listApps");setApps((r.apps||[]).sort((a,b)=>a.label.localeCompare(b.label)));}
+    catch{setAppsError(true);}
+  }
+  async function command(method,params={},after){
+    if(busy)return;
     setBusy(true);setMessage("");
-    try{
-      const result=await callDevice("configureProtection",{mode,packages,dnd,minutes:Number(minutes),countdown,autoReturn:mode!=="normal"&&autoReturn});
-      setStatus(result);
-      setMessage(result.focusMode==="normal"?"App blocking is off.":result.blockerAllowed?"Protection saved. Start a focus session to activate it.":"Saved. App blocking needs Android access.");
-    }catch(e){setMessage(e.message||"Could not save settings.");}finally{setBusy(false);}
+    try{const next=await callDevice(method,params);if(next)setStatus(next);after?.(next);}
+    catch(error){setMessage(error?.message||"Android action did not complete.");}
+    finally{setBusy(false);}
   }
-  async function reviewAccess(){
-    setPermissionDialog({...await readNativeFocusPermissions(),...status});
-  }
-  async function closeAccess(){setPermissionDialog(null);const latest=await deviceStatus();if(latest)setStatus(latest);}
-  async function release(){
-    setBusy(true);try{setStatus(await callDevice("emergencyExit"));setMessage("Protection released for this session.");}
-    catch(e){setMessage(e.message||"Could not release protection.");}finally{setBusy(false);}
-  }
+  const save=()=>command("configureProtection",{mode,packages,dnd,minutes:Math.max(1,Math.min(120,Number(minutes)||25)),countdown,autoReturn:mode!=="normal"&&autoReturn},next=>{
+    setMessage(next.focusMode==="normal"?"Blocking is off.":next.blockerAllowed?"Settings saved.":"Saved. Complete both access grants below.");
+    if(next.focusMode==="normal"||next.blockerAllowed)close();
+  });
+  const test=app=>command("testProtection",{packageName:app.packageName},()=>setScreen("settings"));
+  const filtered=(apps||[]).filter(a=>a.label.toLowerCase().includes(query.trim().toLowerCase())&&(screen!=="test"||(storedMode==="strict"?!(status?.focusPackages||[]).includes(a.packageName):(status?.focusPackages||[]).includes(a.packageName))));
   if(!hasNativeDevice())return null;
-  const content=<div className="focus-protection-content">
-    <div className="focus-protection-caption"><span>MODE</span><span>Applies while your timer runs</span></div>
-    <div className="focus-protection-modes" role="radiogroup" aria-label="Focus mode">
-      {PROTECTION_MODES.map(item=><label className={`focus-mode-option${mode===item.id?" is-selected":""}`} key={item.id}>
-        <input type="radio" name={inFocus?"focus-mode":"settings-focus-mode"} value={item.id} checked={mode===item.id} onChange={()=>toggleMode(item.id)} disabled={!status||busy}/>
-        <span className="focus-mode-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
-        <span className="focus-mode-radio" aria-hidden="true">{mode===item.id&&<Check size={13} weight="bold"/>}</span>
-      </label>)}
-    </div>
-    {mode!=="normal"&&<>
-      <div className="focus-protection-apps">
-        <div className="focus-protection-app-heading"><div><strong>{mode==="strict"?"Allowed apps":"Blocked apps"}</strong><small>{mode==="strict"?(selected===0?"All non-essential apps will be blocked":`${selected} allowed · all other apps blocked`):`${selected} selected for blocking`}</small></div>{selected>0&&<button type="button" onClick={()=>setPackages([])}>Clear</button>}</div>
-        <label className="focus-app-search"><Search size={17}/><input type="search" aria-label="Search installed apps" placeholder="Search apps" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-        <div className="focus-app-list" aria-label="Installed apps">{appsLoading?<p>Loading apps…</p>:appsError?<p>Android could not load your installed apps.</p>:!filtered.length?<p>No matching apps.</p>:filtered.map(a=><label className="focus-app-row" key={a.packageName}>
-          <span className="focus-app-avatar" aria-hidden="true">{a.label.trim().slice(0,1).toUpperCase()}</span><span className="focus-app-name">{a.label}</span>
-          <input type="checkbox" checked={packages.includes(a.packageName)} onChange={()=>togglePackage(a.packageName)} aria-label={a.label}/>
-          <span className="focus-app-check" aria-hidden="true">{packages.includes(a.packageName)&&<Check size={14} weight="bold"/>}</span>
-        </label>)}</div>
-      </div>
-      <label className="focus-protection-switch"><span><strong>Return to StudyOS automatically</strong><small>Show the focus overlay, then return when Android allows it.</small></span><input type="checkbox" checked={autoReturn} onChange={e=>setAutoReturn(e.target.checked)} role="switch"/><span className="focus-switch-track" aria-hidden="true"/></label>
-      {missing&&<div className="focus-protection-notice"><ShieldAlert size={19}/><div><strong>App blocking needs access</strong><small>{!status.usageAllowed?"Usage access required. ":""}{!status.overlayAllowed?"Display over other apps required.":""}</small><button onClick={reviewAccess}>Review permissions</button></div></div>}
-    </>}
-    <details className="focus-protection-advanced">
-      <summary>More settings <ChevronDown size={15}/></summary>
-      <label className="focus-protection-switch"><span><strong>Do Not Disturb</strong><small>{dnd&&!status?.dndAllowed?"Grant access in Android permissions.":"Reduce interruptions during study."}</small></span><input type="checkbox" checked={dnd} onChange={e=>setDnd(e.target.checked)} role="switch"/><span className="focus-switch-track" aria-hidden="true"/></label>
-      <label className="focus-protection-switch"><span><strong>Countdown notification</strong><small>Show your remaining focus time.</small></span><input type="checkbox" checked={countdown} onChange={e=>setCountdown(e.target.checked)} role="switch"/><span className="focus-switch-track" aria-hidden="true"/></label>
-      <label className="focus-protection-duration"><span>Quick tile duration</span><input type="number" min="1" max="120" value={minutes} onChange={e=>setMinutes(e.target.value)}/><small>min</small></label>
-    </details>
-    {issue&&<p className="focus-protection-error" role="status">{issue}</p>}
-    <button className="focus-protection-save" disabled={!dirty||busy||!status} onClick={save}>{busy?"Saving…":dirty?"Save protection":"Settings saved"}</button>
-    {active&&<button className="focus-protection-release" disabled={busy} onClick={release}>Release blocking for this session</button>}
-    {message&&<p className="focus-protection-feedback" role="status">{message}</p>}
-    <p className="focus-protection-note">Calls, system settings and StudyOS remain available. Blocking pauses or ends with your timer. Android may restrict overlays on secure screens.</p>
-    {permissionDialog&&<AndroidPermissionDialog initial={permissionDialog} onClose={closeAccess}/>}
-  </div>;
-  const heading=<><span className="focus-protection-icon"><ShieldCheck size={20}/></span><span className="focus-protection-title"><strong>Focus protection</strong><small>{PROTECTION_MODES.find(m=>m.id===storedMode)?.title||"Off"}{active?" · Blocking apps":storedMode==="strict"?" · Allowlist":""}</small></span><span className={`focus-protection-status${active?" is-active":""}`}>{stateLabel}</span></>;
-  return inFocus?<details className="focus-protection-card"><summary>{heading}<ChevronDown className="focus-protection-chevron" size={18}/></summary>{content}</details>:<section className="focus-protection-card"><header>{heading}</header>{content}</section>;
+  const sectionTitle=screen==="apps"?(mode==="strict"?"Allowed apps":"Blocked apps"):screen==="test"?"Test blocker":"Focus protection";
+  return <>
+    <button type="button" className={"fp-entry"+(inFocus?" fp-entry-focus":"")} onClick={open} disabled={!status}>
+      <span className={"fp-entry-icon"+(active?" active":"")}><ShieldCheck size={21} weight={active?"fill":"regular"}/></span>
+      <span className="fp-entry-copy"><strong>App blocking</strong><small>{PROTECTION_MODES.find(m=>m.id===storedMode)?.title||"Off"}{active?" · During focus":""}</small></span>
+      <span className={"fp-entry-status"+(active?" active":"")}>{stateLabel}</span><ChevronRight size={16}/>
+    </button>
+    {screen&&createPortal(<div className="fp-backdrop" onClick={e=>{if(e.target===e.currentTarget)close();}}>
+      <DialogSurface className="fp-sheet" aria-labelledby="fp-heading" onDismiss={screen==="settings"?close:()=>setScreen("settings")}>
+        <header className="fp-top"><button type="button" className="fp-icon-button" aria-label={screen==="settings"?"Close focus protection":"Back"} onClick={screen==="settings"?close:()=>setScreen("settings")}>{screen==="settings"?<X size={22}/>:<ArrowLeft size={22}/>}</button><span>FOCUS</span><span className="fp-top-spacer"/></header>
+        <div className="fp-scroll">
+          <div className="fp-heading"><h2 id="fp-heading">{sectionTitle}</h2><p>{screen==="settings"?"Choose what happens when you leave StudyOS.":screen==="test"?"Open a blocked app to check detection, overlay and return.":mode==="strict"?"Only these apps can be used during focus.":"Selected apps will be blocked during focus."}</p></div>
+          {screen==="settings"?<>
+            <div className="fp-group-label">Blocking mode</div>
+            <div className="fp-group" role="radiogroup" aria-label="Blocking mode">{PROTECTION_MODES.map(item=><label key={item.id} className={"fp-row fp-mode"+(mode===item.id?" selected":"")}><input type="radio" name="fp-mode" value={item.id} checked={mode===item.id} onChange={()=>toggleMode(item.id)}/><span><strong>{item.title}</strong><small>{item.description}</small></span><i aria-hidden="true">{mode===item.id&&<Check size={15} weight="bold"/>}</i></label>)}</div>
+            {mode!=="normal"&&<>
+              <div className="fp-group-label">Behavior</div>
+              <div className="fp-group">
+                <button type="button" className="fp-row fp-row-button" onClick={()=>loadApps("apps")}><span><strong>{mode==="strict"?"Allowed apps":"Blocked apps"}</strong><small>{packages.length?packages.length+" selected":mode==="strict"?"No exceptions added":"None selected"}</small></span><ChevronRight size={18}/></button>
+                <ModeSwitch title="Return automatically" description="Return to the timer after a blocked app opens." checked={autoReturn} onChange={setAutoReturn}/>
+              </div>
+              {!ready&&<div className="fp-access"><ShieldAlert size={20}/><div><strong>Finish Android setup</strong><p>Both grants are needed for the blocker. No extra prompts on your timer.</p>
+                {!status?.usageAllowed&&<button onClick={()=>command("requestUsageAccess")}>Grant usage access <ChevronRight size={15}/></button>}
+                {!status?.overlayAllowed&&<button onClick={()=>command("requestOverlayAccess")}>Allow display over apps <ChevronRight size={15}/></button>}
+              </div></div>}
+              <div className="fp-group-label">Diagnostics</div>
+              <div className="fp-group"><div className="fp-row fp-diagnostic"><span><strong>{dirty?"Unsaved changes":stateLabel}</strong><small>{dirty?"Save settings to apply this mode.":active?"Service running. Test below to verify actual blocking.":!ready?"Complete access setup.":status?.protectionReleased?"Released for this session.":issue||"Start a focus session to enable blocking."}</small></span><span className={"fp-dot"+(active?" active":"")}/></div>
+                {issue&&active&&<p className="fp-result">{issue}</p>}
+                {requested&&!active&&ready&&<button className="fp-row fp-row-button" disabled={busy} onClick={()=>command("retryProtection")}><span><strong>Retry protection service</strong></span><ChevronRight size={18}/></button>}
+                <button type="button" className="fp-row fp-row-button" disabled={!active||dirty||busy} onClick={()=>loadApps("test")}><span><strong>Test blocker</strong><small>{dirty?"Save your changes first.":active?"Open a blocked app and verify the result.":"Available during an active focus session."}</small></span><ChevronRight size={18}/></button>
+                {result&&<p role="status" className={"fp-result"+(status.protectionTest==="returned"?" success":"")}>{result}</p>}
+                {active&&<button className="fp-row fp-row-button fp-release" disabled={busy} onClick={()=>command("emergencyExit",{},()=>setMessage("Blocking released for this session."))}><span><strong>Release for this session</strong></span></button>}
+              </div>
+            </>}
+            <details className="fp-advanced"><summary>Advanced settings <ChevronDown size={16}/></summary><div className="fp-group">
+              <ModeSwitch title="Do Not Disturb" description="Reduce interruptions during study." checked={dnd} onChange={setDnd}/>
+              {dnd&&!status?.dndAllowed&&<button className="fp-row fp-row-button" onClick={()=>command("requestDnd")}><span>Grant Do Not Disturb access</span><ChevronRight size={18}/></button>}
+              <ModeSwitch title="Countdown notification" description="Show remaining focus time." checked={countdown} onChange={setCountdown}/>
+              <label className="fp-row fp-duration"><span><strong>Quick tile duration</strong></span><input type="number" min="1" max="120" value={minutes} onChange={e=>setMinutes(e.target.value)}/> min</label>
+            </div></details>
+            <p className="fp-note">Calls, launcher, Android settings and StudyOS remain available. The blocker ends with your session. Some secure Android screens may hide overlays.</p>
+          </>:<>
+            <label className="fp-search"><Search size={19}/><input type="search" aria-label="Search installed apps" placeholder="Search installed apps" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+            {screen==="apps"&&<div className="fp-selection"><span>{packages.length} selected</span><button onClick={()=>setPackages([])} disabled={!packages.length}>Clear all</button></div>}
+            <div className="fp-group fp-app-list" aria-label="Installed apps">{appsError?<p className="fp-result">Could not load apps. <button onClick={()=>loadApps(screen)}>Retry</button></p>:apps===null?<p className="fp-result">Loading installed apps…</p>:!filtered.length?<p className="fp-result">{query?"No matching apps.":"No eligible apps."}</p>:filtered.map(a=>{
+              const avatar=a.icon?<img className="fp-app-icon" src={a.icon} alt="" loading="lazy"/>:<span className="fp-app-icon fp-app-fallback" aria-hidden="true">{a.label.slice(0,1).toUpperCase()}</span>;
+              return screen==="test"?<button type="button" className="fp-row fp-app-row fp-row-button" key={a.packageName} disabled={busy} onClick={()=>test(a)}>{avatar}<span><strong>{a.label}</strong></span><ChevronRight size={17}/></button>:<label className="fp-row fp-app-row" key={a.packageName}>{avatar}<span><strong>{a.label}</strong></span><input type="checkbox" aria-label={a.label} checked={packages.includes(a.packageName)} onChange={()=>togglePackage(a.packageName)}/><i aria-hidden="true">{packages.includes(a.packageName)&&<Check size={15} weight="bold"/>}</i></label>;
+            })}</div>
+          </>}
+          {message&&<p className="fp-feedback" role="status">{message}</p>}
+        </div>
+        {screen!=="test"&&<footer className="fp-footer"><button type="button" disabled={busy||!status} onClick={screen==="apps"?()=>setScreen("settings"):dirty?save:close}>{screen==="apps"?"Done":busy?"Saving…":dirty?"Save settings":"Done"}</button></footer>}
+      </DialogSurface>
+    </div>,document.body)}
+  </>;
 }
 function SyncPanel(){
   const state=useNativeSyncStatus(),decks=deckSyncStatus(),{isGuest}=useAuth(),[message,setMessage]=useState("");

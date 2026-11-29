@@ -3298,6 +3298,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
 
               </div>
 
+              <StrictFocusControls inFocus timerRunning={status==="running"} />
               <div className="v2f-controls">
 
                 {status === "idle" && (
@@ -3419,7 +3420,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
           </section>
 
           <PomodoroControls timerActive={status!=="idle"}/>
-          <StrictFocusControls inFocus />
           <AmbientControls inFocus />
           <section
             className="v2f-history"
