@@ -39,6 +39,7 @@ import {
 
 import apiRequest from "../services/api";
 import { getTurnstileToken } from "../services/turnstile";
+import { groupInviteURL } from "../services/shareLinks";
 
 import {
   connectSocket,
@@ -387,12 +388,7 @@ function Groups() {
 
 
 
-  const inviteLink = selectedGroup?.inviteCode
-    ? new URL(
-        "/app/groups?invite=" + encodeURIComponent(selectedGroup.inviteCode),
-        window.location.origin
-      ).href
-    : "";
+  const inviteLink = groupInviteURL(selectedGroup?.inviteCode);
 
   const sortedLiveUsers =
     useMemo(
