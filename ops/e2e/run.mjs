@@ -779,6 +779,40 @@ async function journeys() {
   await absent(bobDock);
   await visible(a.getByText("· 1 in room", { exact: true }));
   await button(a, "Continue").click();
+
+  // Simulate a second device starting Focus for this authenticated account.
+  // This uses the isolated test API and really revokes the active run.
+  const recoveryStart = await responseFor(a, "POST", /^\/api\/study-sessions\/start$/, () => button(a, "Start focus").click());
+  const authHeader = (await recoveryStart.request().allHeaders()).authorization;
+  assert(authHeader, "Focus start did not include its test account token");
+  await delay(1500);
+  const replacementRun = await a.request.post(API + "/api/study-sessions/start", {
+    headers: { Authorization: authHeader },
+  });
+  assert.equal(replacementRun.status(), 201);
+  const [rejectedFinish] = await Promise.all([
+    a.waitForResponse(response => response.url() === API + "/api/study-sessions" && response.request().method() === "POST"),
+    button(a, "Finish & save").click(),
+  ]);
+  assert.equal(rejectedFinish.status(), 409);
+  await visible(button(a, "Save privately"));
+  assert(await button(a, "Save privately").isEnabled());
+  await button(a, "Zen").click();
+  await visible(sharedZen);
+  await visible(button(sharedZen, "Save privately"));
+  assert(await button(sharedZen, "Save privately").isEnabled());
+  await sharedZen.getByRole("button", { name: /Exit Zen/ }).click();
+  await absent(sharedZen);
+  await exact(a, "link", "Focus").click();
+  await visible(button(a, "Save privately"));
+  await exact(a, "link", "Study Rooms").click();
+  await visible(button(a, "Save privately"));
+  const recovered = await responseFor(a, "POST", /^\/api\/study-sessions$/, () => button(a, "Save privately").click());
+  assert.equal((await recovered.json()).verified, false);
+  await button(a, "Continue").click();
+  await absent(button(a, "Save privately"));
+  console.log("PASS revoked Focus recovery across Study Rooms, shared Zen and Focus; personal history only");
+
   await button(a, "Leave").click();
   console.log("PASS Study Rooms with authorized invitations, shared Zen live desks and timer, remembered atmosphere, persistent presence/audio, shared verified Focus controller and explicit departure");
 

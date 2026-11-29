@@ -10,7 +10,7 @@ const smooth = x => { x=clamp(x); return x*x*x*(x*(6*x-15)+10); };
 const envelope = x => Math.pow(Math.max(0,Math.sin(Math.PI*clamp(x))),1.5);
 
 // Visual layer only: the parent owns all session state and API calls.
-export default function FocusZen({anchor, time, status, onToggle, onClose, animate, saving, error, sharedRoom = null}) {
+export default function FocusZen({anchor, time, status, onToggle, onClose, animate, saving, error, toggleDisabled = false, onFinish = null, onSavePersonal = null, sharedRoom = null}) {
   const roomMode = Boolean(sharedRoom);
   const dialog = useRef(null), canvas = useRef(null), digits = useRef(null);
   const exit = useRef(null), closeRef = useRef(onClose);
@@ -21,7 +21,7 @@ export default function FocusZen({anchor, time, status, onToggle, onClose, anima
   const animateOnOpen = useRef(animate).current;
   useEffect(() => { if(ready) exit.current?.focus({preventScroll:true}); },[ready]);
   const toggle = async () => {
-    if(pendingRef.current || saving) return;
+    if(pendingRef.current || saving || toggleDisabled) return;
     pendingRef.current=true;setPending(true);
     try { await onToggle(); } finally { pendingRef.current=false;setPending(false); }
   };
@@ -174,7 +174,7 @@ export default function FocusZen({anchor, time, status, onToggle, onClose, anima
           <div className="zen-room-controls">
             <p className="zen-room-detail">{sharedRoom.detail}</p>
             <div className="zen-room-buttons">
-              <button type="button" className="studyos-zen-action" disabled={saving || pending} onClick={toggle}>{status==="running"?"Pause":status==="paused"?"Resume":"Start focus"}</button>
+              {onSavePersonal ? <button type="button" className="studyos-zen-action" disabled={saving || pending} onClick={onSavePersonal} title="Save without leaderboard credit">Save privately</button> : <button type="button" className="studyos-zen-action" disabled={saving || pending || toggleDisabled} onClick={toggle}>{status==="running"?"Pause":status==="paused"?"Resume":"Start focus"}</button>}
               {status!=="idle" && <button type="button" disabled={saving || pending} onClick={sharedRoom.onFinish}>Finish &amp; save</button>}
               <button type="button" aria-pressed={sharedRoom.audio.playing} disabled={!sharedRoom.audio.playing && sharedRoom.audio.canPlay === false} onClick={sharedRoom.audio.toggle}>{sharedRoom.audio.playing?"Mute sound":"Play sound"}</button>
             </div>
@@ -182,7 +182,7 @@ export default function FocusZen({anchor, time, status, onToggle, onClose, anima
           </div>
           {sharedRoom.roster}
         </> : <>
-          <button type="button" className="studyos-zen-action" disabled={saving || pending} onClick={toggle}>{status==="running"?"Pause":status==="paused"?"Resume":"Start focus"}</button>
+          {onSavePersonal || onFinish ? <button type="button" className="studyos-zen-action" disabled={saving || pending} onClick={onSavePersonal || onFinish} title={onSavePersonal ? "Save without leaderboard credit" : undefined}>{onSavePersonal ? "Save privately" : "Finish & save"}</button> : <button type="button" className="studyos-zen-action" disabled={saving || pending || toggleDisabled} onClick={toggle}>{status==="running"?"Pause":status==="paused"?"Resume":"Start focus"}</button>}
           {error && <p className="studyos-zen-error" role="alert">{error}</p>}
         </>}
       </div>

@@ -186,7 +186,7 @@ export default function StudyRoomPanel({
   subjectOptions, selectedSubjectId, setSelectedSubjectId, activeSubjectName,
   plannedMinutes, chooseDuration, customDuration, customUnit, handleCustomDuration, handleCustomUnit,
   savingSession, startingSession, startSession, pauseSession, resumeSession, finishSession,
-  error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion,
+  onSavePersonal, error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion,
   roomView = true, onRoomActive = () => {},
 }) {
   const { logout } = useAuth();
@@ -352,7 +352,7 @@ export default function StudyRoomPanel({
       {loading ? <p className="room-note">Loading your study groups…</p> : privateRooms.length ? <div className="room-directory">
         {privateRooms.map(item => <DirectoryCard key={item.id} item={item} occupancy={directory.rooms[item.id]} disabled={!hydrated} onJoin={join} />)}
       </div> : <section className="room-placeholder room-placeholder--small"><Lock size={23} /><p>Create or join a Study Group to get a private room.</p><Link to="/app/groups" className="room-button">Study Groups</Link></section>}
-      {status !== "idle" && <p className="room-note">Your Focus timer is still active. <Link to="/app/focus">Open Focus</Link></p>}
+      {status !== "idle" && <p className="room-note">Your Focus timer is still active. <Link to="/app/focus">Open Focus</Link>{onSavePersonal && <> <button className="room-button" type="button" disabled={timerDisabled} onClick={onSavePersonal} title="Save without leaderboard credit">Save privately</button></>}</p>}
     </> : <>
       <section aria-label="Your focus timer" className={`room-timer room-environment--${scene.scene}`} data-scene={scene.scene}>
         <RoomAtmosphere scene={scene.scene} phase={scene.phase} active={!zenOpen} motion={motion.enabled} />
@@ -375,6 +375,7 @@ export default function StudyRoomPanel({
             <StudySelect value={customOpen || customDuration !== "" ? "custom" : String(plannedMinutes)} onChange={value => { if (value === "custom") { setCustomOpen(true); handleCustomDuration({ target: { value: String(customUnit === "hr" ? plannedMinutes / 60 : plannedMinutes) } }); } else { setCustomOpen(false); handleCustomUnit("min"); chooseDuration(Number(value)); } }} options={[25, 50, 90].map(value => ({ value: String(value), label: `${value} min` })).concat(plannedMinutes !== 25 && plannedMinutes !== 50 && plannedMinutes !== 90 && customDuration === "" ? [{ value: String(plannedMinutes), label: `${plannedMinutes} min` }] : [], [{ value: "custom", label: "Custom" }])} ariaLabel="Focus duration" disabled={timerDisabled} />
             {(customOpen || customDuration !== "") && <div className="room-duration-custom"><input type="number" inputMode="decimal" min={customUnit === "hr" ? 1 / 60 : 1} max={customUnit === "hr" ? 12 : 720} step="any" value={customDuration} onChange={handleCustomDuration} aria-label="Custom focus duration" disabled={timerDisabled} /><StudySelect value={customUnit} onChange={handleCustomUnit} options={[{ value: "min", label: "min" }, { value: "hr", label: "hr" }]} ariaLabel="Duration unit" disabled={timerDisabled} /></div>}
           </> : <button className="room-button" type="button" disabled={timerDisabled} onClick={() => finishSession(false)}><CheckCircle2 size={17} /> {savingSession ? "Saving…" : "Finish & save"}</button>}
+          {onSavePersonal && <button className="room-button room-primary" type="button" disabled={timerDisabled} onClick={onSavePersonal} title="Save without leaderboard credit"><CheckCircle2 size={17} /> Save privately</button>}
           <button type="button" className="room-button" disabled={timerDisabled} onClick={() => setZenOpen(true)}><Moon size={17} /> Zen</button>
         </div>
       </section>
@@ -411,7 +412,7 @@ export default function StudyRoomPanel({
         <footer className="room-live-footer">Your desk stays active across StudyOS pages. Leave to stop sharing your room presence; your personal Focus timer continues.</footer>
       </section>
     </>}
-    {zenOpen && room && !completion && <FocusZen anchor={zenAnchorRef.current} time={duration(timer)} status={status} animate={true} error={error} saving={timerDisabled || (status === "paused" && remainingSeconds <= 0)} onToggle={toggle} onClose={() => setZenOpen(false)} sharedRoom={{
+    {zenOpen && room && !completion && <FocusZen anchor={zenAnchorRef.current} time={duration(timer)} status={status} animate={true} error={error} saving={timerDisabled} toggleDisabled={status === "paused" && remainingSeconds <= 0} onSavePersonal={onSavePersonal} onToggle={toggle} onClose={() => setZenOpen(false)} sharedRoom={{
       name: room.name, connected, activeCount, total: participants.length, scenery: scene.scene, phase: scene.phase, phaseLabel: environment === "auto" ? scene.label : null,
       detail: status === "idle" ? "Ready to focus" : `${activeSubjectName} · ${duration(remainingSeconds)} remaining`,
       audio, motion, onFinish: () => finishSession(false),
