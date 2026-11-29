@@ -344,6 +344,9 @@ function RouteScrollManager() {
     useLocation();
 
   useEffect(() => {
+    // Android workspace scrolling belongs to its bounded screen, not the
+    // BrowserRouter's document. Public routes retain the web behavior.
+    if (isAndroidPreview && /^\/app(?:\/|$)/.test(location.pathname)) return;
     let frame = 0;
     let attempts = 0;
 

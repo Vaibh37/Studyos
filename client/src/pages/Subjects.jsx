@@ -1,3 +1,4 @@
+import { scrollWorkspaceToTop } from "../services/workspaceScroll";
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock, WorkspaceDisclosure } from "../components/WorkspaceStates";
 import {
@@ -642,10 +643,7 @@ function Subjects() {
       setFormError("");
       setShowForm(true);
 
-      window.scrollTo({
-        top: 0,
-        behavior: "smooth",
-      });
+      scrollWorkspaceToTop("smooth");
     };
 
 

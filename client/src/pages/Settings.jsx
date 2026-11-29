@@ -1,3 +1,4 @@
+import { scrollWorkspaceToTop } from "../services/workspaceScroll";
 import { clearDecks, exportDecks, restoreDecks } from "../services/flashcards";
 import { applyTheme, readTheme, saveTheme, ILLUSTRATED_THEMES } from "../services/theme";
 import { readProfileName, writeProfileName, clearProfileName } from "../services/profileName";
@@ -2292,7 +2293,7 @@ function Settings() {
 
     // Move keyboard focus with the mobile navigation, including browser Back.
     const frame = requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, behavior: "instant" });
+      scrollWorkspaceToTop("instant");
       if (mobileSectionId) {
         headingRef.current?.focus({ preventScroll: true });
       } else if (previous) {

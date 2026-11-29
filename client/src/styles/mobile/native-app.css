@@ -97,39 +97,189 @@
 .native-auth-form .native-auth-button { margin-top: 4px; }
 .native-auth :is(button, a, input):focus-visible { outline: 2px solid var(--color-focus, #8bba58); outline-offset: 3px; }
 
-[data-studyos-native="android"] .native-app-shell,
-[data-studyos-native="android"] .native-app-shell .app-shell-v2-content { min-height: 100dvh; }
-[data-studyos-native="android"] .native-app-shell .app-shell-v2-content { padding-bottom: 0 !important; }
-.native-workspace-bar { display: flex; position: sticky; top: 0; z-index: 42; gap: 12px; align-items: center; justify-content: space-between; min-height: 66px; padding: 9px 16px; background: var(--color-bg); color: var(--native-ink); border-bottom: 1px solid var(--native-line); }
-.native-workspace-leading { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.native-workspace-leading .native-icon-button { border: none; background: transparent; }
-.native-workspace-title { font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.035em; }
-[data-studyos-native="android"] .native-app-shell .app-shell-v2-main { padding: 20px 16px calc(88px + env(safe-area-inset-bottom)) !important; max-width: 100%; min-width: 0; }
-[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav {
-  display: block; position: fixed; inset: auto 0 0; z-index: 80;
-  background: var(--native-surface); border-top: 1px solid var(--native-line);
-  padding: 6px max(8px, env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+/* A bounded, three-part app viewport. No document scrolling, floating
+   footer, or artificial 90px bottom padding. Only workspace-main scrolls.
+   Keep the browser/public login pages independent so keyboard forms and
+   legal pages continue to work. */
+html[data-studyos-native="android"][data-native-workspace],
+html[data-studyos-native="android"][data-native-workspace] body,
+html[data-studyos-native="android"][data-native-workspace] #root {
+  width: 100%; height: 100%; min-height: 0 !important;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  scroll-behavior: auto !important;
 }
-[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-inner { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); margin: 0 auto; max-width: 650px; }
-[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-item {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 57px; gap: 3px; background: transparent; border: 0; color: var(--native-muted); text-decoration: none; font-family: inherit; border-radius: 14px; padding: 3px 0;
+
+html[data-studyos-native="android"] #root .native-app-shell {
+  --workspace-gutter: 12px;
+  --workspace-top: 12px;
+  --workspace-bottom: 12px;
+  --workspace-header-gap: 12px;
+  --workspace-section-gap: 12px;
+  --workspace-row-gap: 8px;
+  --workspace-header-action-height: 40px;
+  --app-chrome-bg: var(--color-surface);
+  --app-chrome-ink: var(--color-text);
+  --app-chrome-muted: var(--color-text-muted);
+  --app-chrome-line: var(--color-border);
+  --native-accent: var(--color-solid);
+  --native-on-accent: var(--color-solid-text);
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template: minmax(0,1fr) auto / minmax(0,1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0 !important;
+  max-height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* The viewport is already stationary. Avoid a costly fixed-background
+     repaint on every swipe in photographic themes. */
+  background-attachment: scroll !important;
 }
-[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-icon { display: grid; place-items: center; width: 52px; height: 31px; border-radius: 18px; transition: none; }
-[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-item.is-active { color: var(--native-ink); }
-[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-item.is-active .mobile-bottom-nav-icon { background: var(--native-accent); color: var(--native-on-accent); }
-[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-label { font-size: 11px; font-weight: 550; line-height: 1.25; }
-[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-item:active .mobile-bottom-nav-icon { transform: none; opacity: .7; }
+html[data-studyos-native="android"] #root .native-app-shell .app-shell-v2-content {
+  display: grid;
+  grid-template: auto minmax(0,1fr) / minmax(0,1fr);
+  min-height: 0 !important;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 !important;
+}
+html[data-studyos-native="android"] #root .native-app-shell .native-workspace-bar {
+  display: flex;
+  position: relative;
+  z-index: 42;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0 10px 0 12px;
+  background: var(--app-chrome-bg);
+  color: var(--app-chrome-ink);
+  border-bottom: 1px solid var(--app-chrome-line);
+}
+.native-workspace-leading { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.native-workspace-bar .native-wordmark { gap: 8px; }
+.native-workspace-bar .native-brand-mark { width: 25px; height: 25px; border-radius: 7px; font-size: 16px; }
+.native-workspace-bar .native-wordmark strong { font-size: 16px; letter-spacing: -.035em; }
+.native-workspace-bar .native-icon-button {
+  width: 44px; height: 44px; flex: 0 0 44px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--app-chrome-ink);
+}
+.native-workspace-title { font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.025em; }
+
+html[data-studyos-native="android"] #root .native-app-shell .app-shell-v2-main {
+  position: relative;
+  width: 100%; max-width: 100%; height: 100%; min-height: 0 !important; min-width: 0;
+  padding: var(--workspace-top) var(--workspace-gutter) var(--workspace-bottom) !important;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  scroll-behavior: auto !important;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+html[data-studyos-native="android"] #root .native-app-shell .app-shell-v2-main::-webkit-scrollbar { display: none; }
+/* No page fade or continuous loading shimmer in the Android workspace.
+   Intentional in-page timers and room animations remain untouched. */
+html[data-studyos-native="android"] #root .native-app-shell .app-shell-v2-main > :is(.ds-clean,.v2t-page,.v2s-page,.n3-page,.v2c-page,.v2f-page,.sp-page,.slb-page,.settings-v2-page,.v2g-page,.chats-page),
+html[data-studyos-native="android"] #root .native-app-shell .ws-skeleton-block { animation: none !important; }
+
+
+/* Chat owns its conversation scroll region, and a full-screen room or editor
+   already supplies its own viewport. Do not introduce a second scroll area. */
+html[data-studyos-native="android"] #root .native-app-shell .app-shell-v2-main:has(> .chats-page) {
+  overflow: hidden; padding: 8px 10px !important;
+}
+html[data-studyos-native="android"] #root .native-app-shell .app-shell-v2-main:has(.v2g-room.is-mobile-open) {
+  overflow: hidden; padding: 0 !important;
+}
+
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav {
+  display: block;
+  position: relative;
+  inset: auto;
+  z-index: 80;
+  width: 100%;
+  background: var(--app-chrome-bg) !important;
+  color: var(--app-chrome-ink) !important;
+  color-scheme: inherit;
+  border: 0;
+  border-top: 1px solid var(--app-chrome-line);
+  padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
+  box-shadow: none;
+}
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-inner {
+  display: grid; grid-template-columns: repeat(5,minmax(0,1fr));
+  margin: 0 auto; max-width: 650px;
+}
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 0; min-height: 48px; height: 48px; gap: 2px;
+  background: transparent !important; border: 0; color: var(--app-chrome-muted) !important;
+  text-decoration: none; font-family: inherit; border-radius: 0; padding: 2px 0;
+  transition: none;
+}
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-icon {
+  display: grid; place-items: center; width: 24px; height: 23px;
+  border-radius: 0; transition: none; background: transparent !important; color: inherit !important;
+}
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-icon svg { width: 20px; height: 20px; }
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-item.is-active { color: var(--app-chrome-ink) !important; }
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-label {
+  font-size: 10px !important; font-weight: 500 !important; line-height: 12px;
+}
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-item.is-active .mobile-bottom-nav-label { font-weight: 650 !important; }
+html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-item:active .mobile-bottom-nav-icon { transform: none; opacity: .6; }
 
 /* Stacked smartphone workspace, with consistent card edges and controls.
    Keep each page's own content, accessibility and editor layouts intact. */
 @media (max-width: 900px) {
   [data-studyos-native="android"] .native-app-shell :is(.ds-clean, .v2t-page, .v2s-page, .n3-page, .v2c-page, .sp-page, .v2f-page, .settings-v2-page) { max-width: 100%; min-width: 0; }
-  [data-studyos-native="android"] .native-app-shell :is(.ds-clean, .v2t-page, .v2s-page, .n3-page, .v2c-page, .sp-page, .settings-v2-page) > header { margin-bottom: 18px; }
+  [data-studyos-native="android"] .native-app-shell :is(.ds-clean, .v2t-page, .v2s-page, .n3-page, .v2c-page, .sp-page, .settings-v2-page) > header { margin-bottom: 12px; }
   [data-studyos-native="android"] .native-app-shell :is(.v2t-header, .v2s-header, .n3-header, .v2c-header) :is(.v2t-eyebrow, .v2s-eyebrow, .n3-eyebrow, .v2c-eyebrow) { display: none; }
-  [data-studyos-native="android"] .native-app-shell :is(.ds-focus-panel,.ds-task-panel,.ds-activity-panel,.ds-level-panel,.ds-upcoming-panel,.v2s-form-card,.v2c-form-card,.sp-summary-panel,.settings-v2-panel) { border-radius: 19px !important; box-shadow: none !important; }
-  [data-studyos-native="android"] .native-app-shell .ds-focus-start { background: var(--native-accent); color: var(--native-on-accent); border-color: transparent; min-height: 49px; border-radius: 14px; }
-  [data-studyos-native="android"] .native-app-shell :is(.v2t-primary-button,.v2s-primary-button,.v2c-primary-button,.settings-v2-primary-button) { min-height: 46px; border-radius: 13px; }
+  [data-studyos-native="android"] .native-app-shell :is(.ds-focus-panel,.ds-task-panel,.ds-activity-panel,.ds-level-panel,.ds-upcoming,.v2s-form-card,.v2c-form-card,.sp-summary-panel,.settings-v2-panel) { border-radius: 12px !important; box-shadow: none !important; }
+  [data-studyos-native="android"] .native-app-shell .ds-focus-start { background: var(--ds-focus-action); color: var(--ds-focus-action-text); border-color: transparent; min-height: 42px; border-radius: 9px; }
+  [data-studyos-native="android"] .native-app-shell :is(.v2t-primary-button,.v2s-primary-button,.v2c-primary-button,.settings-v2-primary-button) { min-height: 44px; border-radius: 9px; }
   [data-studyos-native="android"] .native-app-shell :is(.ds-header,.v2t-header,.n3-header,.v2s-header,.v2c-header) h1 { letter-spacing: -.05em; }
+  /* The app bar already names the active screen. Keep semantic headings
+     for assistive technology, but don't repeat website-style title blocks. */
+  html[data-studyos-native="android"] #root .native-app-shell :is(
+    .v2t-header,
+    .n3-header > div:first-child,
+    .v2s-header > .v2s-header-copy,
+    .v2c-header > div:first-child,
+    .v2f-header > div:first-child,
+    .sp-header > div:first-child
+  ) {
+    position: absolute !important;
+    width: 1px !important; height: 1px !important;
+    padding: 0 !important; margin: -1px !important;
+    overflow: hidden !important; clip-path: inset(50%);
+    white-space: nowrap; border: 0 !important;
+  }
+  html[data-studyos-native="android"] #root .native-app-shell :is(.n3-header,.v2s-header,.v2c-header,.v2f-header,.sp-header) {
+    display: flex !important;
+    justify-content: flex-end !important;
+    align-items: center !important;
+    min-height: 0 !important;
+  }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-dashboard-grid { gap: 12px !important; }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-clean :is(.ds-focus-panel,.ds-activity-panel,.ds-level-panel,.ds-task-panel,.ds-upcoming) {
+    padding: 12px !important;
+    border-radius: 12px !important;
+  }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-clean .ds-task-panel {
+    background: var(--color-surface); border: 1px solid var(--color-border);
+  }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-clean .ds-header h1 { font-size: 24px !important; }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-clean .ds-focus-value { font-size: 32px !important; }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-clean .ds-panel-heading h2 { font-size: 16px !important; }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-clean .ds-task-row { min-height: 49px; }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-clean .ds-chart { height: 92px; }
+  html[data-studyos-native="android"] #root .native-app-shell .ds-clean .ds-quick-access a { min-height: 40px; border-radius: 8px; }
   [data-studyos-native="android"] .mobile-more-sheet[open] { border-radius: 27px 27px 0 0; padding-inline: 18px; box-shadow: none; animation-duration: 140ms; }
   [data-studyos-native="android"] .mobile-more-header { padding-bottom: 15px; }
   [data-studyos-native="android"] .mobile-more-header h2 { font-size: 23px; }

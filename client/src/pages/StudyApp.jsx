@@ -5,6 +5,7 @@ import WorkspaceOnboarding from "../components/WorkspaceOnboarding";
 import AndroidWorkspaceOnboarding from "../components/AndroidWorkspaceOnboarding";
 import { isAndroidPreview } from "../services/androidPreview";
 import { requestNativeBack } from "../components/NativeBackBridge";
+import useNativeWorkspaceScroll from "../components/useNativeWorkspaceScroll";
 import { setNativeTourActive } from "../services/nativeTourActivity";
 import { onboardingKey, shouldOfferOnboarding, writeOnboarding } from "../services/onboarding";
 import {
@@ -218,6 +219,7 @@ function StudyApp() {
     useLocation();
 
   const mainRef = useRef(null);
+  useNativeWorkspaceScroll(mainRef);
   const lastPath = useRef(location.pathname);
   useEffect(() => {
     if (lastPath.current === location.pathname) return;
@@ -852,9 +854,9 @@ function StudyApp() {
           {isAndroidPreview ? <header className="native-workspace-bar">
             <div className="native-workspace-leading">
               {activePage === "dashboard" ? <div className="native-wordmark"><span className="native-brand-mark">S</span><strong>StudyOS</strong></div>
-                : <><button type="button" className="native-icon-button" aria-label="Go back" onClick={requestNativeBack}><ArrowLeft size={23} /></button><span className="native-workspace-title">{PAGE_LABELS[activePage]}</span></>}
+                : <><button type="button" className="native-icon-button" aria-label="Go back" onClick={requestNativeBack}><ArrowLeft size={20} /></button><span className="native-workspace-title">{PAGE_LABELS[activePage]}</span></>}
             </div>
-            <button type="button" className="native-icon-button" aria-label="Settings" onClick={() => navigate("/app/settings")}><SettingsIcon size={23} /></button>
+            {activePage === "dashboard" && <button type="button" className="native-icon-button" aria-label="Settings" onClick={() => navigate("/app/settings")}><SettingsIcon size={20} /></button>}
           </header> : <header className="app-shell-v2-mobile-bar">
 
             <button
