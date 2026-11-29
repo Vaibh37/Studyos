@@ -2,6 +2,7 @@ import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -40,6 +41,7 @@ import {
 import apiRequest from "../services/api";
 import { getTurnstileToken } from "../services/turnstile";
 import { groupInviteURL } from "../services/shareLinks";
+import { copyPublicInvite, sharePublicInvite, canSharePublicInvite } from "../services/inviteActions";
 
 import {
   connectSocket,
@@ -389,6 +391,7 @@ function Groups() {
 
 
   const inviteLink = groupInviteURL(selectedGroup?.inviteCode);
+  const inviteInput = useRef(null);
 
   const sortedLiveUsers =
     useMemo(
@@ -1213,16 +1216,10 @@ function Groups() {
 
   const copyInviteLink =
     async () => {
-      if (
-        !selectedGroup?.inviteCode
-      ) {
-        return;
-      }
+      if (!inviteLink) return;
 
       try {
-        await navigator.clipboard.writeText(
-          inviteLink
-        );
+        await copyPublicInvite(inviteLink);
 
         setCopied(true);
 
@@ -1240,9 +1237,10 @@ function Groups() {
           copyError
         );
 
-        showError(
-          "Couldn't copy the invite link."
-        );
+        setCopied(false);
+        inviteInput.current?.focus();
+        inviteInput.current?.select();
+        showError("Couldn't copy the invite link. Select the displayed link to copy manually.");
       }
     };
 
@@ -1254,12 +1252,9 @@ function Groups() {
   const shareInviteLink = async () => {
     if (!inviteLink) return;
 
-    if (navigator.share) {
+    if (canSharePublicInvite()) {
       try {
-        await navigator.share({
-          title: "Join " + selectedGroup.name + " on StudyOS",
-          url: inviteLink,
-        });
+        await sharePublicInvite(inviteLink, "Join " + selectedGroup.name + " on StudyOS");
         return;
       } catch (error) {
         if (error?.name === "AbortError") return;
@@ -1994,8 +1989,7 @@ function Groups() {
                     {copied ? "Copied" : "Copy link"}
                   </button>
 
-                  {typeof navigator !== "undefined" &&
-                    typeof navigator.share === "function" && (
+                  {canSharePublicInvite() && (
                     <button
                       type="button"
                       className="sg-invite-share-button"
@@ -2009,6 +2003,7 @@ function Groups() {
                   )}
                 </div>
               </div>
+              {inviteLink && <input className="sg-invite-url" aria-label="Group invitation link" ref={inviteInput} readOnly value={inviteLink} onFocus={event => event.target.select()} />}
             </article>
 
 
