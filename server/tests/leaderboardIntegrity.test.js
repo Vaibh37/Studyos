@@ -154,8 +154,33 @@ test("Focus ranking requires per-user server-timed, one-use sessions and rejects
     const replay = await call(owner, path, "POST", {
       ...payload, runId: initial.body.runId,
     });
-    assert.equal(replay.status, 409);
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body._id, success.body._id);
     assert.equal(await StudySession.countDocuments({ userId: owner, verified: true }), 1);
+    assert.equal(milestones.length, 1);
+
+    // A revoked run stays recoverable as personal history only, once.
+    const abandoned = await call(other, path + "/start", "POST");
+    const replacement = await call(other, path + "/start", "POST");
+    assert.equal(replacement.status, 201);
+    assert.equal((await call(other, path, "POST", {
+      ...payload, runId: abandoned.body.runId,
+    })).status, 409);
+    assert.equal((await call(owner, path, "POST", {
+      ...payload, runId: abandoned.body.runId, recoverPersonal: true,
+    })).status, 409);
+    const recovered = await call(other, path, "POST", {
+      ...payload, runId: abandoned.body.runId, recoverPersonal: true,
+    });
+    assert.equal(recovered.status, 201);
+    assert.equal(recovered.body.verified, false);
+    const recoveredAgain = await call(other, path, "POST", {
+      ...payload, runId: abandoned.body.runId, recoverPersonal: true,
+    });
+    assert.equal(recoveredAgain.status, 200);
+    assert.equal(recoveredAgain.body._id, recovered.body._id);
+    assert.equal(await StudySession.countDocuments({ userId: other }), 1);
+    assert.equal(milestones.length, 1);
 
     // Another run whose wall clock overlaps the first cannot earn a second credit.
     const second = await call(owner, path + "/start", "POST");
@@ -173,6 +198,24 @@ test("Focus ranking requires per-user server-timed, one-use sessions and rejects
       endedAt: new Date().toISOString(),
     });
     assert.equal(impossible.status, 400);
+
+    // Long sessions are valid; a repeated Finish returns the same receipt.
+    const longStart = new Date(Date.now() - 5 * 60 * 60 * 1000);
+    await FocusRun.updateOne({ _id: replacement.body.runId }, { $set: { startedAt: longStart } });
+    const longPayload = {
+      subjectName: "Five hour Focus", plannedMinutes: 300, durationSeconds: 18000,
+      startedAt: longStart.toISOString(), endedAt: new Date().toISOString(),
+      runId: replacement.body.runId,
+    };
+    const longSaved = await call(other, path, "POST", longPayload);
+    assert.equal(longSaved.status, 201);
+    assert.equal(longSaved.body.verified, true);
+    assert.equal(longSaved.body.durationSeconds, 18000);
+    const longReplay = await call(other, path, "POST", longPayload);
+    assert.equal(longReplay.status, 200);
+    assert.equal(longReplay.body._id, longSaved.body._id);
+    assert.equal(await StudySession.countDocuments({ userId: other, verified: true }), 1);
+
     const { loadDeskProgress } = require("../utils/studyDesk");
     assert.equal(await loadDeskProgress(owner), 0);
     // Only persisted verified sessions >=20 minutes, scoped to the account.
@@ -185,7 +228,7 @@ test("Focus ranking requires per-user server-timed, one-use sessions and rejects
     ]);
     assert.equal(await loadDeskProgress(owner), 1);
     assert.equal(await loadDeskProgress("desk-fixture"), 10);
-    assert.equal(await loadDeskProgress(other), 1);
+    assert.equal(await loadDeskProgress(other), 2);
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise(resolve => server.close(resolve));
