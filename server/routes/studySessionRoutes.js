@@ -135,6 +135,7 @@ router.post(
         startedAt,
         endedAt,
         runId,
+        recoverPersonal,
       } = req.body || {};
 
       // =====================================
@@ -282,55 +283,93 @@ router.post(
       // credit unless a one-time server-issued Focus run is provided.
       let verifiedRun = null;
       let claimId = null;
+      let sessionId = null;
       if (runId !== undefined && runId !== null && runId !== "") {
         if (typeof runId !== "string" || !mongoose.Types.ObjectId.isValid(runId)) {
           return res.status(400).json({ message: "Invalid Focus run ID" });
         }
 
-        claimId = crypto.randomUUID();
-        verifiedRun = await FocusRun.findOneAndUpdate(
-          {
-            _id: runId,
+        // Derive a stable, account-scoped session ID so a lost response or
+        // repeated Finish cannot create a second session (or ranking credit).
+        sessionId = new mongoose.Types.ObjectId(crypto.createHash("sha256")
+          .update(JSON.stringify([req.user.uid, runId.toLowerCase()]))
+          .digest("hex").slice(0, 24));
+        const existing = await StudySession.findOne({ _id: sessionId, userId: req.user.uid });
+        if (existing) return res.status(200).json(existing);
+
+        const priorRun = await FocusRun.findById(runId);
+        if (priorRun && priorRun.userId !== req.user.uid) {
+          return res.status(409).json({ message: "Focus verification is unavailable for this account." });
+        }
+        // Sessions saved before stable IDs were introduced can be reconciled
+        // using the original server start, never a client-supplied timestamp.
+        if (priorRun) {
+          const previous = await StudySession.findOne({
+            userId: req.user.uid, startedAt: priorRun.startedAt, verified: true,
+          });
+          if (previous) return res.status(200).json(previous);
+        }
+        if (priorRun?.consumedAt || priorRun?.claimId) {
+          return res.status(409).json({
+            message: "Focus is already saved or being saved. Refresh your history and try Finish again.",
+          });
+        }
+        // Explicit opt-in: preserve personal history if verification cannot
+        // be recovered. Never award leaderboard credit for this fallback.
+        const unavailable = !priorRun || priorRun.revokedAt || priorRun.expiresAt <= now;
+        if (unavailable && recoverPersonal !== true) {
+          return res.status(409).json({
+            message: "Focus verification is unavailable. You can save this session to personal history without leaderboard credit.",
+          });
+        }
+        if (!unavailable) {
+          claimId = crypto.randomUUID();
+          verifiedRun = await FocusRun.findOneAndUpdate(
+            {
+              _id: runId,
+              userId: req.user.uid,
+              consumedAt: null,
+              claimId: null,
+              revokedAt: null,
+              expiresAt: { $gt: now },
+            },
+            { $set: { claimId } },
+            { returnDocument: 'after' }
+          );
+          if (!verifiedRun) {
+            return res.status(409).json({
+              message: "Focus verification changed while saving. Press Finish again to check its status.",
+            });
+          }
+
+          const wallSeconds = Math.floor(
+            (now.getTime() - verifiedRun.startedAt.getTime()) / 1000
+          );
+          if (cleanDurationSeconds > wallSeconds + 5 || wallSeconds < 0) {
+            await FocusRun.updateOne({ _id: verifiedRun._id, claimId },
+              { $set: { claimId: null } });
+            return res.status(400).json({
+              message: "Focus duration is longer than the server-measured session",
+            });
+          }
+
+          // Reject overlapping verified sessions, including multi-tab attempts.
+          const overlap = await StudySession.exists({
             userId: req.user.uid,
-            consumedAt: null,
-            claimId: null,
-            revokedAt: null,
-            expiresAt: { $gt: now },
-          },
-          { $set: { claimId } },
-          { returnDocument: 'after' }
-        );
-        if (!verifiedRun) {
-          return res.status(409).json({
-            message: "Focus verification expired or was already used. Start a new Focus session.",
+            verified: true,
+            startedAt: { $lt: now },
+            endedAt: { $gt: verifiedRun.startedAt },
           });
+          if (overlap) {
+            await FocusRun.updateOne({ _id: verifiedRun._id, claimId },
+              { $set: { claimId: null } });
+            return res.status(409).json({
+              message: "Overlapping Focus sessions cannot earn leaderboard credit",
+            });
+          }
         }
-
-        const wallSeconds = Math.floor(
-          (now.getTime() - verifiedRun.startedAt.getTime()) / 1000
-        );
-        if (cleanDurationSeconds > wallSeconds + 5 || wallSeconds < 0) {
-          await FocusRun.updateOne({ _id: verifiedRun._id, claimId },
-            { $set: { claimId: null } });
-          return res.status(400).json({
-            message: "Focus duration is longer than the server-measured session",
-          });
-        }
-
-        // Reject overlapping verified sessions, including multi-tab attempts.
-        const overlap = await StudySession.exists({
-          userId: req.user.uid,
-          verified: true,
-          startedAt: { $lt: now },
-          endedAt: { $gt: verifiedRun.startedAt },
-        });
-        if (overlap) {
-          await FocusRun.updateOne({ _id: verifiedRun._id, claimId },
-            { $set: { claimId: null } });
-          return res.status(409).json({
-            message: "Overlapping Focus sessions cannot earn leaderboard credit",
-          });
-        }
+      } else if (recoverPersonal === true) {
+        return res.status(400).json({ message: "A Focus run ID is required for recovery" });
       }
 
       // =====================================
@@ -340,6 +379,7 @@ router.post(
       let session;
       try {
         session = await StudySession.create({
+          ...(sessionId ? { _id: sessionId } : {}),
           userId:
             req.user.uid,
 
@@ -377,6 +417,10 @@ router.post(
             { _id: verifiedRun._id, claimId },
             { $set: { claimId: null } }
           );
+        }
+        if (sessionId && saveError?.code === 11000) {
+          const existing = await StudySession.findOne({ _id: sessionId, userId: req.user.uid });
+          if (existing) return res.status(200).json(existing);
         }
         throw saveError;
       }

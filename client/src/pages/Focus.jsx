@@ -250,6 +250,9 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
   ] = useState(null);
 
   const [activeRunId, setActiveRunId] = useState(null);
+  const [canSavePersonal, setCanSavePersonal] = useState(false);
+  const canRecoverFocus = error => error?.status === 409 &&
+    /Focus verification (is unavailable\. You can save|expired or was already used)/.test(error.message);
 
   const [
     activeSubjectId,
@@ -1220,7 +1223,8 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                   null
                 );
 
-                showError(restoreError?.uncertain
+                setCanSavePersonal(canRecoverFocus(restoreError));
+                showError(canRecoverFocus(restoreError) || restoreError?.uncertain
                   ? restoreError.message
                   : "Your timer finished, but StudyOS couldn't save it. Press Finish to retry.");
 
@@ -1731,6 +1735,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
       }
 
       setActiveRunId(issuedRunId);
+      setCanSavePersonal(false);
 
       const selectedSubject =
         subjects.find(
@@ -1957,7 +1962,8 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
   const finishSession =
     async (
       automatic = false,
-      forcedRemaining = null
+      forcedRemaining = null,
+      recoverPersonal = false
     ) => {
       if (
         finishInFlightRef.current || savingSession ||
@@ -2086,6 +2092,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                 endedAt.toISOString(),
 
               runId: activeRunId || undefined,
+              ...(recoverPersonal ? { recoverPersonal: true } : {}),
             }
           );
 
@@ -2138,6 +2145,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
         );
 
         setActiveRunId(null);
+        setCanSavePersonal(false);
 
         setSelectedSubjectId(
           ""
@@ -2175,7 +2183,9 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
         setZenOpen(false);
         setCompletion({ seconds: Number(savedSession?.durationSeconds ?? durationSeconds) });
 
-        if (
+        if (recoverPersonal && !savedSession.verified) {
+          showSuccess("Session saved to your personal history without leaderboard credit.");
+        } else if (
           automatic
         ) {
           sendCompletionNotification(
@@ -2198,6 +2208,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
           saveError
         );
 
+        setCanSavePersonal(canRecoverFocus(saveError));
         showError(
           saveError?.message ||
             "Couldn't save your study session."
@@ -3213,6 +3224,17 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                       <CheckCircle2 size={17} />
                       {savingSession ? "Saving..." : "Finish"}
                     </button>
+                    {!isGuest && activeRunId && canSavePersonal && (
+                      <button
+                        type="button"
+                        className="v2f-secondary-action"
+                        disabled={savingSession}
+                        onClick={() => finishSession(false, null, true)}
+                        title="Save this session without leaderboard credit"
+                      >
+                        Save privately
+                      </button>
+                    )}
                   </>
                 )}
 
