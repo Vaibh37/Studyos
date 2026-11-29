@@ -1865,8 +1865,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
 
       nativeRevisionRef.current = 0;
       savePendingRef.current = false;
-      setActiveRunId(issuedRunId);
-      setCanSavePersonal(false);
       const selectedSubject =
         subjects.find(
           (
@@ -1922,6 +1920,17 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
         duration *
         60;
 
+      // Arm foreground protection while this user-initiated Start action is
+      // still visible. The normal transition effect remains a reconciliation.
+      if (hasNativeFocus()) {
+        await syncNativeFocus(nativeScope, {
+          runId: issuedRunId, status: "running", targetEndAt: now + totalSeconds * 1000,
+          remainingSeconds: totalSeconds, revision: 0, plannedMinutes: duration,
+          startedAt: new Date(now).toISOString(), controllable: true,
+        });
+      }
+      setActiveRunId(issuedRunId);
+      setCanSavePersonal(false);
       setActiveSubjectId(
         sessionSubjectId
       );

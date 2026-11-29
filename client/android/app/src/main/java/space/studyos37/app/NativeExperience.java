@@ -37,25 +37,29 @@ public class NativeExperience extends Plugin {
         s.put("materialAvailable",Build.VERSION.SDK_INT>=31);
         if(Build.VERSION.SDK_INT>=31)s.put("accent",String.format(java.util.Locale.US,"#%06X",0xFFFFFF & c.getColor(android.R.color.system_accent1_200)));
         s.put("pomodoro",PomodoroClock.status(c));
-        s.put("protectionActive",StrictFocus.enabled(c));
+        s.put("protectionActive",StrictFocus.shouldMonitor(c) && FocusBlockService.isRunning());
+        s.put("protectionRequested",StrictFocus.enabled(c)&&!"normal".equals(StrictFocus.mode(c)));
+        s.put("protectionService",FocusBlockService.state());
+        s.put("protectionIssue",FocusBlockService.issue());
+        s.put("focusAutoReturn",StrictFocus.autoReturn(c));
         return s;
     }
     @PluginMethod public void requestUsageAccess(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS),"protectionResult");}
     @PluginMethod public void requestOverlayAccess(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getContext().getPackageName())),"protectionResult");}
     @PluginMethod public void requestDnd(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),"protectionResult");}
-    @com.getcapacitor.annotation.ActivityCallback private void protectionResult(PluginCall call,androidx.activity.result.ActivityResult result){if(call!=null)call.resolve(status());}
+    @com.getcapacitor.annotation.ActivityCallback private void protectionResult(PluginCall call,androidx.activity.result.ActivityResult result){if(call!=null){FocusBlockService.refresh(getContext());call.resolve(status());}}
     @PluginMethod public void listApps(PluginCall call){
         JSArray apps=new JSArray();android.content.pm.PackageManager pm=getContext().getPackageManager();
-        java.util.Set<String> seen=new java.util.HashSet<>();
+        java.util.Set<String> seen=new java.util.HashSet<>(), essential=StrictFocus.essentialPackages(getContext());
         for(android.content.pm.ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
-            String pkg=r.activityInfo.packageName;if(!seen.add(pkg)||StrictFocus.essential(getContext(),pkg))continue;
+            String pkg=r.activityInfo.packageName;if(!seen.add(pkg)||essential.contains(pkg))continue;
             JSObject app=new JSObject();app.put("packageName",pkg);app.put("label",r.loadLabel(pm).toString());apps.put(app);
         }
         JSObject out=new JSObject();out.put("apps",apps);call.resolve(out);
     }
     @PluginMethod public void configureProtection(PluginCall call){
         try{java.util.Set<String> packages=new java.util.HashSet<>();JSArray selected=call.getArray("packages",new JSArray());for(int i=0;i<selected.length();i++)packages.add(selected.getString(i));
-        StrictFocus.configure(getContext(),call.getString("mode","normal"),packages,call.getBoolean("dnd",false),call.getInt("minutes",25),call.getBoolean("countdown",true));call.resolve(status());}catch(Exception e){call.reject("Invalid focus settings");}
+        StrictFocus.configure(getContext(),call.getString("mode","normal"),packages,call.getBoolean("dnd",false),call.getInt("minutes",25),call.getBoolean("countdown",true),call.getBoolean("autoReturn",false));call.resolve(status());}catch(Exception e){call.reject(e.getMessage()==null?"Invalid focus settings":e.getMessage());}
     }
     @PluginMethod public void emergencyExit(PluginCall call){StrictFocus.emergency(getContext());call.resolve(status());}
     @PluginMethod public void getStatus(PluginCall call){call.resolve(status());}

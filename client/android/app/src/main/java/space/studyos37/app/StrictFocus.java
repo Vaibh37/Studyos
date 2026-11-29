@@ -26,39 +26,57 @@ final class StrictFocus {
     static boolean dndAllowed(Context c) {
         return Build.VERSION.SDK_INT>=29 && c.getSystemService(NotificationManager.class).isNotificationPolicyAccessGranted();
     }
-    static String mode(Context c) { return prefs(c).getString("mode","normal"); }
-    static Set<String> packages(Context c) { return new HashSet<>(prefs(c).getStringSet("packages",Collections.emptySet())); }
+    static boolean ownsConfig(Context c) {
+        String scope=NativeFocusState.scope(c);
+        return !scope.isEmpty() && scope.equals(prefs(c).getString("owner",""));
+    }
+    static String mode(Context c) { return ownsConfig(c) ? prefs(c).getString("mode","normal") : "normal"; }
+    static boolean autoReturn(Context c) { return ownsConfig(c) && prefs(c).getBoolean("autoReturn","strict".equals(mode(c))); }
+    static Set<String> packages(Context c) { return ownsConfig(c)?new HashSet<>(prefs(c).getStringSet("packages",Collections.emptySet())):Collections.emptySet(); }
     static boolean enabled(Context c) {
         JSONObject s=NativeFocusState.read(c);
         return !NativeFocusState.scope(c).isEmpty() && NativeFocusState.scope(c).equals(prefs(c).getString("owner","")) &&
             (("running".equals(s.optString("status")) && NativeFocusState.remaining(s)>0)||PomodoroClock.focusing(c)) &&
             !(PomodoroClock.focusing(c)?PomodoroClock.run(c):s.optString("runId")).equals(prefs(c).getString("bypass",""));
     }
-    static boolean essential(Context c,String pkg) {
-        if(pkg==null||pkg.equals(c.getPackageName())||pkg.equals("android")||pkg.equals("com.android.systemui")||
-            pkg.equals("com.android.settings")||pkg.contains("permissioncontroller")||pkg.contains("packageinstaller")||
-            pkg.contains("emergency")||pkg.contains("dialer")||pkg.contains("telecom")||pkg.contains("phone"))return true;
+    // Only resolve actual system roles, not broad substring matches (e.g.
+    // a distracting app named "phone games"). Package visibility is limited
+    // to launchable apps and the essential intents declared in the manifest.
+    static Set<String> essentialPackages(Context c) {
+        Set<String> essential=new HashSet<>(Arrays.asList(c.getPackageName(),"android","com.android.systemui",
+            "com.android.settings","com.android.phone","com.android.server.telecom","com.android.emergency",
+            "com.android.permissioncontroller","com.google.android.permissioncontroller","com.android.packageinstaller","com.google.android.packageinstaller"));
         String input=Settings.Secure.getString(c.getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);
-        if(input!=null&&input.startsWith(pkg+"/"))return true;
-        for(String action:new String[]{Intent.ACTION_MAIN,Intent.ACTION_DIAL,Settings.ACTION_SETTINGS}){
+        if(input!=null&&input.contains("/"))essential.add(input.substring(0,input.indexOf('/')));
+        android.telecom.TelecomManager telecom=c.getSystemService(android.telecom.TelecomManager.class);
+        if(telecom!=null)try {essential.add(telecom.getDefaultDialerPackage());essential.add(telecom.getSystemDialerPackage());}catch(RuntimeException ignored){}
+        for(String action:new String[]{Intent.ACTION_MAIN,Settings.ACTION_SETTINGS}){
             Intent intent=new Intent(action);
             if(Intent.ACTION_MAIN.equals(action))intent.addCategory(Intent.CATEGORY_HOME);
-            if(Intent.ACTION_DIAL.equals(action))intent.setData(Uri.parse("tel:"));
-            for(ResolveInfo r:c.getPackageManager().queryIntentActivities(intent,0))if(r.activityInfo.packageName.equals(pkg))return true;
+            for(ResolveInfo r:c.getPackageManager().queryIntentActivities(intent,0))
+                if(r.activityInfo!=null)essential.add(r.activityInfo.packageName);
         }
-        return false;
+        essential.remove(null);
+        return essential;
     }
-    static boolean blocked(Context c,String pkg) {
-        if(!enabled(c)||"normal".equals(mode(c))||essential(c,pkg))return false;
-        Set<String> selected=packages(c);
-        if("selective".equals(mode(c)))return selected.contains(pkg);
-        return "strict".equals(mode(c))&&!selected.contains(pkg)&&c.getPackageManager().getLaunchIntentForPackage(pkg)!=null;
+    static Set<String> launchablePackages(Context c) {
+        Set<String> result=new HashSet<>();
+        for(ResolveInfo r:c.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0))
+            if(r.activityInfo!=null)result.add(r.activityInfo.packageName);
+        return result;
     }
-    static void configure(Context c,String mode, Set<String> packages,boolean dnd,int minutes,boolean countdown) {
+    static boolean blocked(Context c,String pkg,Set<String> essential,Set<String> launchable) {
+        return enabled(c) && FocusProtectionPolicy.blocked(mode(c),pkg,packages(c),essential,launchable);
+    }
+    static void configure(Context c,String mode, Set<String> packages,boolean dnd,int minutes,boolean countdown,boolean autoReturn) {
         if(!Arrays.asList("normal","selective","strict").contains(mode))throw new IllegalArgumentException();
-        prefs(c).edit().putString("owner",NativeFocusState.scope(c)).putString("mode",mode).putStringSet("packages",packages)
-            .putBoolean("dnd",dnd).putBoolean("countdown",countdown).putInt("minutes",Math.max(1,Math.min(120,minutes))).apply();
+        String owner=NativeFocusState.scope(c);
+        if(owner.isEmpty())throw new IllegalStateException("Open your workspace before saving focus protection.");
+        prefs(c).edit().putString("owner",owner).putString("mode",mode).putStringSet("packages",packages)
+            .putBoolean("dnd",dnd).putBoolean("countdown",countdown).putInt("minutes",Math.max(1,Math.min(120,minutes)))
+            .putBoolean("autoReturn",autoReturn).commit();
         NativeFocusState.refresh(c);
+        NativeExperience.changed(c);
     }
     static void emergency(Context c) {
         prefs(c).edit().putString("bypass",PomodoroClock.focusing(c)?PomodoroClock.run(c):NativeFocusState.read(c).optString("runId")).commit();

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { Bell, LockKeyhole, Timer, Database } from "./icons";
+import { Bell, LockKeyhole, Timer, Database, ShieldCheck, ShieldAlert, Search, Check, ChevronDown } from "./icons";
 import { callDevice, deviceStatus, hasNativeDevice, watchDevice } from "../services/nativeDevice";
 import { nativeSyncStatus, syncNativeStudyData, discardNativeSync } from "../services/api";
 import { deckSyncStatus, syncNativeDecks, discardDeckSync } from "../services/nativeDeckSync";
 import { useAuth } from "../context/AuthContext";
+import { AndroidPermissionDialog } from "./AndroidPermissionSetup";
+import { readNativeFocusPermissions } from "../services/nativeFocus";
 import "./AndroidDeviceSettings.css";
 
 const sounds = [{value:"rain",label:"Rain"},{value:"ocean",label:"Ocean waves"},{value:"brown",label:"Brown noise"},{value:"fan",label:"Soft fan"}];
@@ -88,22 +90,93 @@ export function PomodoroControls({timerActive=false}){
     <button className="settings-v2-secondary-button" disabled={!status||(!active&&timerActive)} onClick={run}>{active?"Stop cycles":"Start personal Pomodoro"}</button><p>Personal history only; no verified leaderboard credit. Completed focus intervals are saved locally, even if the app is closed.</p>{message&&<p role="status">{message}</p>}
   </div></details>;
 }
+const PROTECTION_MODES = [
+  {id:"normal", title:"Off", description:"Use your phone normally."},
+  {id:"selective", title:"Block distractions", description:"Block only the apps you select."},
+  {id:"strict", title:"Strict", description:"Block every app except your allowlist."},
+];
 export function StrictFocusControls({inFocus=false}){
-  const [status,setStatus]=useDeviceStatus(),[apps,setApps]=useState([]),[mode,setMode]=useState("normal"),[packages,setPackages]=useState([]),[dnd,setDnd]=useState(false),[countdown,setCountdown]=useState(true),[minutes,setMinutes]=useState(25),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
-  useEffect(()=>{if(status){setMode(status.focusMode||"normal");setPackages(status.focusPackages||[]);setDnd(!!status.focusDnd);setCountdown(status.countdown!==false);setMinutes(status.focusMinutes||25);}},[status?.focusMode,status?.focusDnd,status?.countdown,status?.focusMinutes,JSON.stringify(status?.focusPackages)]);
-  useEffect(()=>{if(hasNativeDevice())callDevice("listApps").then(r=>setApps((r.apps||[]).sort((a,b)=>a.label.localeCompare(b.label)))).catch(()=>{});},[]);
-  async function save(){setBusy(true);try{setStatus(await callDevice("configureProtection",{mode,packages,dnd,minutes:Number(minutes),countdown}));setMessage("Focus protection saved.");}catch(e){setMessage(e.message||"Could not save settings.");}finally{setBusy(false);}}
+  const [status,setStatus]=useDeviceStatus();
+  const [apps,setApps]=useState([]),[appsError,setAppsError]=useState(false),[appsLoading,setAppsLoading]=useState(true);
+  const [mode,setMode]=useState("normal"),[packages,setPackages]=useState([]),[query,setQuery]=useState("");
+  const [dnd,setDnd]=useState(false),[countdown,setCountdown]=useState(true),[minutes,setMinutes]=useState(25),[autoReturn,setAutoReturn]=useState(false);
+  const [message,setMessage]=useState(""),[busy,setBusy]=useState(false),[permissionDialog,setPermissionDialog]=useState(null);
+  const storedMode=status?.focusMode||"normal";
+  useEffect(()=>{
+    if(!status)return;
+    setMode(storedMode);setPackages(status.focusPackages||[]);setDnd(!!status.focusDnd);
+    setCountdown(status.countdown!==false);setMinutes(status.focusMinutes||25);setAutoReturn(status.focusAutoReturn??(storedMode==="strict"));
+  },[storedMode,status?.focusDnd,status?.countdown,status?.focusMinutes,status?.focusAutoReturn,JSON.stringify(status?.focusPackages)]);
+  useEffect(()=>{
+    let active=true;
+    if(hasNativeDevice())callDevice("listApps").then(r=>{if(active)setApps((r.apps||[]).sort((a,b)=>a.label.localeCompare(b.label)));})
+      .catch(()=>{if(active)setAppsError(true);}).finally(()=>{if(active)setAppsLoading(false);});
+    return()=>{active=false;};
+  },[]);
+  const missing=status&&!status.blockerAllowed;
+  const active=!!status?.protectionActive;
+  const requested=!!status?.protectionRequested;
+  const ready=!!status?.blockerAllowed;
+  const selected=packages.length,filtered=apps.filter(a=>a.label.toLowerCase().includes(query.trim().toLowerCase()));
+  const stateLabel=!status?"Checking":active?"Active":requested?(status.protectionService==="starting"?"Starting":"Not running"):storedMode==="normal"?"Off":missing?"Access needed":"Ready";
+  const issue=requested&&!active?(status?.protectionIssue||(!ready?"Usage access and overlay access are required.":"Protection has not started. Return to StudyOS and resume the timer.")):status?.protectionIssue;
+  const dirty=!!status&&(mode!==storedMode||JSON.stringify([...packages].sort())!==JSON.stringify([...(status.focusPackages||[])].sort())||dnd!==!!status.focusDnd||countdown!==(status.countdown!==false)||Number(minutes)!==(status.focusMinutes||25)||autoReturn!==(status.focusAutoReturn??(storedMode==="strict")));
+  const toggleMode=id=>{if(mode===id)return;setMode(id);setPackages([]);setQuery("");setAutoReturn(id==="strict");setMessage("");};
+  const togglePackage=pkg=>setPackages(prev=>prev.includes(pkg)?prev.filter(x=>x!==pkg):[...prev,pkg]);
+  async function save(){
+    setBusy(true);setMessage("");
+    try{
+      const result=await callDevice("configureProtection",{mode,packages,dnd,minutes:Number(minutes),countdown,autoReturn:mode!=="normal"&&autoReturn});
+      setStatus(result);
+      setMessage(result.focusMode==="normal"?"App blocking is off.":result.blockerAllowed?"Protection saved. Start a focus session to activate it.":"Saved. App blocking needs Android access.");
+    }catch(e){setMessage(e.message||"Could not save settings.");}finally{setBusy(false);}
+  }
+  async function reviewAccess(){
+    setPermissionDialog({...await readNativeFocusPermissions(),...status});
+  }
+  async function closeAccess(){setPermissionDialog(null);const latest=await deviceStatus();if(latest)setStatus(latest);}
+  async function release(){
+    setBusy(true);try{setStatus(await callDevice("emergencyExit"));setMessage("Protection released for this session.");}
+    catch(e){setMessage(e.message||"Could not release protection.");}finally{setBusy(false);}
+  }
   if(!hasNativeDevice())return null;
-  const content=<div className="android-ambient-controls">
-    <label><span>Focus mode</span><select value={mode} onChange={e=>{setMode(e.target.value);setPackages([]);}}><option value="normal">Normal · no blocking</option><option value="selective">Selective · block selected apps</option><option value="strict">Strict · allow only selected apps</option></select></label>
-    {mode!=="normal"&&<><p>{mode==="strict"?"Choose apps you can use. Other launchable apps are blocked.":"Choose distracting apps to block."} Emergency calls, settings and StudyOS remain accessible.</p>{!status?.blockerAllowed&&<p>Enable Usage Access and Display over other apps in Settings → Android permissions. StudyOS does not read screen content, messages or typing.</p>}<div className="android-focus-apps">{apps.map(a=><label key={a.packageName}><input type="checkbox" checked={packages.includes(a.packageName)} onChange={e=>setPackages(prev=>e.target.checked?[...prev,a.packageName]:prev.filter(x=>x!==a.packageName))}/><span>{a.label}</span></label>)}</div></>}
-    <label><span>Do Not Disturb</span><input type="checkbox" checked={dnd} onChange={e=>setDnd(e.target.checked)}/></label>{dnd&&!status?.dndAllowed&&<p>Grant Do Not Disturb access in Android permissions first.</p>}
-    <label><span>Countdown notification</span><input type="checkbox" checked={countdown} onChange={e=>setCountdown(e.target.checked)}/></label>
-    <label><span>Quick tile duration (min)</span><input type="number" min="1" max="120" value={minutes} onChange={e=>setMinutes(e.target.value)}/></label>
-    <div className="android-device-actions"><button className="settings-v2-secondary-button" disabled={!status||busy} onClick={save}>Save protection</button>{status?.protectionActive&&<button className="settings-v2-secondary-button" onClick={()=>callDevice("emergencyExit").then(setStatus)}>Emergency exit</button>}</div>
-    <p>Blocking runs only while the timer is running, not on pause or after expiry. This is a best-effort blocker. Android may prevent overlays in protected screens or stop the foreground service.</p>{message&&<p role="status">{message}</p>}
+  const content=<div className="focus-protection-content">
+    <div className="focus-protection-caption"><span>MODE</span><span>Applies while your timer runs</span></div>
+    <div className="focus-protection-modes" role="radiogroup" aria-label="Focus mode">
+      {PROTECTION_MODES.map(item=><label className={`focus-mode-option${mode===item.id?" is-selected":""}`} key={item.id}>
+        <input type="radio" name={inFocus?"focus-mode":"settings-focus-mode"} value={item.id} checked={mode===item.id} onChange={()=>toggleMode(item.id)} disabled={!status||busy}/>
+        <span className="focus-mode-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
+        <span className="focus-mode-radio" aria-hidden="true">{mode===item.id&&<Check size={13} weight="bold"/>}</span>
+      </label>)}
+    </div>
+    {mode!=="normal"&&<>
+      <div className="focus-protection-apps">
+        <div className="focus-protection-app-heading"><div><strong>{mode==="strict"?"Allowed apps":"Blocked apps"}</strong><small>{mode==="strict"?(selected===0?"All non-essential apps will be blocked":`${selected} allowed · all other apps blocked`):`${selected} selected for blocking`}</small></div>{selected>0&&<button type="button" onClick={()=>setPackages([])}>Clear</button>}</div>
+        <label className="focus-app-search"><Search size={17}/><input type="search" aria-label="Search installed apps" placeholder="Search apps" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+        <div className="focus-app-list" aria-label="Installed apps">{appsLoading?<p>Loading apps…</p>:appsError?<p>Android could not load your installed apps.</p>:!filtered.length?<p>No matching apps.</p>:filtered.map(a=><label className="focus-app-row" key={a.packageName}>
+          <span className="focus-app-avatar" aria-hidden="true">{a.label.trim().slice(0,1).toUpperCase()}</span><span className="focus-app-name">{a.label}</span>
+          <input type="checkbox" checked={packages.includes(a.packageName)} onChange={()=>togglePackage(a.packageName)} aria-label={a.label}/>
+          <span className="focus-app-check" aria-hidden="true">{packages.includes(a.packageName)&&<Check size={14} weight="bold"/>}</span>
+        </label>)}</div>
+      </div>
+      <label className="focus-protection-switch"><span><strong>Return to StudyOS automatically</strong><small>Show the focus overlay, then return when Android allows it.</small></span><input type="checkbox" checked={autoReturn} onChange={e=>setAutoReturn(e.target.checked)} role="switch"/><span className="focus-switch-track" aria-hidden="true"/></label>
+      {missing&&<div className="focus-protection-notice"><ShieldAlert size={19}/><div><strong>App blocking needs access</strong><small>{!status.usageAllowed?"Usage access required. ":""}{!status.overlayAllowed?"Display over other apps required.":""}</small><button onClick={reviewAccess}>Review permissions</button></div></div>}
+    </>}
+    <details className="focus-protection-advanced">
+      <summary>More settings <ChevronDown size={15}/></summary>
+      <label className="focus-protection-switch"><span><strong>Do Not Disturb</strong><small>{dnd&&!status?.dndAllowed?"Grant access in Android permissions.":"Reduce interruptions during study."}</small></span><input type="checkbox" checked={dnd} onChange={e=>setDnd(e.target.checked)} role="switch"/><span className="focus-switch-track" aria-hidden="true"/></label>
+      <label className="focus-protection-switch"><span><strong>Countdown notification</strong><small>Show your remaining focus time.</small></span><input type="checkbox" checked={countdown} onChange={e=>setCountdown(e.target.checked)} role="switch"/><span className="focus-switch-track" aria-hidden="true"/></label>
+      <label className="focus-protection-duration"><span>Quick tile duration</span><input type="number" min="1" max="120" value={minutes} onChange={e=>setMinutes(e.target.value)}/><small>min</small></label>
+    </details>
+    {issue&&<p className="focus-protection-error" role="status">{issue}</p>}
+    <button className="focus-protection-save" disabled={!dirty||busy||!status} onClick={save}>{busy?"Saving…":dirty?"Save protection":"Settings saved"}</button>
+    {active&&<button className="focus-protection-release" disabled={busy} onClick={release}>Release blocking for this session</button>}
+    {message&&<p className="focus-protection-feedback" role="status">{message}</p>}
+    <p className="focus-protection-note">Calls, system settings and StudyOS remain available. Blocking pauses or ends with your timer. Android may restrict overlays on secure screens.</p>
+    {permissionDialog&&<AndroidPermissionDialog initial={permissionDialog} onClose={closeAccess}/>}
   </div>;
-  return inFocus?<details className="android-ambient-focus"><summary>Focus protection · {status?.focusMode||"normal"}</summary>{content}</details>:<Panel title="Strict Focus" description="Choose how your phone behaves during study." Icon={LockKeyhole}>{content}</Panel>;
+  const heading=<><span className="focus-protection-icon"><ShieldCheck size={20}/></span><span className="focus-protection-title"><strong>Focus protection</strong><small>{PROTECTION_MODES.find(m=>m.id===storedMode)?.title||"Off"}{active?" · Blocking apps":storedMode==="strict"?" · Allowlist":""}</small></span><span className={`focus-protection-status${active?" is-active":""}`}>{stateLabel}</span></>;
+  return inFocus?<details className="focus-protection-card"><summary>{heading}<ChevronDown className="focus-protection-chevron" size={18}/></summary>{content}</details>:<section className="focus-protection-card"><header>{heading}</header>{content}</section>;
 }
 function SyncPanel(){
   const state=useNativeSyncStatus(),decks=deckSyncStatus(),{isGuest}=useAuth(),[message,setMessage]=useState("");
