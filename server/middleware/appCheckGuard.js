@@ -1,6 +1,11 @@
 const { ANDROID_ORIGIN, androidAppId } = require("../config/androidClient");
 const { getAppCheck } = require("firebase-admin/app-check");
 
+// A private, request-scoped attestation marker. Never trust a client header
+// or body field as proof that a request came from the enrolled Android app.
+const verifiedAndroidRequests = new WeakSet();
+const isVerifiedAndroidRequest = req => verifiedAndroidRequests.has(req);
+
 // Rollout: off (default), audit (log aggregate counts), enforce (reject).
 // App Check supplements Firebase Auth; it is not user authentication.
 // Public GET/HEAD health and status endpoints must remain probeable without
@@ -74,6 +79,7 @@ function createAppCheckGuards({ verify = verifyAppCheckToken, mode = currentMode
     const ok = (!nativeOrigin || expectedAppId) && await validate(token, expectedAppId);
     const outcome = ok ? "valid" : token ? "invalid" : "missing";
     audit(outcome, auditArea(req.path));
+    if (nativeOrigin && ok) verifiedAndroidRequests.add(req);
     // Only a successfully verified Firebase user contributes to rollout
     // readiness; anonymous probes and unauthenticated bots are separate.
     if (setting === "audit" || ok) res.once("finish", () => {
@@ -107,4 +113,4 @@ function createAppCheckGuards({ verify = verifyAppCheckToken, mode = currentMode
 }
 
 const guards = createAppCheckGuards();
-module.exports = { ...guards, createAppCheckGuards };
+module.exports = { ...guards, createAppCheckGuards, isVerifiedAndroidRequest };

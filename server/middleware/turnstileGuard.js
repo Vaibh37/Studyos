@@ -1,4 +1,5 @@
 const { logError } = require("../utils/safeLogger");
+const { isVerifiedAndroidRequest } = require("./appCheckGuard");
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const currentMode = () =>
   ["off", "audit", "enforce"].includes(process.env.STUDYOS_TURNSTILE_MODE)
@@ -28,6 +29,11 @@ function createTurnstileGuard(action, {
     throw new Error("Invalid Turnstile action");
   }
   return async (req, res, next) => {
+    // The native app cannot run a challenge registered for the public web
+    // hostname. Only a server-verified Android App Check token, together
+    // with Firebase user authentication, is an alternative attestation.
+    // Existing group-specific rate limits still run before this guard.
+    if (req.user?.uid && isVerifiedAndroidRequest(req)) return next();
     const setting = mode();
     if (setting === "off") return next();
     if (!process.env.TURNSTILE_SECRET_KEY && verify === siteverify) {

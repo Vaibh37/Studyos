@@ -19,6 +19,8 @@ Cloudflare Turnstile can be used without moving StudyOS DNS to Cloudflare.
 5. Start with `STUDYOS_TURNSTILE_MODE=audit` in Render, then use a test account to create and join a group. Once both flows work, set `STUDYOS_TURNSTILE_MODE=enforce`.
 6. If the widget fails, revert to `audit` while checking domain configuration; do not disable Firebase Auth.
 
+The enrolled Android app uses native Firebase App Check instead of the web-only Turnstile challenge for group creation and joining. The API accepts this alternative only after matching a valid App Check token to the configured Android App ID and authenticating the Firebase user; the existing group rate limits still apply. A localhost Origin alone never grants this exception. Web requests continue to require Turnstile when enforcement is enabled.
+
 Tokens are short-lived, single-use, and verified against Cloudflare Siteverify, the expected action (`group-create` or `group-join`) and approved hostname. **Do not reuse a token between actions.** This protects only these StudyOS endpoints; Firebase's account-creation API is managed by Firebase separately.
 
 ## Activate Firebase App Check for the custom API

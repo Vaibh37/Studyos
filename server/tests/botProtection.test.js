@@ -208,3 +208,75 @@ test("App Check readiness distinguishes real authenticated traffic from anonymou
   assert(!JSON.stringify(entries).includes("must-not-appear-in-logs"));
   assert(!JSON.stringify(entries).includes("valid-fixture"));
 });
+
+test("Group bot protection accepts authenticated, attested Android requests only; web still needs Turnstile", async () => {
+  const previous = {
+    STUDYOS_ANDROID_APP_ID: process.env.STUDYOS_ANDROID_APP_ID,
+    TURNSTILE_ALLOWED_HOSTNAMES: process.env.TURNSTILE_ALLOWED_HOSTNAMES,
+  };
+  const android = "1:123456:android:abcdef";
+  const web = "1:123456:web:abcdef";
+  process.env.STUDYOS_ANDROID_APP_ID = android;
+  process.env.TURNSTILE_ALLOWED_HOSTNAMES = "studyos37.space";
+  const guards = createAppCheckGuards({
+    mode: () => "enforce",
+    verify: async token => {
+      if (token === "genuine-native") return { appId: android };
+      if (token === "genuine-web") return { appId: web };
+      throw new Error("Invalid app check token");
+    },
+    write: () => {},
+  });
+  let turnstileCalls = 0;
+  const app = express();
+  app.use(express.json());
+  app.use("/api", guards.http);
+  // Simulate the preceding Firebase Auth middleware without real credentials.
+  app.use((req, res, next) => {
+    if (req.get("Authorization") === "Bearer fixture-user") req.user = { uid: "fixture-user" };
+    next();
+  });
+  for (const action of ["group-create", "group-join"]) {
+    app.post("/api/" + action, createTurnstileGuard(action, {
+      mode: () => "enforce",
+      verify: async token => {
+        turnstileCalls++;
+        return { success: token === "turnstile-fixture", action, hostname: "studyos37.space" };
+      },
+    }), (req, res) => res.sendStatus(201));
+  }
+  const server = http.createServer(app);
+  try {
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const url = "http://127.0.0.1:" + server.address().port;
+    for (const action of ["group-create", "group-join"]) {
+      const request = async ({ origin = "https://localhost", token, auth = true, body = {} } = {}) => {
+        const headers = { Origin: origin, "Content-Type": "application/json" };
+        if (token) headers["X-Firebase-AppCheck"] = token;
+        if (auth) headers.Authorization = "Bearer fixture-user";
+        const response = await fetch(url + "/api/" + action, {
+          method: "POST", headers, body: JSON.stringify(body),
+        });
+        return response.status;
+      };
+      const before = turnstileCalls;
+      assert.equal(await request({ token: "genuine-native" }), 201);
+      assert.equal(turnstileCalls, before);
+      assert.equal(await request(), 403);
+      assert.equal(await request({ token: "forged" }), 403);
+      assert.equal(await request({ token: "genuine-web" }), 403);
+      assert.equal(await request({ token: "genuine-native", auth: false }), 403);
+      assert.equal(await request({ origin: "https://studyos37.space", token: "genuine-native" }), 403);
+      assert.equal(await request({ origin: "https://studyos37.space", token: "genuine-web", body: { verifiedAndroid: true } }), 403);
+      assert.equal(await request({ origin: "https://studyos37.space", token: "genuine-web", body: { turnstileToken: "turnstile-fixture" } }), 201);
+      assert.equal(turnstileCalls, before + 1);
+    }
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
