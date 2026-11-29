@@ -1,3 +1,5 @@
+import { PUBLIC_STUDYOS_ORIGIN } from "./shareLinks.js";
+
 // A room link only identifies a destination. It never grants membership,
 // starts presence, authorizes subjects, or embeds a group's invitation code.
 export function parseRoomId(value) {
@@ -11,9 +13,9 @@ export function roomDestination(roomId, path = "/app/study-rooms") {
   return path + "?" + new URLSearchParams({ room: id });
 }
 
-export function roomInviteURL(origin, roomId) {
+export function roomInviteURL(roomId) {
   const destination = roomDestination(roomId);
-  return destination ? new URL(destination, origin).href : null;
+  return destination ? new URL(destination, PUBLIC_STUDYOS_ORIGIN).href : null;
 }
 
 export function allowedInvitedRoom(roomId, publicRooms, privateRooms) {
