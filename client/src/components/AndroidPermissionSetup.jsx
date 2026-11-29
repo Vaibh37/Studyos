@@ -6,19 +6,18 @@ import { Bell, CheckCircle2, Timer, LockKeyhole } from "./icons";
 import { callDevice, deviceStatus, hasNativeDevice } from "../services/nativeDevice";
 import { setNativeTourActive } from "../services/nativeTourActivity";
 import { readNativeFocusPermissions, enableNativeFocusNotifications, openNativeAlarmSettings, openNativeAppPermissionSettings, watchNativeFocus } from "../services/nativeFocus";
-import { completeNativePermissionSetup, runNativePermissionSetup, shouldOfferNativePermissionSetup } from "../services/nativePermissionSetup";
+import { completeNativePermissionSetup, runNativePermissionSetup, runBlockerPermissionSetup, shouldOfferNativePermissionSetup } from "../services/nativePermissionSetup";
 import "./AndroidPermissionSetup.css";
 
 const items = [
   { key: "notifications", status: "notificationsAllowed", Icon: Bell, title: "Notifications", detail: "Show focus countdowns and completion alerts, even when StudyOS is closed." },
-  { key: "accessibility", status: "accessibilityAllowed", Icon: LockKeyhole, title: "App blocking (optional)", detail: "Detect foreground app names only during focus. No screen content or typing is read. Enable StudyOS Focus protection in Android Accessibility." },
+  { key: "blocking", status: "blockerAllowed", Icon: LockKeyhole, title: "App blocking (optional)", detail: "Uses Usage Access for foreground app names and Display over other apps for a dismissible focus screen. No screen content, messages or typing is read. Only active during focus." },
   { key: "dnd", status: "dndAllowed", Icon: Bell, title: "Do Not Disturb (optional)", detail: "Allow StudyOS to silence interruptions during focus. Calls and alarms remain allowed." },
-  { key: "install", status: "installAllowed", Icon: LockKeyhole, title: "Verified APK updates (optional)", detail: "Allow StudyOS to hand a newer, matching-signature APK to Android’s installer. Only for preview builds." },
   { key: "exact", status: "exactAllowed", Icon: Timer, title: "Alarms & reminders", detail: "Deliver timer alerts on time when the phone is locked or in power-saving mode." },
 ];
 
 export function AndroidPermissionDialog({ initial, firstRun = false, onClose }) {
-  const [selected, setSelected] = useState({ notifications: true, exact: true, lock: false, accessibility:false, dnd:false, install:false });
+  const [selected, setSelected] = useState({ notifications: true, exact: true, lock: false, blocking:false, dnd:false });
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const finish = () => {
@@ -38,9 +37,10 @@ export function AndroidPermissionDialog({ initial, firstRun = false, onClose }) 
         notifications: enableNativeFocusNotifications,
         exact: openNativeAlarmSettings,
       });
-      for (const [key, field, method] of [["accessibility","accessibilityAllowed","requestAccessibility"],["dnd","dndAllowed","requestDnd"],["install","installAllowed","requestInstallAccess"]]) {
-        if(selected[key] && !initial?.[field]) { try { await callDevice(method); } catch {} }
-      }
+      await runBlockerPermissionSetup(initial, selected.blocking, {
+        usage: () => callDevice("requestUsageAccess"), overlay: () => callDevice("requestOverlayAccess"),
+      });
+      if (selected.dnd && !initial?.dndAllowed) { try { await callDevice("requestDnd"); } catch {} }
       if (selected.lock && initial?.lockAvailable && !initial?.lockEnabled) {
         try { await callDevice("changeLock",{enabled:true}); } catch {}
       }
@@ -77,7 +77,7 @@ export function AndroidPermissionDialog({ initial, firstRun = false, onClose }) 
         <p className="native-permission-footnote">{!initial && "Permission status could not be read; Android will check what is already allowed. "}Optional. Android may open separate system permission screens. The focus timer still works without these permissions.</p>
         <div className="native-permission-actions">
           <button type="button" className="native-permission-secondary" disabled={busy} onClick={finish}>{firstRun ? "Not now" : "Cancel"}</button>
-          <button type="button" className="native-permission-primary" disabled={busy} onClick={continueSetup}>{busy ? "Check Android settings…" : initial?.notificationsAllowed && initial?.exactAllowed && !selected.lock && !selected.accessibility && !selected.dnd && !selected.install ? "Done" : "Continue"}</button>
+          <button type="button" className="native-permission-primary" disabled={busy} onClick={continueSetup}>{busy ? "Check Android settings…" : initial?.notificationsAllowed && initial?.exactAllowed && !selected.lock && !selected.blocking && !selected.dnd ? "Done" : "Continue"}</button>
         </div>
       </DialogSurface>
     </div>, document.body

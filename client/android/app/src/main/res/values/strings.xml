@@ -6,5 +6,4 @@
     <string name="custom_url_scheme">space.studyos37.app</string>
     <string name="focus_widget_name">StudyOS Focus</string>
     <string name="focus_widget_description">Your focus timer with pause and resume controls.</string>
-<string name="focus_block_description">Optional study-session app blocking. Reads only foreground app package names; never reads screen content or typing. Can be disabled anytime.</string>
 <string name="shortcut_note">Quick note</string><string name="shortcut_task">Add task</string><string name="shortcut_focus">Start focus</string></resources>

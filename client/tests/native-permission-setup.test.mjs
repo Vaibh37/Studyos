@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NATIVE_PERMISSION_SETUP_KEY, completeNativePermissionSetup, shouldOfferNativePermissionSetup,
-  runNativePermissionSetup } from "../src/services/nativePermissionSetup.js";
+  runNativePermissionSetup, runBlockerPermissionSetup } from "../src/services/nativePermissionSetup.js";
 
 test("setup is seen once for the whole installed app even after skipping", () => {
   const data = new Map();
@@ -47,4 +47,22 @@ test("declining or a settings failure never blocks workspace setup", async () =>
       exact: async () => ({ notificationsAllowed: false, exactAllowed: false }),
     });
   assert.deepEqual(result, { notificationsAllowed: false, exactAllowed: false });
+});
+
+test("blocking special access is requested in sequence, only after consent", async () => {
+  const calls = [];
+  const result = await runBlockerPermissionSetup({ usageAllowed: false, overlayAllowed: false }, true, {
+    usage: async () => { calls.push("usage"); return { usageAllowed: true, overlayAllowed: false }; },
+    overlay: async () => { calls.push("overlay"); return { usageAllowed: true, overlayAllowed: true }; }
+  });
+  assert.deepEqual(calls, ["usage", "overlay"]);
+  assert.equal(result.overlayAllowed, true);
+});
+test("declined usage access skips the overlay prompt, and skipped/granted permissions are not repeated", async () => {
+  let usage = 0, overlay = 0;
+  const actions = { usage: async () => { usage++; return { usageAllowed: false }; }, overlay: async () => { overlay++; } };
+  await runBlockerPermissionSetup(null, false, actions);
+  await runBlockerPermissionSetup({ usageAllowed: true, overlayAllowed: true }, true, actions);
+  await runBlockerPermissionSetup({ usageAllowed: false }, true, actions);
+  assert.equal(usage, 1); assert.equal(overlay, 0);
 });

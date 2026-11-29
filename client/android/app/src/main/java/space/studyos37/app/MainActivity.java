@@ -103,7 +103,8 @@ public class MainActivity extends BridgeActivity {
         super.onTrimMemory(level);
         NativeExperience.memoryPressure(this);
     }
-    @Override public void onResume(){super.onResume();NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
+    @Override public void onResume(){super.onResume();FocusBlockService.appVisible(this,true);NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
+    @Override public void onPause(){FocusBlockService.appVisible(this,false);super.onPause();}
     @Override public void onStop() {
         if (lockEnabled() && authentication==null) showLock();
         super.onStop();

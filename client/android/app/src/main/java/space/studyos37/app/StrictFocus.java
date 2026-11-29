@@ -13,11 +13,15 @@ import java.util.*;
 
 final class StrictFocus {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("studyos_focus_protection",0); }
-    static boolean accessibility(Context c) {
-        String enabled=Settings.Secure.getString(c.getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        ComponentName component=new ComponentName(c,FocusBlockService.class);
-        if(enabled!=null) for(String entry:enabled.split(":"))if(component.equals(ComponentName.unflattenFromString(entry)))return true;
-        return false;
+    static boolean usageAllowed(Context c) {
+        try {
+            AppOpsManager ops=c.getSystemService(AppOpsManager.class);
+            return ops!=null && ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.getPackageName())==AppOpsManager.MODE_ALLOWED;
+        } catch(RuntimeException denied) { return false; }
+    }
+    static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c); }
+    static boolean shouldMonitor(Context c) {
+        return enabled(c)&&!"normal".equals(mode(c))&&usageAllowed(c)&&overlayAllowed(c);
     }
     static boolean dndAllowed(Context c) {
         return Build.VERSION.SDK_INT>=29 && c.getSystemService(NotificationManager.class).isNotificationPolicyAccessGranted();
@@ -79,6 +83,6 @@ final class StrictFocus {
                 }
             } catch(RuntimeException ignored){}
         }
-        FocusBlockService.refresh();
+        FocusBlockService.refresh(c);
     }
 }

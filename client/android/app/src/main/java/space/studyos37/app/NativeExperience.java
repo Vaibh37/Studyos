@@ -29,19 +29,19 @@ public class NativeExperience extends Plugin {
         s.put("lockEnabled",activity().lockEnabled());s.put("lockAvailable",activity().lockAvailable());
         s.put("haptics",StudyReminder.prefs(c).getBoolean("haptics",true));
         s.put("ambientPlaying",AmbientService.playing);s.put("ambientKind",AmbientService.kind);s.put("ambientVolume",AmbientService.volume);
-        s.put("accessibilityAllowed",StrictFocus.accessibility(c));s.put("dndAllowed",StrictFocus.dndAllowed(c));
+        s.put("usageAllowed",StrictFocus.usageAllowed(c));s.put("overlayAllowed",StrictFocus.overlayAllowed(c));s.put("blockerAllowed",StrictFocus.usageAllowed(c)&&StrictFocus.overlayAllowed(c));s.put("dndAllowed",StrictFocus.dndAllowed(c));
         s.put("focusMode",StrictFocus.mode(c));s.put("focusPackages",new JSArray(new java.util.ArrayList<>(StrictFocus.packages(c))));
         s.put("focusDnd",StrictFocus.prefs(c).getBoolean("dnd",false));s.put("countdown",StrictFocus.prefs(c).getBoolean("countdown",true));s.put("focusMinutes",StrictFocus.prefs(c).getInt("minutes",25));
         s.put("agendaReminders",StudyAgenda.prefs(c).getBoolean("reminders",true));
         s.put("materialYou",StudyReminder.prefs(c).getBoolean("materialYou",false));
         s.put("materialAvailable",Build.VERSION.SDK_INT>=31);
         if(Build.VERSION.SDK_INT>=31)s.put("accent",String.format(java.util.Locale.US,"#%06X",0xFFFFFF & c.getColor(android.R.color.system_accent1_200)));
-        s.put("installAllowed",Build.VERSION.SDK_INT<26||c.getPackageManager().canRequestPackageInstalls());
         s.put("pomodoro",PomodoroClock.status(c));
         s.put("protectionActive",StrictFocus.enabled(c));
         return s;
     }
-    @PluginMethod public void requestAccessibility(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),"protectionResult");}
+    @PluginMethod public void requestUsageAccess(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS),"protectionResult");}
+    @PluginMethod public void requestOverlayAccess(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getContext().getPackageName())),"protectionResult");}
     @PluginMethod public void requestDnd(PluginCall call){startActivityForResult(call,new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),"protectionResult");}
     @com.getcapacitor.annotation.ActivityCallback private void protectionResult(PluginCall call,androidx.activity.result.ActivityResult result){if(call!=null)call.resolve(status());}
     @PluginMethod public void listApps(PluginCall call){
@@ -86,9 +86,17 @@ public class NativeExperience extends Plugin {
     @PluginMethod public void crashDiagnostics(PluginCall call){JSObject o=new JSObject();o.put("text",DeviceFiles.crash(getContext()));call.resolve(o);}
     @PluginMethod public void saveBackup(PluginCall call){Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,call.getString("name","studyos-backup.json"));startActivityForResult(call,i,"backupResult");}
     @com.getcapacitor.annotation.ActivityCallback private void backupResult(PluginCall call,androidx.activity.result.ActivityResult result){if(call==null)return;if(result.getResultCode()!=android.app.Activity.RESULT_OK||result.getData()==null){call.reject("Backup cancelled");return;}new Thread(()->{try{DeviceFiles.export(getContext(),result.getData().getData(),call.getString("text",""));call.resolve();}catch(Exception e){call.reject("Could not save backup");}}).start();}
-    @PluginMethod public void requestInstallAccess(PluginCall call){if(Build.VERSION.SDK_INT<26){call.resolve(status());return;}startActivityForResult(call,new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,android.net.Uri.parse("package:"+getContext().getPackageName())),"protectionResult");}
     @PluginMethod public void verifyUpdate(PluginCall call){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/vnd.android.package-archive").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(call,i,"updateResult");}
-    @com.getcapacitor.annotation.ActivityCallback private void updateResult(PluginCall call,androidx.activity.result.ActivityResult result){if(call==null)return;if(result.getResultCode()!=android.app.Activity.RESULT_OK||result.getData()==null){call.reject("Update selection cancelled");return;}new Thread(()->{try{android.content.pm.PackageInfo info=DeviceFiles.verify(getContext(),result.getData().getData());getActivity().runOnUiThread(()->new android.app.AlertDialog.Builder(getActivity()).setTitle("Verified StudyOS update").setMessage("Version "+info.versionName+" matches this installation's signing certificate. Continue to Android installer?").setNegativeButton("Cancel",(d,w)->call.resolve()).setPositiveButton("Install",(d,w)->{try{DeviceFiles.install(getActivity());call.resolve();}catch(Exception e){call.reject("Android installer unavailable");}}).setOnCancelListener(d->call.resolve()).show());}catch(Exception e){call.reject(e.getMessage());}}).start();}
+    @com.getcapacitor.annotation.ActivityCallback private void updateResult(PluginCall call,androidx.activity.result.ActivityResult result){
+        if(call==null)return;
+        if(result.getResultCode()!=android.app.Activity.RESULT_OK||result.getData()==null){call.reject("Update selection cancelled");return;}
+        new Thread(()->{try{
+            android.content.pm.PackageInfo info=DeviceFiles.verify(getContext(),result.getData().getData());
+            getActivity().runOnUiThread(()->new android.app.AlertDialog.Builder(getActivity()).setTitle("Verified StudyOS update")
+                .setMessage("Version "+info.versionName+" matches this installation’s signing certificate. Use Android’s standard installer for the original APK. StudyOS does not install packages.")
+                .setPositiveButton("OK",(d,w)->call.resolve()).setOnCancelListener(d->call.resolve()).show());
+        }catch(Exception e){call.reject(e.getMessage());}}).start();
+    }
     @PluginMethod public void listAttachments(PluginCall call){JSObject o=new JSObject();o.put("rows",NoteAttachments.list(getContext(),call.getString("scope",""),call.getString("note","")));call.resolve(o);}
     @PluginMethod public void importAttachment(PluginCall call){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*"});startActivityForResult(call,i,"attachmentResult");}
     @com.getcapacitor.annotation.ActivityCallback private void attachmentResult(PluginCall call,androidx.activity.result.ActivityResult result){if(call==null)return;if(result.getResultCode()!=android.app.Activity.RESULT_OK||result.getData()==null){call.reject("Import cancelled");return;}new Thread(()->{try{JSObject o=new JSObject();o.put("rows",NoteAttachments.add(getContext(),call.getString("scope",""),call.getString("note",""),result.getData().getData()));call.resolve(o);}catch(Exception e){call.reject(e.getMessage());}}).start();}

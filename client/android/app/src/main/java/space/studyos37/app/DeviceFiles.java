@@ -4,7 +4,6 @@ import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
 import android.os.Build;
-import androidx.core.content.FileProvider;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,5 +29,4 @@ final class DeviceFiles {
         if(candidate==null||!c.getPackageName().equals(candidate.packageName)||!certificates(installed).equals(certificates(candidate))||version(candidate)<=version(installed)){file.delete();throw new IOException("Not a newer StudyOS APK signed by this installation's key.");}
         return candidate;
     }
-    static void install(Activity a){File file=new File(a.getCacheDir(),"verified-update.apk");Uri uri=FileProvider.getUriForFile(a,a.getPackageName()+".fileprovider",file);a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}
 }
