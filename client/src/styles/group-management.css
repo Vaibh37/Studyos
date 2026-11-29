@@ -149,6 +149,27 @@
   background: var(--color-surface-hover);
 }
 
+.sg-invite-url {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  grid-column: 1 / -1;
+  padding: 9px 10px;
+  margin-top: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  user-select: text;
+}
+
+.v2g-room.is-mobile-open .sg-invite-url {
+  margin-top: 0;
+}
+
 /* MEMBER CONTROLS */
 
 .v2g-members-panel .v2g-member-row {
