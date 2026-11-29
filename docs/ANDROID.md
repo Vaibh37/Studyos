@@ -118,3 +118,33 @@ challenge needs separate native-device validation and must not be bypassed.
 
 Reference: https://firebase.google.com/docs/auth/android/google-signin and
 https://firebase.google.com/docs/app-check/android/play-integrity-provider.
+
+## v1.9 — native Focus countdown and home-screen widget
+
+Android mirrors the existing account-scoped Focus run into private native
+storage. The system renders the ongoing countdown using a chronometer and
+schedules a single completion alarm, so no background WebView polling or
+foreground service is needed. Pause and Resume in the notification or widget
+update the same run even when the WebView is suspended. The existing Focus
+controller reconciles newer device control revisions on reopening; signed-in
+sessions still use the existing verified start/save endpoints. A notification
+never claims XP or a saved record, and an uncertain save remains recoverable.
+
+- Start a Focus session and allow notifications. Use **Enable precise background
+  alerts** while a session is active to grant Android's Alarms & reminders
+  special access if required. Without it, the deadline is still retained but
+  Android may delay the completion alert.
+- Add the **StudyOS Focus** widget through the Android launcher. Start Focus
+  opens the real Focus page. Pause/Resume work directly in the widget.
+- Tap **Finish in app** or **Review** to open the timer and save through the
+  existing verified flow. Completed sessions are reconciled when the app resumes.
+- Lock the phone, wait for a minute-long session, pause/resume from the
+  notification, reopen from the widget, and confirm the duration and history.
+  Repeat with notifications denied, precise alarms denied, network offline,
+  process recreation, reboot, and a second account. Android's explicit
+  Force stop cancels alarms until the app is launched again.
+- Logout clears the previous account's native surfaces; the widget does not
+  expose subject or group content. No server, auth, or web security rules change.
+
+Run `node --test tests/native-focus.test.mjs` from `client` and the
+`FocusClockTest` JUnit suite for timing and reconciliation regression tests.

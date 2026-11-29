@@ -1,3 +1,4 @@
+import { focusScope, setNativeFocusScope } from "../services/nativeFocus";
 import { isAndroidPreview, isAndroidCloudAuthEnabled, isOfflineAndroidPreview, requireCloudAuth } from "../services/androidPreview";
 import { requestOnboarding, shouldOfferOnboarding } from "../services/onboarding";
 import { validateSignup } from "../services/signupValidation";
@@ -185,6 +186,11 @@ export function AuthProvider({
     []
   );
 
+  // Hide native notifications and widget data immediately on account changes.
+  useEffect(() => {
+    if (!loading && !authError) void setNativeFocusScope(focusScope(guestMode, firebaseUser?.uid));
+  }, [loading, authError, guestMode, firebaseUser?.uid]);
+
   // =======================================================
   // GOOGLE LOGIN — GIS -> FIREBASE CREDENTIAL
   // =======================================================
@@ -319,6 +325,7 @@ export function AuthProvider({
         await (isAndroidCloudAuthEnabled ? auth.signOut() : signOut(auth));
       }
 
+      await setNativeFocusScope("guest");
       requestOnboarding(localStorage, null, true);
       if (isAndroidPreview) preloadStudyApp(null, true, true);
       rememberGuestMode(true);
@@ -353,6 +360,7 @@ export function AuthProvider({
         await (isAndroidCloudAuthEnabled ? auth.signOut() : signOut(auth));
       }
 
+      await setNativeFocusScope("");
       noteDrafts.activate(null);
       setFirebaseUser(
         null

@@ -1,3 +1,4 @@
+import { focusScope, hasNativeFocus, watchNativeFocus } from "../services/nativeFocus";
 import { applyTheme, readTheme, THEME_EVENT } from "../services/theme";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import DialogSurface from "../components/DialogSurface";
@@ -55,14 +56,21 @@ const PersistentFocus = lazy(() => loadWorkspacePage("study-rooms"));
 
 // A separate lifetime from the route error boundary: room presence and audio
 // survive navigation, but inactive users never load or fetch Focus off-route.
-function WorkspaceFocusHost({ uid, page, pathname }) {
+function WorkspaceFocusHost({ uid, page, pathname, isGuest }) {
   const [roomActive, setRoomActive] = useState(() => Boolean(uid && readRoomSelection(sessionStorage, uid)));
+  const [timerActive, setTimerActive] = useState(() => {
+    if (!hasNativeFocus()) return false;
+    try {
+      const timer = JSON.parse(localStorage.getItem("studyos_active_focus_timer:" + focusScope(isGuest, uid)) || "null");
+      return ["running", "paused"].includes(timer?.status);
+    } catch { return false; }
+  });
   const view = page === "focus" || page === "study-rooms" ? page : "background";
-  if (view === "background" && !roomActive) return null;
+  if (view === "background" && !roomActive && !timerActive) return null;
 
   return <RecoveryBoundary scope="route" silent={view === "background"}>
     <Suspense fallback={view === "background" ? null : <WorkspaceRouteLoading pathname={pathname} />}>
-      <PersistentFocus view={view} onRoomActive={setRoomActive} />
+      <PersistentFocus view={view} onRoomActive={setRoomActive} onTimerActive={setTimerActive} />
     </Suspense>
   </RecoveryBoundary>;
 }
@@ -234,6 +242,9 @@ function StudyApp() {
 
   const navigate =
     useNavigate();
+
+  // Native widget and notification tap targets navigate to the real Focus view.
+  useEffect(() => watchNativeFocus(() => {}, () => navigate("/app/focus")), [navigate]);
 
   // =======================================================
   // CURRENT ROUTE
@@ -899,7 +910,7 @@ function StudyApp() {
           <main id="workspace-main" ref={mainRef} className="main-content app-shell-v2-main" tabIndex={-1} aria-label={PAGE_LABELS[activePage]}>
 
             {!isGuest && <NetworkNotice />}
-            <WorkspaceFocusHost key={isGuest ? "guest" : firebaseUser?.uid || "unknown"} uid={isGuest ? null : firebaseUser?.uid} page={routePage} pathname={location.pathname} />
+            <WorkspaceFocusHost key={isGuest ? "guest" : firebaseUser?.uid || "unknown"} uid={isGuest ? null : firebaseUser?.uid} isGuest={isGuest} page={routePage} pathname={location.pathname} />
             <RecoveryBoundary key={location.pathname} scope="route">
               <Suspense fallback={<WorkspaceRouteLoading pathname={location.pathname} />}>
                 <Outlet context={{ openOnboarding }} />

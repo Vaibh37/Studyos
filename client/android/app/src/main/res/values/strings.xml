@@ -4,4 +4,6 @@
     <string name="title_activity_main">StudyOS</string>
     <string name="package_name">space.studyos37.app</string>
     <string name="custom_url_scheme">space.studyos37.app</string>
+    <string name="focus_widget_name">StudyOS Focus</string>
+    <string name="focus_widget_description">Your focus timer with pause and resume controls.</string>
 </resources>
