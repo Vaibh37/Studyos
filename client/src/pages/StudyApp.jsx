@@ -4,6 +4,7 @@ import DialogSurface from "../components/DialogSurface";
 import WorkspaceOnboarding from "../components/WorkspaceOnboarding";
 import AndroidWorkspaceOnboarding from "../components/AndroidWorkspaceOnboarding";
 import { isAndroidPreview } from "../services/androidPreview";
+import { requestNativeBack } from "../components/NativeBackBridge";
 import { setNativeTourActive } from "../services/nativeTourActivity";
 import { onboardingKey, shouldOfferOnboarding, writeOnboarding } from "../services/onboarding";
 import {
@@ -18,6 +19,8 @@ import {
 import {
   Cloud,
   Menu,
+  ArrowLeft,
+  Settings as SettingsIcon,
 } from "../components/icons";
 
 import {
@@ -77,6 +80,9 @@ const VALID_PAGES = [
   "progress",
   "leaderboard",
   "study-rooms",
+  "groups",
+  "chats",
+  "security",
   "settings",
 ];
 
@@ -108,6 +114,9 @@ const PAGE_LABELS = {
     "Leaderboard",
 
   "study-rooms": "Study Rooms",
+  groups: "Study Groups",
+  chats: "Chats",
+  security: "Security",
 
   settings:
     "Settings",
@@ -799,12 +808,13 @@ function StudyApp() {
 
   return (
     <>
-      <div className="app app-shell-v2" style={nativeTourOpen ? { display: "none" } : undefined}>
+      <div className={`app app-shell-v2${isAndroidPreview ? " native-app-shell" : ""}`} style={nativeTourOpen ? { display: "none" } : undefined}>
         <a className="workspace-skip-link" href="#workspace-main"
           onClick={event => { event.preventDefault(); mainRef.current?.focus(); }}>
           Skip to main content
         </a>
 
+        {!isAndroidPreview && <>
         <button
           type="button"
           className={`app-shell-v2-backdrop ${
@@ -836,9 +846,16 @@ function StudyApp() {
           }
         />
 
+        </>}
         <div className="app-shell-v2-content">
 
-          <header className="app-shell-v2-mobile-bar">
+          {isAndroidPreview ? <header className="native-workspace-bar">
+            <div className="native-workspace-leading">
+              {activePage === "dashboard" ? <div className="native-wordmark"><span className="native-brand-mark">S</span><strong>StudyOS</strong></div>
+                : <><button type="button" className="native-icon-button" aria-label="Go back" onClick={requestNativeBack}><ArrowLeft size={23} /></button><span className="native-workspace-title">{PAGE_LABELS[activePage]}</span></>}
+            </div>
+            <button type="button" className="native-icon-button" aria-label="Settings" onClick={() => navigate("/app/settings")}><SettingsIcon size={23} /></button>
+          </header> : <header className="app-shell-v2-mobile-bar">
 
             <button
               type="button"
@@ -876,7 +893,7 @@ function StudyApp() {
               ]}
             </span>
 
-          </header>
+          </header>}
 
           <main id="workspace-main" ref={mainRef} className="main-content app-shell-v2-main" tabIndex={-1} aria-label={PAGE_LABELS[activePage]}>
 

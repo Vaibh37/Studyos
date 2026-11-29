@@ -1,3 +1,4 @@
+import NativeAuthScreen from "../components/NativeAuthScreen";
 import { isAndroidPreview, isOfflineAndroidPreview } from "../services/androidPreview";
 import { isLightTheme, readTheme, saveTheme } from "../services/theme";
 import { loadGoogleIdentity } from "../services/googleIdentity";
@@ -245,6 +246,12 @@ function Welcome() {
         setWorking(false);
       }
     };
+
+  if (isAndroidPreview) return <NativeAuthScreen
+    emailMode={emailMode} selectEmailMode={mode => { setError(""); setShowPassword(false); setEmailMode(mode); }}
+    name={name} setName={setName} email={email} setEmail={setEmail} password={password} setPassword={setPassword}
+    showPassword={showPassword} setShowPassword={setShowPassword} working={working} error={error}
+    theme={theme} setTheme={setTheme} onGoogle={handleGoogle} onEmail={handleEmail} onGuest={handleGuest} />;
 
   return (
     <main className="auth-v2-page">

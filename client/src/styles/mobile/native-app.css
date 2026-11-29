@@ -1,0 +1,145 @@
+/* Android-only chrome. The web layout, auth screen and desktop breakpoints
+   remain independent. No blur, expensive filters or looping animations. */
+[data-studyos-native="android"] {
+  --native-accent: #c4ec88;
+  --native-on-accent: #17240c;
+  --native-ink: var(--color-text);
+  --native-surface: var(--color-surface);
+  --native-muted: var(--color-text-muted);
+  --native-line: var(--color-border);
+  overscroll-behavior-x: none;
+}
+[data-studyos-native="android"] body { overscroll-behavior-x: none; }
+.native-auth {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: var(--color-bg);
+  color: var(--native-ink);
+}
+.native-auth-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  width: 100%;
+  max-width: 470px;
+  margin: 0 auto;
+}
+.native-wordmark { display: inline-flex; align-items: center; gap: 10px; }
+.native-wordmark strong { font-size: 19px; font-weight: 650; letter-spacing: -.055em; }
+.native-brand-mark {
+  width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
+  background: var(--native-accent); color: var(--native-on-accent);
+  font-size: 21px; font-weight: 800; letter-spacing: -.09em;
+}
+.native-icon-button {
+  display: grid; place-items: center; width: 46px; height: 46px; flex: 0 0 46px;
+  border-radius: 15px; border: 1px solid var(--native-line); background: var(--native-surface);
+  color: var(--native-ink); cursor: pointer; touch-action: manipulation;
+}
+.native-icon-button:active { background: var(--color-surface-hover); }
+.native-auth-body { width: 100%; max-width: 470px; margin: auto; display: flex; flex-direction: column; gap: 24px; padding: 24px 0; }
+.native-auth-hero { text-align: left; }
+.native-auth-art { position: relative; width: 206px; height: 140px; margin: 0 auto 23px; }
+.native-auth-art-back, .native-auth-art-front {
+  position: absolute; border: 1px solid var(--native-line); border-radius: 20px;
+  background: var(--native-surface); padding: 16px;
+}
+.native-auth-art-back { width: 132px; height: 111px; top: 16px; left: 14px; transform: rotate(-12deg); display: flex; flex-direction: column; justify-content: space-evenly; gap: 9px; }
+.native-auth-art-back span { height: 7px; border-radius: 5px; background: var(--native-line); }
+.native-auth-art-back span:nth-child(2) { width: 70%; }
+.native-auth-art-front { width: 146px; height: 126px; top: 5px; left: 43px; transform: rotate(5deg); display: flex; flex-direction: column; gap: 10px; }
+.native-auth-art-title { display: flex; justify-content: space-between; font-size: 13px; font-weight: 650; }
+.native-auth-art-title span:last-child { color: var(--native-muted); font-size: 11px; }
+.native-auth-art-task { display: flex; align-items: center; gap: 7px; }
+.native-auth-art-task > span { width: 19px; height: 19px; border: 1px solid var(--native-line); border-radius: 6px; display: grid; place-items: center; }
+.native-auth-art-task:nth-child(2) > span { background: var(--native-accent); color: var(--native-on-accent); border-color: transparent; }
+.native-auth-art-task i { width: 58px; height: 6px; background: var(--native-line); border-radius: 4px; }
+.native-auth-art-task:nth-child(3) i { width: 75px; }
+.native-auth-art-progress { margin-top: auto; height: 6px; border-radius: 4px; background: var(--native-line); }
+.native-auth-art-progress span { display: block; height: 100%; width: 72%; background: var(--native-accent); border-radius: inherit; }
+.native-auth-art-badge { position: absolute; right: 1px; bottom: 1px; width: 46px; height: 46px; border-radius: 16px; background: var(--native-accent); color: var(--native-on-accent); display: grid; place-items: center; transform: rotate(-7deg); border: 3px solid var(--color-bg); }
+.native-auth-kicker { margin: 0 0 10px; display: block; font-weight: 650; font-size: 10px; letter-spacing: .135em; color: var(--native-muted); }
+.native-auth h1 { font-size: clamp(34px, 9vw, 45px); font-weight: 670; line-height: 1.04; letter-spacing: -.06em; margin: 0 0 12px; color: var(--native-ink); }
+.native-auth-description { margin: 0; max-width: 350px; color: var(--native-muted); font-size: 15px; line-height: 1.55; }
+.native-auth-actions, .native-auth-form { display: flex; flex-direction: column; gap: 10px; }
+.native-auth-button {
+  position: relative; min-height: 56px; width: 100%; padding: 12px 16px; border: 1px solid var(--native-line); border-radius: 16px;
+  display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; font-size: 15px; font-weight: 620;
+  color: var(--native-ink); background: var(--native-surface); cursor: pointer; touch-action: manipulation;
+}
+.native-auth-button > span { flex: 1; }
+.native-auth-button > svg:last-child { flex-shrink: 0; }
+.native-auth-primary { background: var(--native-accent); border-color: transparent; color: var(--native-on-accent); }
+.native-auth-primary svg { flex-shrink: 0; }
+.native-auth-primary:has(svg:first-child) { justify-content: center; }
+.native-auth-button:active { opacity: .84; }
+.native-auth-button:disabled, .native-auth-create:disabled, .native-icon-button:disabled { opacity: .55; cursor: wait; }
+.native-auth-guest { background: transparent; }
+.native-auth-create { font: inherit; font-size: 13px; min-height: 44px; border: 0; background: transparent; color: var(--native-muted); cursor: pointer; text-align: center; }
+.native-auth-create strong { color: var(--native-ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.native-auth-divider { display: flex; align-items: center; gap: 12px; color: var(--native-muted); font-size: 12px; }
+.native-auth-divider span { flex: 1; height: 1px; background: var(--native-line); }
+.native-auth-local, .native-auth-legal { margin: 0; text-align: center; font-size: 12px; line-height: 1.55; color: var(--native-muted); }
+.native-auth-legal { max-width: 470px; margin: 0 auto; }
+.native-auth-legal a { color: var(--native-ink); text-decoration: underline; text-underline-offset: 3px; }
+.native-auth-error { background: var(--native-surface); border: 1px solid #e16e6e; border-radius: 13px; color: var(--native-ink); font-size: 13px; line-height: 1.5; padding: 12px; }
+.native-auth-form-page .native-auth-body { margin-top: 28px; justify-content: flex-start; gap: 24px; margin-bottom: auto; }
+.native-auth-form { gap: 17px; }
+.native-auth-form label { display: flex; flex-direction: column; gap: 8px; color: var(--native-ink); font-size: 13px; font-weight: 600; }
+.native-auth-form input { display: block; min-width: 0; width: 100%; min-height: 56px; padding: 15px; border: 1px solid var(--native-line); background: var(--native-surface); color: var(--native-ink); font: inherit; font-weight: 400; font-size: 16px; border-radius: 15px; outline-offset: 2px; }
+.native-auth-password { position: relative; display: block; }
+.native-auth-password input { padding-right: 52px; }
+.native-auth-password button { position: absolute; top: 5px; right: 5px; width: 46px; height: 46px; border: 0; background: transparent; color: var(--native-muted); display: grid; place-items: center; }
+.native-auth-form .native-auth-button { margin-top: 4px; }
+.native-auth :is(button, a, input):focus-visible { outline: 2px solid var(--color-focus, #8bba58); outline-offset: 3px; }
+
+[data-studyos-native="android"] .native-app-shell,
+[data-studyos-native="android"] .native-app-shell .app-shell-v2-content { min-height: 100dvh; }
+[data-studyos-native="android"] .native-app-shell .app-shell-v2-content { padding-bottom: 0 !important; }
+.native-workspace-bar { display: flex; position: sticky; top: 0; z-index: 42; gap: 12px; align-items: center; justify-content: space-between; min-height: 66px; padding: 9px 16px; background: var(--color-bg); color: var(--native-ink); border-bottom: 1px solid var(--native-line); }
+.native-workspace-leading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.native-workspace-leading .native-icon-button { border: none; background: transparent; }
+.native-workspace-title { font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.035em; }
+[data-studyos-native="android"] .native-app-shell .app-shell-v2-main { padding: 20px 16px calc(88px + env(safe-area-inset-bottom)) !important; max-width: 100%; min-width: 0; }
+[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav {
+  display: block; position: fixed; inset: auto 0 0; z-index: 80;
+  background: var(--native-surface); border-top: 1px solid var(--native-line);
+  padding: 6px max(8px, env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-inner { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); margin: 0 auto; max-width: 650px; }
+[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 57px; gap: 3px; background: transparent; border: 0; color: var(--native-muted); text-decoration: none; font-family: inherit; border-radius: 14px; padding: 3px 0;
+}
+[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-icon { display: grid; place-items: center; width: 52px; height: 31px; border-radius: 18px; transition: none; }
+[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-item.is-active { color: var(--native-ink); }
+[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-item.is-active .mobile-bottom-nav-icon { background: var(--native-accent); color: var(--native-on-accent); }
+[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-label { font-size: 11px; font-weight: 550; line-height: 1.25; }
+[data-studyos-native="android"] .native-app-shell .mobile-bottom-nav-item:active .mobile-bottom-nav-icon { transform: none; opacity: .7; }
+
+/* Stacked smartphone workspace, with consistent card edges and controls.
+   Keep each page's own content, accessibility and editor layouts intact. */
+@media (max-width: 900px) {
+  [data-studyos-native="android"] .native-app-shell :is(.ds-clean, .v2t-page, .v2s-page, .n3-page, .v2c-page, .sp-page, .v2f-page, .settings-v2-page) { max-width: 100%; min-width: 0; }
+  [data-studyos-native="android"] .native-app-shell :is(.ds-clean, .v2t-page, .v2s-page, .n3-page, .v2c-page, .sp-page, .settings-v2-page) > header { margin-bottom: 18px; }
+  [data-studyos-native="android"] .native-app-shell :is(.v2t-header, .v2s-header, .n3-header, .v2c-header) :is(.v2t-eyebrow, .v2s-eyebrow, .n3-eyebrow, .v2c-eyebrow) { display: none; }
+  [data-studyos-native="android"] .native-app-shell :is(.ds-focus-panel,.ds-task-panel,.ds-activity-panel,.ds-level-panel,.ds-upcoming-panel,.v2s-form-card,.v2c-form-card,.sp-summary-panel,.settings-v2-panel) { border-radius: 19px !important; box-shadow: none !important; }
+  [data-studyos-native="android"] .native-app-shell .ds-focus-start { background: var(--native-accent); color: var(--native-on-accent); border-color: transparent; min-height: 49px; border-radius: 14px; }
+  [data-studyos-native="android"] .native-app-shell :is(.v2t-primary-button,.v2s-primary-button,.v2c-primary-button,.settings-v2-primary-button) { min-height: 46px; border-radius: 13px; }
+  [data-studyos-native="android"] .native-app-shell :is(.ds-header,.v2t-header,.n3-header,.v2s-header,.v2c-header) h1 { letter-spacing: -.05em; }
+  [data-studyos-native="android"] .mobile-more-sheet[open] { border-radius: 27px 27px 0 0; padding-inline: 18px; box-shadow: none; animation-duration: 140ms; }
+  [data-studyos-native="android"] .mobile-more-header { padding-bottom: 15px; }
+  [data-studyos-native="android"] .mobile-more-header h2 { font-size: 23px; }
+  [data-studyos-native="android"] .mobile-more-list { border: 1px solid var(--native-line); border-radius: 19px; overflow: hidden; }
+  [data-studyos-native="android"] .mobile-more-item { padding: 10px 13px; min-height: 56px; }
+  [data-studyos-native="android"] .mobile-more-item:first-child { border-top: 0; }
+  [data-studyos-native="android"] .mobile-more-item[aria-current="page"] { background: var(--color-surface-hover); }
+}
+@media (max-height: 690px) {
+  .native-auth-body { gap: 17px; padding-block: 13px; }
+  .native-auth-art { height: 118px; transform: scale(.83); transform-origin: center top; margin-bottom: 7px; }
+  .native-auth h1 { font-size: 34px; }
+}

@@ -17,6 +17,8 @@ import "./index.css";
 import { applyTheme, readTheme } from "./services/theme";
 
 import App from "./App.jsx";
+import NativeBackBridge from "./components/NativeBackBridge";
+import "./styles/mobile/native-app.css";
 
 import {
   AuthProvider,
@@ -41,6 +43,7 @@ function WorkspaceStreak() {
 // development data-loading effects.
 
 applyTheme(readTheme());
+if (isAndroidPreview) document.documentElement.dataset.studyosNative = "android";
 
 createRoot(
   document.getElementById("root")
@@ -48,6 +51,7 @@ createRoot(
   <RecoveryBoundary scope="app">
     <BrowserRouter>
       <AuthProvider>
+        {isAndroidPreview && <NativeBackBridge />}
         <App />
         <WorkspaceStreak />
       </AuthProvider>

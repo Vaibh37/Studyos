@@ -6,7 +6,7 @@ const { enabled } = androidCloudConfig();
 const path = "capacitor.config.json";
 const original = readFileSync(path, "utf8");
 const config = JSON.parse(original);
-config.includePlugins = enabled ? ["@capacitor-firebase/authentication", "@capacitor-firebase/app-check"] : [];
+config.includePlugins = enabled ? ["@capacitor/app", "@capacitor-firebase/authentication", "@capacitor-firebase/app-check"] : ["@capacitor/app"];
 if (enabled) {
   config.plugins = { FirebaseAuthentication: { skipNativeAuth: false, providers: ["google.com"] } };
   config.android.loggingBehavior = "none";

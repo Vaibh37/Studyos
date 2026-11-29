@@ -1,3 +1,4 @@
+import { isAndroidPreview } from "../../services/androidPreview";
 import { preloadWorkspacePath } from "../../services/routePreload";
 import { useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router";
@@ -14,11 +15,12 @@ import {
   UsersRound,
   GraduationCap,
   X,
+  Trophy,
 } from "../icons";
 
 export const moreItems = [
   { to: "/app/subjects", label: "Subjects", icon: BookOpen },
-  { to: "/app/notes", label: "Notes", icon: FileText },
+  isAndroidPreview ? { to: "/app/leaderboard", label: "Leaderboard", icon: Trophy } : { to: "/app/notes", label: "Notes", icon: FileText },
   { to: "/app/flashcards", label: "Flashcards", icon: Cards },
   { to: "/app/calendar", label: "Calendar", icon: CalendarDays },
   { to: "/app/progress", label: "Progress", icon: BarChart3 },
@@ -113,7 +115,7 @@ export default function MobileMoreSheet({ onClose }) {
         <span className="mobile-more-handle" />
       </div>
       <header className="mobile-more-header">
-        <h2 id="mobile-more-title">More</h2>
+        <h2 id="mobile-more-title">{isAndroidPreview ? "Your workspace" : "More"}</h2>
         <button type="button" className="mobile-more-close" aria-label="Close more menu" onClick={dismiss} autoFocus>
           <X size={20} aria-hidden="true" />
         </button>

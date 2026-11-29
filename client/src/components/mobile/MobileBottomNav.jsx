@@ -1,3 +1,4 @@
+import { isAndroidPreview } from "../../services/androidPreview";
 import { preloadWorkspacePath } from "../../services/routePreload";
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -7,6 +8,7 @@ import {
   MoreHorizontal,
   Timer,
   Trophy,
+  FileText,
 } from "../icons";
 import MobileMoreSheet, { moreItems } from "./MobileMoreSheet";
 import "../../styles/mobile/mobile-more.css";
@@ -15,7 +17,7 @@ const navItems = [
   { label: "Home", to: "/app/dashboard", icon: LayoutDashboard },
   { label: "Tasks", to: "/app/tasks", icon: CheckSquare },
   { label: "Focus", to: "/app/focus", icon: Timer },
-  { label: "Rank", to: "/app/leaderboard", icon: Trophy },
+  isAndroidPreview ? { label: "Notes", to: "/app/notes", icon: FileText } : { label: "Rank", to: "/app/leaderboard", icon: Trophy },
 ];
 
 export default function MobileBottomNav() {
@@ -29,13 +31,13 @@ export default function MobileBottomNav() {
   useEffect(() => {
     const media = window.matchMedia("(max-width: 900px)");
     const onChange = () => {
-      if (!media.matches) setMoreOpen(false);
+      if (!media.matches && !isAndroidPreview) setMoreOpen(false);
     };
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
   }, []);
 
-  const moreActive = moreItems.some(({ to }) =>
+  const moreActive = !navItems.some(({ to }) => pathname === to || pathname.startsWith(to + "/")) && moreItems.some(({ to }) =>
     pathname === to || pathname.startsWith(to + "/")
   );
 
@@ -50,6 +52,7 @@ export default function MobileBottomNav() {
               onPointerEnter={() => preloadWorkspacePath(to)}
               onFocus={() => preloadWorkspacePath(to)}
               onPointerDown={() => preloadWorkspacePath(to)}
+              onClick={event => { if (isAndroidPreview && pathname === to) event.preventDefault(); }}
               className={({ isActive }) =>
                 `mobile-bottom-nav-item${isActive ? " is-active" : ""}`
               }

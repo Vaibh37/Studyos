@@ -79,7 +79,7 @@ export default function AndroidWorkspaceOnboarding({ onDismiss, onComplete, isGu
 
   return (
     <DialogSurface className={`android-tour android-tour-step-${index}`} aria-labelledby="android-tour-title"
-      aria-describedby="android-tour-description" onDismiss={onDismiss} initialFocus="#android-tour-title">
+      aria-describedby="android-tour-description" onDismiss={() => index > 0 ? changeChapter(index - 1) : onDismiss()} initialFocus="#android-tour-title">
       <header className="android-tour-header">
         <div className="android-tour-brand"><span aria-hidden="true">S</span>StudyOS</div>
         <button type="button" className="android-tour-quiet" onClick={onDismiss}>Skip tour</button>
