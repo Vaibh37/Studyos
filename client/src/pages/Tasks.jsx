@@ -1,3 +1,4 @@
+import {useLocation,useNavigate} from "react-router";
 import { syncOverview } from "../services/nativeDevice";
 import { focusScope } from "../services/nativeFocus";
 import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock } from "../components/WorkspaceStates";
@@ -207,6 +208,9 @@ const normalizeTaskPayload = (
 // =========================================================
 
 function Tasks() {
+  const location=useLocation(),navigate=useNavigate();
+  const quick=new URLSearchParams(location.search).has("quick");
+  useEffect(()=>{if(!quick)return;const t=setTimeout(()=>{document.querySelector('input[aria-label="Task title"]')?.focus();navigate("/app/tasks",{replace:true});},300);return()=>clearTimeout(t);},[quick]);
   const {
     isGuest, firebaseUser,
   } = useAuth();

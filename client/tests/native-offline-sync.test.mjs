@@ -70,3 +70,12 @@ test("new offline task can be completed and obtains its server ID without duplic
  });
  assert.deepEqual(writes,["POST","PATCH"]);assert.equal(s.resolveId(a,local._id),"server");assert.equal(s.cached(a,"/api/tasks")[0].completed,true);
 });
+
+test("offline subject creation resolves dependent task references before uploading",async()=>{
+ const f=fixture(),s=f.make();s.record(a,"/api/subjects",[]);s.record(a,"/api/tasks",[]);f.online=false;
+ const subject=change(s,a,"/api/subjects","POST",{name:"Physics",color:"#aabbcc"}).value;
+ change(s,a,"/api/tasks","POST",{title:"Motion",subjectId:subject._id});
+ f.online=true;const requests=[];
+ await s.flush(a,async(path,opt)=>{if(!opt.method)return [];const body=JSON.parse(opt.body);requests.push([path,body]);return {_id:path.endsWith("subjects")?"real-subject":"real-task",...body};});
+ assert.equal(requests[1][1].subjectId,"real-subject");assert.equal(s.status().pending,0);
+});

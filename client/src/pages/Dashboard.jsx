@@ -20,11 +20,11 @@ import {
 
 import { useAuth } from "../context/AuthContext";
 import { syncOverview } from "../services/nativeDevice";
-import { focusScope } from "../services/nativeFocus";
+import { focusScope, hasNativeFocus } from "../services/nativeFocus";
 import apiRequest, { readDashboardData, resolveNativeSyncedId } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { getCalendarEvents } from "../services/calendarData";
-import { getStudySessions } from "../services/studySessionData";
+import { getStudySessions, personalSessions } from "../services/studySessionData";
 import { getDashboardWeek } from "../services/dashboardWeek";
 import { calculateGamification } from "../services/gamification";
 import "../styles/dashboard-clean.css";
@@ -161,7 +161,7 @@ function Dashboard() {
           : bundle.then(data => data.tasks);
         const [taskData, sessionData, eventData] = await Promise.all([
           tasksPromise,
-          isGuest ? getStudySessions(true) : bundle.then(data => data.sessions),
+          isGuest ? getStudySessions(true) : bundle.then(async data => {if(hasNativeFocus())return getStudySessions(false,{cache:true});return [...data.sessions,...personalSessions()];}),
           getCalendarEvents(isGuest, { tasksPromise, eventsPromise: bundle?.then(data => data.events) }),
         ]);
 
@@ -170,7 +170,7 @@ function Dashboard() {
         setTasks(
           Array.isArray(taskData) ? taskData : []
         );
-        syncOverview(focusScope(isGuest, firebaseUser?.uid), taskData);
+        syncOverview(focusScope(isGuest, firebaseUser?.uid),taskData,eventData,{streak:calculateGamification({sessions:sessionData,tasks:taskData,referenceDate:new Date()}).streak,minutes:Math.round(sessionData.filter(s=>dateKey(s.startedAt||s.endedAt)===dateKey(new Date())).reduce((n,s)=>n+(Number(s.durationSeconds)||0),0)/60)});
 
         setSessions(
           Array.isArray(sessionData) ? sessionData : []

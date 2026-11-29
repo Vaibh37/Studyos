@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+<shortcut android:shortcutId="quick_note" android:enabled="true" android:icon="@drawable/ic_focus_notification" android:shortcutShortLabel="@string/shortcut_note"><intent android:action="space.studyos37.app.ROUTE_notes?quick=1" android:targetPackage="space.studyos37.app" android:targetClass="space.studyos37.app.MainActivity"/></shortcut>
+<shortcut android:shortcutId="quick_task" android:enabled="true" android:icon="@drawable/ic_focus_notification" android:shortcutShortLabel="@string/shortcut_task"><intent android:action="space.studyos37.app.ROUTE_tasks?quick=1" android:targetPackage="space.studyos37.app" android:targetClass="space.studyos37.app.MainActivity"/></shortcut>
+<shortcut android:shortcutId="quick_focus" android:enabled="true" android:icon="@drawable/ic_focus_notification" android:shortcutShortLabel="@string/shortcut_focus"><intent android:action="space.studyos37.app.OPEN_FOCUS" android:targetPackage="space.studyos37.app" android:targetClass="space.studyos37.app.MainActivity"/></shortcut>
+</shortcuts>

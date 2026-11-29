@@ -58,12 +58,26 @@ final class NativeFocusState {
         if (scope(c).equals(newScope)) return;
         prefs(c).edit().putString("scope", newScope).remove("state").commit();
         StudyOverviewWidget.clear(c);
+        StudyAgenda.clear(c);
+        PomodoroClock.clear(c);
         AmbientService.stop(c);
         refresh(c);
+    }
+    static synchronized void acknowledgePersonal(Context c,String scope,String id){if(!scope.isEmpty()&&scope.equals(scope(c))&&id.startsWith("personal-")&&id.equals(read(c).optString("runId"))){prefs(c).edit().remove("state").commit();refresh(c);}}
+    static synchronized boolean startPersonal(Context c) {
+        if(scope(c).isEmpty()||isActive(read(c))||PomodoroClock.active(c))return false;
+        long now=System.currentTimeMillis();int minutes=StrictFocus.prefs(c).getInt("minutes",25);
+        JSONObject state=new JSONObject();
+        put(state,"runId","personal-"+java.util.UUID.randomUUID());put(state,"status","running");
+        put(state,"startedAt",new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX",java.util.Locale.US).format(new java.util.Date(now)));
+        put(state,"plannedMinutes",minutes);put(state,"targetEndAt",now+minutes*60000L);put(state,"remainingSeconds",minutes*60);
+        put(state,"revision",1);put(state,"controllable",true);put(state,"awaitingImport",true);
+        write(c,state);refresh(c);NativeFocus.changed(c);return true;
     }
     static synchronized JSONObject sync(Context c, String owner, JSONObject proposed) {
         if (owner.isEmpty() || !scope(c).equals(owner)) return new JSONObject();
         JSONObject current = read(c);
+        if (current.optBoolean("awaitingImport") && !current.optString("runId").equals(proposed.optString("runId"))) return current;
         if (!isActive(proposed)) {
             prefs(c).edit().remove("state").commit();
             refresh(c);
@@ -145,6 +159,7 @@ final class NativeFocusState {
         if (!isActive(s)) { manager.cancel(NOTIFICATION_ID); manager.cancel(COMPLETE_ID); return; }
         channels(manager);
         if (!manager.areNotificationsEnabled()) return;
+        if (remaining(s)>0 && !StrictFocus.prefs(c).getBoolean("countdown",true)) {manager.cancel(NOTIFICATION_ID);return;}
         int remaining = remaining(s);
         boolean complete = remaining == 0;
         boolean running = "running".equals(s.optString("status")) && !complete;
@@ -168,6 +183,7 @@ final class NativeFocusState {
         notification(c, state);
         widgets(c, state);
         FocusTile.refresh(c);
+        StrictFocus.refresh(c);
     }
     static synchronized void widgets(Context c, JSONObject s) {
         AppWidgetManager manager = AppWidgetManager.getInstance(c);

@@ -1,5 +1,5 @@
 import { focusScope, hasNativeFocus, readNativeFocus, syncNativeFocus, watchNativeFocus } from "../services/nativeFocus";
-import { mergeNativeFocus } from "../services/nativeFocusState";
+import { mergeNativeFocus, importNativePersonal } from "../services/nativeFocusState";
 import { isAndroidPreview } from "../services/androidPreview";
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
@@ -28,7 +28,7 @@ import {
 
 import StudySelect from "../components/StudySelect";
 import FocusZen from "../components/FocusZen";
-import { AmbientControls } from "../components/AndroidDeviceSettings";
+import { AmbientControls, StrictFocusControls, PomodoroControls } from "../components/AndroidDeviceSettings";
 import FocusCompletion from "../components/FocusCompletion";
 
 import apiRequest, { readStudyData } from "../services/api";
@@ -915,10 +915,11 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
 
   const restoreTimer =
     async () => {
-      const raw =
+      let raw =
         localStorage.getItem(
           timerStorageKey
         );
+      if(!raw && hasNativeFocus()){const result=await readNativeFocus(nativeScope);const personal=importNativePersonal(result?.state);if(personal){raw=JSON.stringify(personal);localStorage.setItem(timerStorageKey,raw);}}
 
       if (
         !raw
@@ -1468,7 +1469,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
       if (result.state?.runId === activeRunId) nativeRevisionRef.current = Math.max(nativeRevisionRef.current, result.state.revision || 0);
       return false;
     }
-    if (!activeRunId || status === "idle") return false;
+    if (!activeRunId || status === "idle") { const personal=importNativePersonal(result.state); if(personal){localStorage.setItem(timerStorageKey,JSON.stringify(personal));void restoreTimer();return true;} return false; }
     const saved = { runId: activeRunId, nativeRevision: nativeRevisionRef.current,
       plannedMinutes, status, remainingSeconds, targetEndAt };
     const next = mergeNativeFocus(saved, result.state);
@@ -1506,7 +1507,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
     const projection = status === "idle" || !activeRunId ? {} : {
       runId: activeRunId, status, targetEndAt: targetEndAt || 0,
       remainingSeconds: nativePausedSeconds,
-      revision: nativeRevisionRef.current, controllable: !savingSession && !savePendingRef.current,
+      revision: nativeRevisionRef.current, plannedMinutes, startedAt, controllable: !savingSession && !savePendingRef.current,
     };
     // A running native state needs its actual remaining value for a later
     // pause/import; no continuous JavaScript-to-native calls are needed.
@@ -1843,10 +1844,11 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
     };
 
   const beginSession = async duration => {
+      if(hasNativeFocus()){const native=await readNativeFocus(nativeScope);if(native?.state?.awaitingImport){await restoreTimer();return;}const {deviceStatus}=await import("../services/nativeDevice");if((await deviceStatus())?.pomodoro?.active){showError("Stop the active Pomodoro cycles before starting another timer.");return;}}
       // A signed-in timer must start on the server before it can
       // earn public leaderboard credit. Guests still use local storage.
-      let issuedRunId = isGuest ? createLocalId() : null;
-      if (!isGuest) {
+      let issuedRunId = isGuest ? createLocalId() : hasNativeFocus() && navigator.onLine===false ? "personal-"+createLocalId() : null;
+      if (!isGuest && !issuedRunId) {
         try {
           const started = await apiRequest("/api/study-sessions/start", {
             method: "POST",
@@ -1900,7 +1902,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
         "General Study";
 
       const shareGroupId =
-        !isGuest && view === "focus" &&
+        !isGuest && !issuedRunId?.startsWith("personal-") && view === "focus" &&
         selectedShareGroup
           ? String(
               selectedShareGroup._id
@@ -3407,6 +3409,8 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
             </div>
           </section>
 
+          <PomodoroControls timerActive={status!=="idle"}/>
+          <StrictFocusControls inFocus />
           <AmbientControls inFocus />
           <section
             className="v2f-history"

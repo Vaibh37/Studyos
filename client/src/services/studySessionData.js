@@ -1,3 +1,10 @@
+import { Capacitor } from "@capacitor/core";
+import { auth } from "../firebase";
+import { callDevice, hasNativeDevice } from "./nativeDevice";
+import { focusScope, acknowledgeNativePersonal } from "./nativeFocus";
+const localPersonalKey=()=>auth.currentUser?.uid&&"studyos_personal_focus:"+auth.currentUser.uid;
+export function personalSessions(){if(Capacitor.getPlatform()!=="android"||!localPersonalKey())return [];try{return JSON.parse(localStorage.getItem(localPersonalKey())||"[]");}catch{return [];}}
+function savePersonal(rows){const key=localPersonalKey();if(!key)throw Error("Sign-in changed.");localStorage.setItem(key,JSON.stringify(rows));}
 import apiRequest, { readStudyData } from "./api";
 
 import {
@@ -37,6 +44,17 @@ const sortSessions = (
 
 export const getStudySessions =
   async (isGuest, { cache = false, fresh = false } = {}) => {
+    if(hasNativeDevice()){
+      const user=auth.currentUser,scope=focusScope(isGuest,user?.uid);
+      try{
+        const {rows}=await callDevice("pomodoroHistory",{scope});
+        if(auth.currentUser!==user)throw Error("Sign-in changed.");
+        const normalized=(rows||[]).map(row=>({...row,startedAt:new Date(row.startedAt).toISOString(),endedAt:new Date(row.endedAt).toISOString()}));
+        if(isGuest){for(const row of normalized){if(!await localDb.getOne("studySessions",row._id))await localDb.put("studySessions",row);}}
+        else if(normalized.length){const existing=personalSessions(),fresh=normalized.filter(x=>!existing.some(y=>y._id===x._id));if(fresh.length)savePersonal([...fresh,...existing]);}
+        if(normalized.length)await callDevice("acknowledgePomodoro",{scope,ids:normalized.map(r=>r._id)});
+      }catch{}
+    }
     if (isGuest) {
       const sessions =
         await localDb.getAll(
@@ -48,15 +66,11 @@ export const getStudySessions =
       );
     }
 
-    const sessions = await (cache
+    const sessions = await ((cache||hasNativeDevice())
       ? readStudyData("/api/study-sessions", { fresh })
-      : apiRequest("/api/study-sessions"));
+      : apiRequest("/api/study-sessions")).catch(error=>{if(Capacitor.getPlatform()==="android"&&navigator.onLine===false)return [];throw error;});
 
-    return Array.isArray(
-      sessions
-    )
-      ? sessions
-      : [];
+    return sortSessions([...(Array.isArray(sessions)?sessions:[]),...personalSessions()]);
   };
 
 // =========================================================
@@ -80,7 +94,7 @@ export const createStudySession =
       const id = sessionData.runId ? `focus:${sessionData.runId}` : createLocalId();
       if (sessionData.runId) {
         const existing = await localDb.getOne("studySessions", id);
-        if (existing) return existing;
+        if (existing) {if(sessionData.runId?.startsWith("personal-"))await acknowledgeNativePersonal("guest",sessionData.runId);return existing;}
       }
       const newSession = {
         _id: id,
@@ -123,6 +137,7 @@ export const createStudySession =
         newSession
       );
 
+      if(sessionData.runId?.startsWith("personal-"))await acknowledgeNativePersonal("guest",sessionData.runId);
       return newSession;
     }
 
@@ -130,6 +145,7 @@ export const createStudySession =
     // ACCOUNT
     // =====================================
 
+    if(Capacitor.getPlatform()==="android" && sessionData.runId?.startsWith("personal-")){const row={...sessionData,_id:sessionData.runId,verified:false,personal:true,createdAt:new Date().toISOString()};savePersonal([row,...personalSessions().filter(x=>x._id!==row._id)]);await acknowledgeNativePersonal(focusScope(false,auth.currentUser?.uid),sessionData.runId);return row;}
     return apiRequest(
       "/api/study-sessions",
       {
@@ -164,6 +180,7 @@ export const deleteStudySession =
       };
     }
 
+    if(id.startsWith("personal-")&&Capacitor.getPlatform()==="android"){savePersonal(personalSessions().filter(x=>x._id!==id));return {message:"Study session deleted"};}
     return apiRequest(
       `/api/study-sessions/${id}`,
       {
@@ -199,13 +216,7 @@ export const clearStudySessions =
       const session
       of sessions
     ) {
-      await apiRequest(
-        `/api/study-sessions/${session._id}`,
-        {
-          method:
-            "DELETE",
-        }
-      );
+      await deleteStudySession(false,session._id);
     }
 
     return {

@@ -11,3 +11,10 @@ export function mergeNativeFocus(saved, native) {
   return { ...saved, status: native.status, remainingSeconds: remaining,
     targetEndAt: native.status === "running" ? native.targetEndAt : null, nativeRevision: native.revision };
 }
+
+export function importNativePersonal(native) {
+  if(!native?.runId?.startsWith("personal-") || !native.awaitingImport || !["running","paused"].includes(native.status) ||
+    !Number.isInteger(native.plannedMinutes)||native.plannedMinutes<1||native.plannedMinutes>120||!Number.isFinite(Date.parse(native.startedAt))||!Number.isSafeInteger(native.revision)||native.revision<1||!Number.isInteger(native.remainingSeconds)||native.remainingSeconds<0||native.remainingSeconds>native.plannedMinutes*60||(native.status==="running"&&(!Number.isFinite(native.targetEndAt)||native.targetEndAt<=0)))return null;
+  return {version:2,runId:native.runId,status:native.status,plannedMinutes:native.plannedMinutes,remainingSeconds:native.remainingSeconds,
+    targetEndAt:native.status==="running"?native.targetEndAt:null,startedAt:native.startedAt,nativeRevision:native.revision,activeSubjectName:"General Study"};
+}

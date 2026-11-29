@@ -1,5 +1,7 @@
 import { auth } from "../firebase";
-import apiRequest from "./api";
+import { nativeDeckRequest } from "./nativeDeckSync";
+import { callDevice, hasNativeDevice } from "./nativeDevice";
+import { focusScope } from "./nativeFocus";
 import { localDb, createLocalId } from "./localDb";
 import { applyDeckAction, makeDeck, MAX_DECKS, normalizeCard, summarizeDeck } from "./flashcardCore.mjs";
 
@@ -9,9 +11,7 @@ function accountGuard(guest) {
   const user = auth.currentUser;
   return () => { if (!guest && (!user || auth.currentUser !== user)) throw new Error("Your sign-in changed. Please try again."); };
 }
-const send = (path, method, payload) => apiRequest(path, {
-  method, ...(payload ? { body: JSON.stringify(payload) } : {}), cache: "no-store",
-});
+const send = nativeDeckRequest;
 const validDeck = d => d && typeof d._id === "string" && Array.isArray(d.cards) && Number.isInteger(d.revision);
 const checkDeck = d => {
   if (!validDeck(d)) throw new Error("Incomplete deck received. Refresh and try again.");
@@ -22,6 +22,7 @@ export async function listDecks(guest) {
   if (!Array.isArray(decks) || decks.some(d => !d?.stats || typeof d._id !== "string")) {
     throw new Error("Could not load the deck library.");
   }
+  if(hasNativeDevice())void callDevice("flashcardOverview",{scope:focusScope(guest,auth.currentUser?.uid),due:decks.reduce((n,d)=>n+d.stats.due,0),nextDue:Math.min(...decks.map(d=>d.stats.nextDue||Infinity),Infinity)===Infinity?0:Math.min(...decks.map(d=>d.stats.nextDue||Infinity))}).catch(()=>{});
   return decks;
 }
 export async function getDeck(guest, id) {

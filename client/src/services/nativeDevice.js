@@ -7,10 +7,15 @@ export function callDevice(method, options = {}) {
 }
 export const deviceStatus = () => callDevice("getStatus").catch(() => null);
 export const setImmersive = enabled => { if (hasNativeDevice()) void callDevice("immersive", { enabled }).catch(() => {}); };
-export const syncOverview = (scope, tasks) => {
+const dueAt=(date,time="09:00")=>{if(!date)return 0;const day=String(date).slice(0,10);const stamp=Date.parse(day+"T"+(time||"09:00").slice(0,5)+":00");return Number.isFinite(stamp)?stamp:0;};
+export const syncOverview = (scope, tasks, events=null, progress=null) => {
   if (!scope || !Array.isArray(tasks) || !hasNativeDevice()) return;
   const completed = tasks.filter(task => task.completed).length;
   void callDevice("overview", { scope, pending: tasks.length - completed, completed }).catch(() => {});
+  const rows=tasks.filter(t=>!t.completed&&t._id).map(t=>({id:String(t._id),kind:"task",title:String(t.title||"Task").slice(0,180),at:dueAt(t.dueDate,t.dueTime)})).sort((a,b)=>(a.at||Infinity)-(b.at||Infinity));
+  const exams=Array.isArray(events)?events.filter(e=>e.type==="exam").map(e=>({id:"exam:"+e._id,kind:"exam",title:String(e.title||"Exam").slice(0,180),at:dueAt(e.date,"09:00")-86400000})):null;
+  void callDevice("agenda",{scope,tasks:rows,...(exams?{exams}:{}),...(progress||{})}).catch(()=>{});
+
 };
 export function watchDevice(callback) {
   if (!hasNativeDevice()) return () => {};
@@ -56,3 +61,5 @@ export function installNativeMemoryPolicy(onMemoryPressure) {
   document.addEventListener("visibilitychange",visibility);
   visibility();
 }
+
+export function installNativeAppearance(){if(!hasNativeDevice())return;const update=async()=>{const s=await deviceStatus();if(s?.materialYou&&/^#[0-9a-f]{6}$/i.test(s.accent||""))document.documentElement.style.setProperty("--native-accent",s.accent);else document.documentElement.style.removeProperty("--native-accent");};void update();watchDevice(update);}

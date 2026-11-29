@@ -1,3 +1,6 @@
+import { useLocation, useNavigate } from "react-router";
+import { callDevice, hasNativeDevice } from "../services/nativeDevice";
+import { focusScope } from "../services/nativeFocus";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import { noteDrafts, noteFields, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
 import { loadModuleWithDeadline } from "../services/deadline";
@@ -119,6 +122,9 @@ function NoteTile({ note, subject, active, onOpen }) {
 
 export default function Notes() {
   const { isGuest, firebaseUser } = useAuth();
+  const location=useLocation(),navigate=useNavigate();
+  const quick=new URLSearchParams(location.search).has("quick");
+  const sharedText=location.state?.sharedText;
   const draftScope = isGuest ? GUEST_DRAFT_SCOPE : firebaseUser;
 
   const [notes, setNotes] = useState([]);
@@ -477,7 +483,7 @@ export default function Notes() {
     setEditorOpen(false);
   };
 
-  const createNote = async () => {
+  const createNote = async (shared="") => {
     if (creating || savingRef.current || deleting || loading || refreshing) return;
 
     if (dirty) {
@@ -499,8 +505,8 @@ export default function Notes() {
           : "";
 
       const payload = {
-        title: "Untitled Note",
-        content: "",
+        title: typeof shared==="string"&&shared?"Shared note":"Untitled Note",
+        content: typeof shared==="string"?shared:"",
         subjectId: initialSubject || null,
         pinned: false,
       };
@@ -561,6 +567,8 @@ export default function Notes() {
     }
   };
 
+  const shortcutHandled=useRef(false);
+  useEffect(()=>{if(!loading&&!refreshing&&quick&&!shortcutHandled.current){shortcutHandled.current=true;navigate("/app/notes",{replace:true});void createNote();}if(!quick)shortcutHandled.current=false;},[quick,loading,refreshing]);
   const togglePin = async () => {
     if (!selectedNote || pinning || savingRef.current || refreshing || deleting) return;
 
@@ -1025,6 +1033,7 @@ export default function Notes() {
           )}
         </section>
 
+        {sharedText&&<div className="n3-recovered-draft" role="status"><span>Shared text received. Create a new note with this text?</span><button type="button" disabled={loading||creating} onClick={()=>{navigate("/app/notes",{replace:true,state:null});void createNote(String(sharedText));}}>Create note</button><button type="button" onClick={()=>navigate("/app/notes",{replace:true,state:null})}>Discard</button></div>}
         {!selectedNote && (
           <div className="nr-no-document">
             <BookOpen size={30} />
@@ -1152,6 +1161,7 @@ export default function Notes() {
                   </span>
                 </div>
 
+                {hasNativeDevice()&&<NativeNoteAttachments key={idOf(selectedNote._id)} scope={focusScope(isGuest,firebaseUser?.uid)} note={idOf(selectedNote._id)}/>}
                 <div className="n3-editor-paper">
 
                   {draftRecovery && (
@@ -1302,4 +1312,11 @@ export default function Notes() {
       )}
     </div>
   );
+}
+
+function NativeNoteAttachments({scope,note}){
+ const [rows,setRows]=useState([]),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ useEffect(()=>{let live=true;callDevice("listAttachments",{scope,note}).then(r=>{if(live)setRows(r.rows||[]);}).catch(()=>{});return()=>{live=false;};},[scope,note]);
+ async function act(method,id){setBusy(true);setMessage("");try{const r=await callDevice(method,{scope,note,id});if(r?.rows)setRows(r.rows);}catch(e){setMessage(e.message);}finally{setBusy(false);}}
+ return <details className="android-ambient-focus"><summary>PDF & image attachments · {rows.length}</summary><div className="android-ambient-controls"><p>Files up to 10 MB are private to this device; they do not sync to the cloud.</p><button type="button" className="settings-v2-secondary-button" disabled={busy||note.startsWith("offline-")} onClick={()=>act("importAttachment")}>Import PDF or image</button>{rows.map(r=><div key={r.id} className="android-device-actions"><button type="button" className="settings-v2-secondary-button" disabled={busy} onClick={()=>act("openAttachment",r.id)}>{r.name}</button><button type="button" className="settings-v2-secondary-button" disabled={busy} onClick={()=>{if(window.confirm("Remove this local attachment?"))act("removeAttachment",r.id);}}>Remove</button></div>)}{message&&<p role="status">{message}</p>}</div></details>;
 }

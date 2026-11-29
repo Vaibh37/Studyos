@@ -28,3 +28,12 @@ test("an uncertain save must remain an explicit recovery, not a new running time
   const pending = { ...saved, savePending: true, status: "paused", remainingSeconds: 0, targetEndAt: null };
   assert.equal(mergeNativeFocus(pending, { runId: saved.runId, revision: 1, status: "running", remainingSeconds: 42, targetEndAt: 84000 }), pending);
 });
+
+test("a native personal run may be adopted only with bounded duration and explicit import flag",async()=>{
+  const {importNativePersonal}=await import("../src/services/nativeFocusState.js");
+  const n={runId:"personal-123",awaitingImport:true,status:"running",plannedMinutes:25,remainingSeconds:100,targetEndAt:100000,startedAt:"2026-11-29T10:00:00Z",revision:1};
+  assert.equal(importNativePersonal(n).runId,n.runId);
+  assert.equal(importNativePersonal({...n,awaitingImport:false}),null);
+  assert.equal(importNativePersonal({...n,runId:"verified-run"}),null);
+  assert.equal(importNativePersonal({...n,plannedMinutes:121}),null);
+});

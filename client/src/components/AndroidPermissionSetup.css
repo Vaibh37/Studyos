@@ -32,3 +32,5 @@
 .native-permission-primary {border-color:transparent!important; background:var(--color-solid); color:var(--color-solid-text);}
 @media (max-width:350px) {.native-permission-card {padding:17px;}.native-permission-row {gap:8px;grid-template-columns:32px minmax(0,1fr) 21px;}.native-permission-icon {width:32px;height:32px;}.native-permission-card h1 {font-size:23px;}}
 @media (max-height:520px) {.native-permission-overlay {padding:10px 16px;}.native-permission-card {padding:15px;}.native-permission-brand {margin-bottom:12px;}.native-permission-row {padding:9px 0;}.native-permission-footnote {margin:10px 0;}}
+
+@media(max-width:600px){.native-permission-card{border-radius:24px 24px 12px 12px;}.native-permission-row{padding:12px 0;}.native-permission-brand{margin-bottom:12px}.native-permission-card #permission-description{margin-bottom:12px}}

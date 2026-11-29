@@ -302,3 +302,7 @@ html[data-studyos-native="android"] #root .native-app-shell :is(input:not([type=
 /* Suspend purely visual CSS work while the app is not visible. Native alarms
    and the media service continue independently of the WebView. */
 html[data-studyos-native="android"][data-native-background] #root * {animation-play-state:paused!important;}
+
+@media(min-width:700px) and (max-width:1140px){html[data-studyos-native="android"] .native-app-shell .android-focus-apps{grid-template-columns:repeat(3,minmax(0,1fr));}html[data-studyos-native="android"] .native-app-shell .native-permission-card{max-width:520px;}}
+html[data-studyos-native="android"] .android-device-actions button:active{transform:scale(.98);transition:transform 80ms ease;}
+@media(prefers-reduced-motion:reduce){html[data-studyos-native="android"] .android-device-actions button{transition:none!important;}}

@@ -1,6 +1,6 @@
 // Device-scoped, not account-scoped: opting out never causes another setup
 // popup when switching accounts or opening a focus session.
-export const NATIVE_PERMISSION_SETUP_KEY = "studyos_android_permission_setup_v3";
+export const NATIVE_PERMISSION_SETUP_KEY = "studyos_android_permission_setup_v4";
 let seenInMemory = false;
 export function shouldOfferNativePermissionSetup(storage) {
   if (seenInMemory) return false;

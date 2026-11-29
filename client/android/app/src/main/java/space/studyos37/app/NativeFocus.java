@@ -26,6 +26,7 @@ import java.lang.ref.WeakReference;
 public class NativeFocus extends Plugin {
     private static WeakReference<NativeFocus> active = new WeakReference<>(null);
     private volatile String routeRequested = "";
+    private volatile String sharedText="";
 
     @Override public void load() {
         active = new WeakReference<>(this);
@@ -36,6 +37,12 @@ public class NativeFocus extends Plugin {
         if (active.get() == this) active.clear();
     }
     private void consumeIntent(Intent intent) {
+        if(intent!=null&&Intent.ACTION_SEND.equals(intent.getAction())&&"text/plain".equals(intent.getType())){
+            CharSequence text=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);if(text!=null){sharedText=text.toString().substring(0,Math.min(text.length(),16000));routeRequested="notes";intent.setAction(null);intent.removeExtra(Intent.EXTRA_TEXT);notifyListeners("openFocus",new JSObject());}return;
+        }
+        if(intent!=null&&intent.getAction()!=null&&intent.getAction().startsWith("space.studyos37.app.ROUTE_")){
+            String route=intent.getAction().substring("space.studyos37.app.ROUTE_".length());if(java.util.Arrays.asList("notes","tasks","focus","flashcards","progress","calendar","notes?quick=1","tasks?quick=1").contains(route)){routeRequested=route;sharedText="";intent.setAction(null);notifyListeners("openFocus",new JSObject());}return;
+        }
         if (intent != null && (NativeFocusState.OPEN.equals(intent.getAction()) || StudyOverviewWidget.OPEN.equals(intent.getAction()))) {
             routeRequested = StudyOverviewWidget.OPEN.equals(intent.getAction()) ? "dashboard" : "focus";
             intent.setAction(null);
@@ -88,10 +95,11 @@ public class NativeFocus extends Plugin {
         }
         call.resolve(response(getContext(), NativeFocusState.sync(getContext(), scope, state)));
     }
+    @PluginMethod public void acknowledgePersonal(PluginCall call){NativeFocusState.acknowledgePersonal(getContext(),call.getString("scope",""),call.getString("runId",""));call.resolve();}
     @PluginMethod public void takeOpenRequest(PluginCall call) {
         JSObject result = new JSObject();
         result.put("open", !routeRequested.isEmpty());
-        result.put("route", routeRequested);
+        result.put("route", routeRequested);result.put("sharedText",sharedText);sharedText="";
         routeRequested = "";
         call.resolve(result);
     }

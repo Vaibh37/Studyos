@@ -1,5 +1,5 @@
 import { hasNativeFocus } from "../services/nativeFocus";
-import { hasNativeDevice } from "../services/nativeDevice";
+import { hasNativeDevice, callDevice } from "../services/nativeDevice";
 import AndroidDeviceSettings, { NativeReminderSettings } from "../components/AndroidDeviceSettings";
 import { AndroidPermissionSettings } from "../components/AndroidPermissionSetup";
 import { scrollWorkspaceToTop } from "../services/workspaceScroll";
@@ -47,7 +47,7 @@ import {
 } from "../components/icons";
 
 import { useAuth } from "../context/AuthContext";
-import apiRequest, { API_URL, nativeSyncStatus, clearNativeStudyData } from "../services/api";
+import apiRequest, { API_URL, nativeSyncStatus, clearNativeStudyData, readStudyData } from "../services/api";
 import {
   createLocalId,
   localDb,
@@ -1058,7 +1058,7 @@ function Settings() {
           events,
           studySessions,
         } =
-          await getAllStudyData();
+          await (hasNativeDevice()&&!isGuest ? Promise.all(["tasks","subjects","notes","events"].map(async key=>[key,await readStudyData("/api/"+key)]).concat([getStudySessions(false,{cache:true}).then(rows=>["studySessions",rows])])).then(Object.fromEntries) : getAllStudyData());
 
         const preferences = {};
 
@@ -1107,6 +1107,7 @@ function Settings() {
           },
         };
 
+        if(hasNativeDevice()){await callDevice("saveBackup",{name:"studyos-backup-"+new Date().toISOString().slice(0,10)+".json",text:JSON.stringify(backup,null,2)});showSuccessMessage("StudyOS backup exported");return;}
         const blob =
           new Blob(
             [
@@ -1648,6 +1649,7 @@ function Settings() {
 
               endedAt:
                 session.endedAt,
+              ...(hasNativeDevice() && session.personal ? {runId:"personal-"+createLocalId()} : {}),
             }
           );
         }

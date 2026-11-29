@@ -41,6 +41,7 @@ export function setStudyDataScope(user) {
 }
 if(nativeOffline) {
   window.addEventListener("online",()=>void syncNativeStudyData().catch(()=>{}));
+  window.setInterval(()=>{if(navigator.onLine!==false&&nativeOffline.status().pending)void syncNativeStudyData().catch(()=>{});},60_000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)void syncNativeStudyData().catch(()=>{});});
 }
 if (typeof window !== "undefined") window.addEventListener("online", invalidateStudyData);

@@ -1,4 +1,7 @@
-import { focusScope, hasNativeFocus, watchNativeFocus } from "../services/nativeFocus";
+import { callDevice, watchDevice, hasNativeDevice } from "../services/nativeDevice";
+import apiRequest from "../services/api";
+import { localDb } from "../services/localDb";
+import { focusScope, hasNativeFocus, watchNativeFocus, readNativeFocus } from "../services/nativeFocus";
 import { applyTheme, readTheme, THEME_EVENT } from "../services/theme";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import DialogSurface from "../components/DialogSurface";
@@ -65,6 +68,7 @@ function WorkspaceFocusHost({ uid, page, pathname, isGuest }) {
       return ["running", "paused"].includes(timer?.status);
     } catch { return false; }
   });
+  useEffect(()=>{if(!hasNativeFocus())return; const check=()=>readNativeFocus(focusScope(isGuest,uid)).then(r=>{if(r?.state?.awaitingImport)setTimerActive(true);});void check();return watchNativeFocus(check);},[isGuest,uid]);
   const view = page === "focus" || page === "study-rooms" ? page : "background";
   if (view === "background" && !roomActive && !timerActive) return null;
 
@@ -244,7 +248,18 @@ function StudyApp() {
     useNavigate();
 
   // Native widget and notification tap targets navigate to the real Focus view.
-  useEffect(() => watchNativeFocus(() => {}, route => navigate("/app/" + route)), [navigate]);
+  useEffect(() => watchNativeFocus(() => {}, (route,sharedText) => navigate("/app/" + route,{state:sharedText?{sharedText}:undefined})), [navigate]);
+  useEffect(()=>{
+    if(!hasNativeDevice())return;
+    let busy=false,live=true;const scope=focusScope(isGuest,firebaseUser?.uid);
+    if(!scope)return;
+    const drain=async()=>{if(busy||!live)return;busy=true;try{const {ids}=await callDevice("agendaActions",{scope});for(const id of ids||[]){if(!live)break;try{
+      let result;if(isGuest){const task=await localDb.getOne("tasks",id);if(task)result=await localDb.put("tasks",{...task,completed:true,completedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});}
+      else result=await apiRequest("/api/tasks/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({completed:true})});
+      if(!live)break;if(result?.completed){await callDevice("acknowledgeTask",{scope,id});window.dispatchEvent(new Event("studyos-tasks-updated"));}
+    }catch{}}}catch{}finally{busy=false;}};
+    void drain();const stop=watchDevice(drain);window.addEventListener("online",drain);return()=>{live=false;stop();window.removeEventListener("online",drain);};
+  },[isGuest,firebaseUser?.uid]);
 
   // =======================================================
   // CURRENT ROUTE

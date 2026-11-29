@@ -39,7 +39,7 @@ final class StudyReminder {
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Study reminders", NotificationManager.IMPORTANCE_DEFAULT));
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_focus_notification).setContentTitle("Time to study")
-            .setContentText("Open StudyOS and make time for your next session.")
+            .setContentText("" + StudyAgenda.summary(c) + " · Open StudyOS to review.")
             .setContentIntent(NativeFocusState.open(c)).addAction(0, "Open Focus", NativeFocusState.open(c))
             .setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
         try { nm.notify(CODE, b.build()); } catch (SecurityException ignored) {}

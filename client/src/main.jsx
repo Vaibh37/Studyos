@@ -20,7 +20,7 @@ import App from "./App.jsx";
 import NativeBackBridge from "./components/NativeBackBridge";
 import AndroidPermissionSetup from "./components/AndroidPermissionSetup";
 import { invalidateStudyData } from "./services/api";
-import { installNativeHaptics, installNativeKeyboard, installNativeMemoryPolicy } from "./services/nativeDevice";
+import { installNativeHaptics, installNativeKeyboard, installNativeMemoryPolicy, installNativeAppearance } from "./services/nativeDevice";
 import "./styles/mobile/native-app.css";
 
 import {
@@ -49,6 +49,7 @@ applyTheme(readTheme());
 installNativeHaptics();
 installNativeKeyboard();
 installNativeMemoryPolicy(invalidateStudyData);
+installNativeAppearance();
 if (isAndroidPreview) document.documentElement.dataset.studyosNative = "android";
 
 createRoot(

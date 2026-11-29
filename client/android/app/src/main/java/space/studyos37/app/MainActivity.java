@@ -49,6 +49,9 @@ public class MainActivity extends BridgeActivity {
             if(visible!=keyboardVisible){keyboardVisible=visible;NativeExperience.keyboardChanged(this,visible);}
         });
         StudyReminder.schedule(this);
+        DeviceFiles.installCrashHandler(this);
+        PomodoroClock.tick(this);
+        StudyAgenda.schedule(this);
     }
     void immersive(boolean enabled) {
         immersive=enabled;
@@ -100,6 +103,7 @@ public class MainActivity extends BridgeActivity {
         super.onTrimMemory(level);
         NativeExperience.memoryPressure(this);
     }
+    @Override public void onResume(){super.onResume();NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
     @Override public void onStop() {
         if (lockEnabled() && authentication==null) showLock();
         super.onStop();

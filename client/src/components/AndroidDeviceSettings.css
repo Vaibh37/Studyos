@@ -12,3 +12,5 @@
 .android-ambient-focus .settings-v2-secondary-button{font:inherit;font-size:13px;min-height:42px;padding:8px 13px;border:1px solid var(--color-border);border-radius:8px;color:var(--color-text);background:var(--color-bg)}
 .android-sync-review{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--color-border)}
 .android-sync-review button{justify-self:start}
+
+.android-focus-apps{max-height:220px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;padding:8px;border:1px solid var(--border, #47556955);border-radius:10px}.android-focus-apps label{display:flex!important;justify-content:flex-start!important;align-items:center;gap:8px;font-size:.84rem;min-width:0}.android-focus-apps span{overflow-wrap:anywhere}.android-ambient-controls input[type=number]{max-width:80px}

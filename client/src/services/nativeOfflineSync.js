@@ -2,7 +2,7 @@
 // outbox. Never send a queued write under another account or retry an uncertain
 // creation/deletion. Reconcile remote changes before replaying an edit.
 const SNAPSHOT_PATHS = new Set(["/api/tasks", "/api/notes", "/api/subjects", "/api/events", "/api/study-sessions"]);
-const MUTABLE = { "/api/tasks": ["title","subjectId","priority","dueDate","dueTime","completed"], "/api/notes": ["title","content","subjectId","pinned"], "/api/events": ["title","date","type"] };
+const MUTABLE = { "/api/tasks": ["title","subjectId","priority","dueDate","dueTime","completed"], "/api/notes": ["title","content","subjectId","pinned"], "/api/events": ["title","date","type"], "/api/subjects": ["name","code","description","color"] };
 const copy = value => JSON.parse(JSON.stringify(value));
 const idOf = item => String(item?._id || "");
 const isLocal = id => id.startsWith("offline-");
@@ -14,10 +14,10 @@ const normalize = (key,value) => {
 };
 const matches = (remote, payload) => !!remote && Object.entries(payload).every(([key,value]) => normalize(key,remote[key]) === normalize(key,value));
 const mutation = (path,method) => {
-  const m = /^(\/api\/(?:tasks|notes|events))(?:\/([^/?]+))?$/.exec(path);
+  const m = /^(\/api\/(?:tasks|notes|events|subjects))(?:\/([^/?]+))?$/.exec(path);
   if (!m) return null;
   if (method === "POST" && !m[2]) return { list:m[1],id:"" };
-  if (m[2] && (method === "DELETE" || (m[1]==="/api/tasks" && method==="PATCH") || (["/api/notes","/api/events"].includes(m[1]) && method==="PUT"))) return {list:m[1],id:m[2]};
+  if (m[2] && (method === "DELETE" || (m[1]==="/api/tasks" && method==="PATCH") || (["/api/notes","/api/events","/api/subjects"].includes(m[1]) && method==="PUT"))) return {list:m[1],id:m[2]};
   return null;
 };
 const keyFor = uid => "studyos_native_outbox_v2:" + encodeURIComponent(uid);
@@ -76,7 +76,7 @@ export function createNativeOfflineSync({storage,getUser,isOnline,notify=()=>{},
     if(!current(user)||!spec)return null;
     const data=load(user);
     const related=data.queue.find(op=>op.list===spec.list&&op.id===spec.id);
-    if(isOnline() && !related && !isLocal(spec.id))return null;
+    if(isOnline() && !related && !isLocal(spec.id)){let body={};try{body=JSON.parse(options.body||"{}");}catch{}if(!isLocal(String(body.subjectId||"")))return null;}
     if(!data.snapshots[spec.list])throw Error("Open this section online once before editing offline.");
     if(related && related.state!=="pending")throw Error("This item needs sync review in Android settings before it can be edited.");
     let payload={};
@@ -140,6 +140,10 @@ export function createNativeOfflineSync({storage,getUser,isOnline,notify=()=>{},
         latest.state="sending";save(user,data,true);
         try{
           const payload={...latest.payload};
+          if(typeof payload.subjectId==="string"&&isLocal(payload.subjectId)){
+            if(!data.aliases[payload.subjectId])throw Error("The related subject needs sync review");
+            payload.subjectId=data.aliases[payload.subjectId];
+          }
           if(latest.method==="POST"&&latest.list==="/api/tasks")delete payload.completed;
           const result=await request(latest.method==="POST"?latest.list:latest.list+"/"+latest.id,
             {method:latest.method,...(latest.method==="DELETE"?{}:{body:JSON.stringify(payload)})},user);
@@ -151,6 +155,7 @@ export function createNativeOfflineSync({storage,getUser,isOnline,notify=()=>{},
           if(latest.method!=="DELETE")data.snapshots[latest.list].unshift(copy(result));
           if(latest.method==="POST"){
             data.aliases[latest.id]=idOf(result);
+            if(latest.list==="/api/subjects"){for(const pending of data.queue){if(pending.payload?.subjectId===latest.id)pending.payload.subjectId=idOf(result);if(pending.local?.subjectId===latest.id)pending.local.subjectId=idOf(result);}}
             while(Object.keys(data.aliases).length>500)delete data.aliases[Object.keys(data.aliases)[0]];
             if(latest.list==="/api/tasks"&&latest.payload.completed===true&&!result.completed){
               data.queue.push({opId:newId(),list:latest.list,id:idOf(result),method:"PATCH",payload:{completed:true},local:{...result,completed:true,completedAt:latest.local.completedAt},base:result,state:"pending"});
