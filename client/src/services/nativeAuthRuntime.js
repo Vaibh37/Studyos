@@ -1,3 +1,5 @@
+import { withDeadline } from "./deadline.js";
+
 // This adapter preserves the same account-object contract as the web Firebase
 // SDK. Credentials are owned by the Android Firebase SDK, not WebView storage.
 export function createNativeAuthRuntime(sdk, prepare = async () => {}) {
@@ -13,14 +15,29 @@ export function createNativeAuthRuntime(sdk, prepare = async () => {}) {
     if (current?.uid !== raw.uid) {
       generation++;
       const user = { uid: raw.uid };
+      const flights = new Map();
       user.getIdToken = async (forceRefresh = false) => {
         if (current !== user || pending) throw changed();
         const revision = generation;
-        const before = await sdk.getCurrentUser();
-        if (before.user?.uid !== user.uid || current !== user) throw changed();
-        const { token } = await sdk.getIdToken({ forceRefresh });
-        const after = await sdk.getCurrentUser();
-        if (!token || after.user?.uid !== user.uid || current !== user || revision !== generation) throw changed();
+        const valid = () => current === user && !pending && revision === generation;
+        const key = Boolean(forceRefresh);
+        let entry = flights.get(key);
+        if (!entry || entry.revision !== revision) {
+          entry = { revision, promise: null };
+          entry.promise = withDeadline(async signal => {
+            const before = await sdk.getCurrentUser();
+            if (signal.aborted || before.user?.uid !== user.uid || !valid()) throw changed();
+            const { token } = await sdk.getIdToken({ forceRefresh: key });
+            const after = await sdk.getCurrentUser();
+            if (!token || after.user?.uid !== user.uid || !valid()) throw changed();
+            return token;
+          }, { timeoutMs: 15_000 }).finally(() => {
+            if (flights.get(key) === entry) flights.delete(key);
+          });
+          flights.set(key, entry);
+        }
+        const token = await entry.promise;
+        if (!valid()) throw changed();
         return token;
       };
       current = user;

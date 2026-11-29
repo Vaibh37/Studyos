@@ -47,6 +47,7 @@ import {
 
 import {
   getGuestDataSnapshot,
+  getGuestDataCount,
   migrateGuestDataToAccount,
 } from "../services/guestMigration";
 
@@ -370,8 +371,9 @@ function StudyApp() {
     setTourOpen(false);
   }
 
-  // Display the persisted, account-scoped timer even on other app pages.
+  // Display the persisted, account-scoped timer even on other browser pages.
   useEffect(() => {
+    if (isAndroidPreview) return;
     const key = isGuest
       ? "studyos_active_focus_timer:guest"
       : firebaseUser?.uid
@@ -602,8 +604,8 @@ function StudyApp() {
           }
 
           try {
-            const snapshot =
-              await getGuestDataSnapshot();
+            const snapshot = isAndroidPreview && await getGuestDataCount() === 0
+              ? null : await getGuestDataSnapshot();
 
             if (
               cancelled
@@ -611,10 +613,7 @@ function StudyApp() {
               return;
             }
 
-            const count =
-              getSnapshotCount(
-                snapshot
-              );
+            const count = snapshot ? getSnapshotCount(snapshot) : 0;
 
             if (
               count ===

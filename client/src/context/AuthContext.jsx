@@ -1,5 +1,5 @@
 import { isAndroidPreview, isAndroidCloudAuthEnabled, isOfflineAndroidPreview, requireCloudAuth } from "../services/androidPreview";
-import { requestOnboarding } from "../services/onboarding";
+import { requestOnboarding, shouldOfferOnboarding } from "../services/onboarding";
 import { validateSignup } from "../services/signupValidation";
 import { noteDrafts, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
 import { RecoveryPanel } from "../components/RecoveryBoundary";
@@ -19,7 +19,7 @@ import {
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
-} from "firebase/auth";
+} from "../services/webAuthSdk";
 
 import {
   auth,
@@ -57,8 +57,10 @@ function rememberGuestMode(enabled) {
 // APP PRELOAD
 // =========================================================
 
-const preloadStudyApp = () => {
-  if (isAndroidPreview || !canSpeculate()) return Promise.resolve();
+const preloadStudyApp = (user, guest = false, restored = false) => {
+  if (isAndroidPreview) {
+    if (!restored || shouldOfferOnboarding(localStorage, user, guest)) return Promise.resolve();
+  } else if (!canSpeculate()) return Promise.resolve();
   const pathname = window.location.pathname;
   const requested = pathname.split("/").filter(Boolean);
   const page = requested[0] === "app" && requested[1] ? requested[1] : getStartupPage();
@@ -136,7 +138,7 @@ export function AuthProvider({
         const guest = readGuestMode();
         setStudyDataScope(null);
         noteDrafts.activate(guest ? GUEST_DRAFT_SCOPE : null);
-        if (guest) preloadStudyApp();
+        if (guest) preloadStudyApp(null, true, true);
         setLoading(false);
         return;
       }
@@ -157,11 +159,11 @@ export function AuthProvider({
                 user
               );
 
-              if (window.location.pathname === "/" || /^\/app(?:\/|$)/.test(window.location.pathname)) preloadStudyApp();
+              if (window.location.pathname === "/" || /^\/app(?:\/|$)/.test(window.location.pathname)) preloadStudyApp(user, false, true);
             } else {
               const guest = readGuestMode();
               noteDrafts.activate(guest ? GUEST_DRAFT_SCOPE : null);
-              if (guest && (window.location.pathname === "/" || /^\/app(?:\/|$)/.test(window.location.pathname))) preloadStudyApp();
+              if (guest && (window.location.pathname === "/" || /^\/app(?:\/|$)/.test(window.location.pathname))) preloadStudyApp(null, true, true);
               disconnectSocket();
               setFirebaseUser(
                 null
@@ -318,6 +320,7 @@ export function AuthProvider({
       }
 
       requestOnboarding(localStorage, null, true);
+      if (isAndroidPreview) preloadStudyApp(null, true, true);
       rememberGuestMode(true);
       noteDrafts.activate(GUEST_DRAFT_SCOPE);
 

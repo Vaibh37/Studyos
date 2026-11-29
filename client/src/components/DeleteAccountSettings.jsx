@@ -8,7 +8,7 @@ import {
   EmailAuthProvider,
   GoogleAuthProvider,
   reauthenticateWithCredential
-} from "firebase/auth";
+} from "../services/webAuthSdk";
 
 import { auth } from "../firebase";
 import { useAuth } from "../context/AuthContext";

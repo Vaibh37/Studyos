@@ -815,7 +815,22 @@ async function mutateFlashcardDeck(id, transform) {
 // EXPORT
 // =========================================================
 
+// IndexedDB can count records without cloning the contents into JS memory.
+async function countAll() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAMES, "readonly");
+    let total = 0;
+    tx.oncomplete = () => resolve(total);
+    tx.onabort = tx.onerror = () => reject(tx.error || new Error("Could not count guest records."));
+    for (const name of STORE_NAMES) {
+      const request = tx.objectStore(name).count();
+      request.onsuccess = () => { total += request.result; };
+    }
+  });
+}
 export const localDb = {
+  countAll,
   getAll,
   getOne,
   put,

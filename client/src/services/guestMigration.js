@@ -97,19 +97,7 @@ export const getGuestDataSnapshot =
 // COUNT GUEST DATA
 // =========================================================
 
-export const getGuestDataCount =
-  async () => {
-    const data =
-      await getGuestDataSnapshot();
-
-    return (
-      data.tasks.length +
-      data.subjects.length +
-      data.notes.length +
-      data.events.length +
-      data.studySessions.length + data.flashcardDecks.length
-    );
-  };
+export const getGuestDataCount = () => localDb.countAll();
 
 // =========================================================
 // HAS GUEST DATA

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useLocation } from "react-router";
-import { getStartupPage } from "../services/routePreload";
+import { getStartupPage, loadWorkspacePage } from "../services/routePreload";
 import { onboardingKey, shouldOfferOnboarding, writeOnboarding } from "../services/onboarding";
 import { setNativeTourActive } from "../services/nativeTourActivity";
 import AndroidWorkspaceOnboarding from "./AndroidWorkspaceOnboarding";
@@ -48,6 +48,7 @@ export default function AndroidFirstRunGate({ children }) {
     return () => { cancelled = true; window.clearTimeout(timeout); };
   }, [phase, pathname]);
   const finish = status => {
+    void loadWorkspacePage(getStartupPage()).catch(() => {});
     writeOnboarding(localStorage, key, status);
     setPhase("workspace");
   };

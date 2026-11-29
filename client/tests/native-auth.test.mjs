@@ -72,3 +72,18 @@ test("attestation failure prevents sign-in and does not prevent sign-out", async
   assert.equal(auth.currentUser,null);
   stop();
 });
+test("simultaneous native ID token requests share bridge work but force refresh is separate", async () => {
+  const { sdk } = fixture(account("a"));
+  const original = sdk.getIdToken;
+  const calls = [];
+  sdk.getIdToken = async options => { calls.push(options.forceRefresh); return original(options); };
+  const auth = createNativeAuthRuntime(sdk);
+  const stop = auth.observe(() => {});
+  await new Promise(resolve => setImmediate(resolve));
+  const user = auth.currentUser;
+  assert.deepEqual(await Promise.all([user.getIdToken(), user.getIdToken(), user.getIdToken(true)]), ["a-cached", "a-cached", "a-fresh"]);
+  assert.deepEqual(calls, [false, true]);
+  await user.getIdToken();
+  assert.deepEqual(calls, [false, true, false]);
+  stop();
+});

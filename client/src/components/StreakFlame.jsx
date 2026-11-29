@@ -1,3 +1,4 @@
+import { isAndroidPreview } from "../services/androidPreview";
 import { createPortal } from "react-dom";
 import DialogSurface from "./DialogSurface";
 import { onboardingKey, readOnboarding } from "../services/onboarding";
@@ -97,7 +98,7 @@ function LivingFlame({ large = false }) {
           d={OUTER_SHAPES[0]}
           fill={`url(#${outerId})`}
         >
-          <animate
+          {!isAndroidPreview && <animate
             attributeName="d"
             values={OUTER_SHAPES.join(";")}
             dur="2.1s"
@@ -109,7 +110,7 @@ function LivingFlame({ large = false }) {
               0.42 0 0.58 1
             "
             repeatCount="indefinite"
-          />
+          />}
         </path>
       </g>
 
@@ -120,7 +121,7 @@ function LivingFlame({ large = false }) {
           d={MIDDLE_SHAPES[0]}
           fill={`url(#${middleId})`}
         >
-          <animate
+          {!isAndroidPreview && <animate
             attributeName="d"
             values={MIDDLE_SHAPES.join(";")}
             dur="1.45s"
@@ -132,7 +133,7 @@ function LivingFlame({ large = false }) {
               0.42 0 0.58 1
             "
             repeatCount="indefinite"
-          />
+          />}
         </path>
       </g>
 
@@ -143,7 +144,7 @@ function LivingFlame({ large = false }) {
           d={CORE_SHAPES[0]}
           fill="#fff2ae"
         >
-          <animate
+          {!isAndroidPreview && <animate
             attributeName="d"
             values={CORE_SHAPES.join(";")}
             dur="1.05s"
@@ -155,14 +156,14 @@ function LivingFlame({ large = false }) {
               0.42 0 0.58 1
             "
             repeatCount="indefinite"
-          />
+          />}
 
-          <animate
+          {!isAndroidPreview && <animate
             attributeName="opacity"
             values="0.86;1;0.76;0.86"
             dur="0.9s"
             repeatCount="indefinite"
-          />
+          />}
         </path>
       </g>
     </svg>
@@ -312,7 +313,7 @@ export default function StreakFlame() {
     closingRef.current = true;
 
     if (
-      window.matchMedia(
+      isAndroidPreview || window.matchMedia(
         "(prefers-reduced-motion: reduce)"
       ).matches
     ) {
@@ -379,13 +380,14 @@ export default function StreakFlame() {
 
     let cancelled = false;
     let inFlight = false;
+    let successfulDay = "";
     let lastAttemptDate = "";
     let lastAttemptTime = 0;
 
     async function checkIn(showCelebration = false) {
       const today = dateKey();
 
-      if (inFlight) return;
+      if (inFlight || (isAndroidPreview && !showCelebration && successfulDay === today)) return;
 
       if (
         !showCelebration &&
@@ -426,6 +428,7 @@ export default function StreakFlame() {
 
         if (cancelled) return;
 
+        successfulDay = today;
         setRecord(result);
         setUnavailable(false);
 
@@ -473,7 +476,7 @@ export default function StreakFlame() {
     window.addEventListener("studyos-streak-retry", onRetry);
     document.addEventListener("visibilitychange", onVisible);
 
-    const interval = window.setInterval(onVisible, 60000);
+    const interval = window.setInterval(onVisible, isAndroidPreview ? 300000 : 60000);
 
     return () => {
       cancelled = true;

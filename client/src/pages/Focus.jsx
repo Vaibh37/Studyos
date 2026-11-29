@@ -1,3 +1,4 @@
+import { isAndroidPreview } from "../services/androidPreview";
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
@@ -1604,6 +1605,21 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
         }
       };
 
+    if (isAndroidPreview) {
+      let timeout;
+      const next = () => {
+        window.clearTimeout(timeout);
+        tick();
+        const delta = targetEndAt - Date.now();
+        if (delta > 0) timeout = window.setTimeout(next, Math.max(16, (delta % 1000 || 1000) + 5));
+      };
+      next();
+      document.addEventListener("visibilitychange", next);
+      return () => {
+        window.clearTimeout(timeout);
+        document.removeEventListener("visibilitychange", next);
+      };
+    }
     tick();
 
     const interval =

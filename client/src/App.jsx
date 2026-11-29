@@ -171,7 +171,7 @@ function HomeRoute() {
   ) {
     return (
       <Navigate
-        to="/app"
+        to={isAndroidPreview ? "/app/" + getStartupPage() : "/app"}
         replace
       />
     );
@@ -200,7 +200,7 @@ function GetStartedRoute() {
   const room = parseRoomId(new URLSearchParams(location.search).get("room"));
   const destination = validInvite
     ? "/app/groups?invite=" + invite.toUpperCase()
-    : roomDestination(room) || "/app";
+    : roomDestination(room) || (isAndroidPreview ? "/app/" + getStartupPage() : "/app");
 
   if (loading) {
     return (

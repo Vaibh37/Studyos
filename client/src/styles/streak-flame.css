@@ -716,3 +716,13 @@
 .ds-streak-slot .sf2-trigger strong { color: var(--color-text); }
 .ds-streak-slot .sf2-trigger:hover { transform: none; background: var(--color-surface-hover); }
 .ds-streak-slot .sf2-mini-fire::before { opacity: .22; }
+
+/* Native: a static, readable celebration without continuous SVG/CSS paints. */
+html[data-studyos-native="android"] :is(.sf2-trigger, .sf2-trigger *, .sf2-overlay, .sf2-overlay *) {
+  animation: none !important;
+  transition: none !important;
+}
+html[data-studyos-native="android"] .sf2-particles { display: none; }
+html[data-studyos-native="android"] .sf2-overlay { backdrop-filter: none; }
+html[data-studyos-native="android"] .sf2-flame-svg { filter: none; will-change: auto; }
+html[data-studyos-native="android"] .sf2-mini-fire::before { display: none; }

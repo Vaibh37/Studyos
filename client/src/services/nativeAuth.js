@@ -1,7 +1,8 @@
 import { registerPlugin } from "@capacitor/core";
-import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import { createNativeAuthRuntime } from "./nativeAuthRuntime";
 import { initializeNativeAppCheck, getNativeAppCheckToken } from "./nativeAppCheck";
+
+const FirebaseAuthentication = registerPlugin("FirebaseAuthentication");
 
 export const nativeAuth = createNativeAuthRuntime(FirebaseAuthentication, signIn => signIn ? getNativeAppCheckToken() : initializeNativeAppCheck());
 
