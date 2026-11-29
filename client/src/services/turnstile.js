@@ -1,3 +1,5 @@
+import { isAndroidCloudAuthEnabled } from "./androidPreview";
+
 const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY || "";
 let scriptPromise = null;
 
@@ -24,7 +26,9 @@ function loadTurnstile() {
 // Called on user-triggered group creation/join. The widget is invisible
 // unless Cloudflare determines an interactive check is needed.
 export async function getTurnstileToken(action) {
-  if (!SITE_KEY) return null;
+  // Native Android supplies its enrolled Firebase App Check token instead.
+  // The API verifies this independently; this flag is not an authorization proof.
+  if (isAndroidCloudAuthEnabled || !SITE_KEY) return null;
   const turnstile = await loadTurnstile();
   return new Promise((resolve, reject) => {
     const container = document.createElement("div");
