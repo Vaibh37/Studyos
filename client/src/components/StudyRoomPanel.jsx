@@ -162,7 +162,7 @@ function ZenRoomRoster({ presence, now }) {
 }
 
 function RoomInvitePanel({ room, onClose }) {
-  const url = roomInviteURL(window.location.origin, room.id);
+  const url = roomInviteURL(room.id);
   const [copied, setCopied] = useState(false);
   const input = useRef(null);
   const copy = async () => {
