@@ -1,4 +1,6 @@
 import { hasNativeFocus } from "../services/nativeFocus";
+import { hasNativeDevice } from "../services/nativeDevice";
+import AndroidDeviceSettings, { NativeReminderSettings } from "../components/AndroidDeviceSettings";
 import { AndroidPermissionSettings } from "../components/AndroidPermissionSetup";
 import { scrollWorkspaceToTop } from "../services/workspaceScroll";
 import { clearDecks, exportDecks, restoreDecks } from "../services/flashcards";
@@ -45,7 +47,7 @@ import {
 } from "../components/icons";
 
 import { useAuth } from "../context/AuthContext";
-import apiRequest, { API_URL } from "../services/api";
+import apiRequest, { API_URL, nativeSyncStatus, clearNativeStudyData } from "../services/api";
 import {
   createLocalId,
   localDb,
@@ -2016,6 +2018,10 @@ function Settings() {
         setDeletingAll(
           true
         );
+        const offline=nativeSyncStatus();
+        if(!isGuest && (offline.syncing || offline.pending || offline.blocked.length)) {
+          throw Error("Resolve pending Android offline changes before deleting all study data.");
+        }
 
         await Promise.all([
           clearDecks(isGuest),
@@ -2045,6 +2051,7 @@ function Settings() {
           ),
         ]);
 
+        if(!isGuest) clearNativeStudyData(firebaseUser?.uid);
         dispatchStudyDataUpdated();
 
         setShowDeleteAllModal(
@@ -2204,12 +2211,13 @@ function Settings() {
         "Notifications",
 
       description:
-        "Browser alerts",
+        hasNativeDevice() ? "Permissions and study reminders" : "Browser alerts",
 
       icon:
         Bell,
     },
 
+    ...(hasNativeDevice() ? [{id:"android", label:"Android", description:"Device lock, audio and offline sync", icon:HardDrive}] : []),
     {
       id:
         "data",
@@ -3279,8 +3287,9 @@ function Settings() {
               NOTIFICATIONS
           ================================================ */}
 
+          {activeSection === "android" && hasNativeDevice() && <AndroidDeviceSettings />}
           {activeSection ===
-            "notifications" && (hasNativeFocus() ? <AndroidPermissionSettings /> :
+            "notifications" && (hasNativeFocus() ? <><AndroidPermissionSettings />{hasNativeDevice() && <NativeReminderSettings />}</> :
             <section className="settings-v2-section-stack">
 
               <div className="settings-v2-panel">

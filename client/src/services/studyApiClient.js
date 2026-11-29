@@ -24,6 +24,8 @@ export function createStudyApiClient({
   isOnline = () => true,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   cacheOptions,
+  offlineSync = null,
+  onOfflineSynced = () => {},
   timeoutMs = 30_000,
   credentialTimeoutMs = 15_000,
 }) {
@@ -158,9 +160,21 @@ export function createStudyApiClient({
     const user = getUser();
     setStudyDataScope(user);
     const method = (options.method || "GET").toUpperCase();
+    if (offlineSync) path=offlineSync.resolvePath(user,path,method);
     const finishWrite = !safeMethod(method) && studyMutation.test(path) ? reads.beginWrite(user) : null;
-    try { return await request(path, options, user); }
-    finally { finishWrite?.(); }
+    try {
+      const queued = offlineSync?.queuedMutation(user,path,options,method);
+      if (queued) {
+        if (isOnline()) void syncOffline().catch(() => {});
+        return queued.value;
+      }
+      // Offline snapshots are only used by explicit study-list readers; direct
+      // API calls (export, account and security operations) remain authoritative.
+      const result = await request(path, options, user);
+      const spec = offlineSync?.mutation(path,method);
+      if (spec) offlineSync.applyRemote(user,spec.list,spec.id,method,result);
+      return result;
+    } finally { finishWrite?.(); }
   }
 
   // Only safe private list reads retry; never repeat a mutation or auth failure.
@@ -174,11 +188,40 @@ export function createStudyApiClient({
     }
   }
 
+  async function readPersisted(user,path,loader) {
+    if (!offlineSync || !user) return loader();
+    if (!isOnline()) {
+      const saved = offlineSync.cached(user,path);
+      if (saved) return saved;
+      throw new StudyApiError("Open this section while online to make it available offline.", {code:"OFFLINE"});
+    }
+    try {
+      const result = await loader();
+      assertSameAccount(user);
+      return offlineSync.record(user,path,result) ? offlineSync.cached(user,path) || result : result;
+    } catch(error) {
+      if (["OFFLINE","NETWORK","TIMEOUT"].includes(error.code)) {
+        const saved=offlineSync.cached(user,path);if(saved)return saved;
+      }
+      throw error;
+    }
+  }
+  async function syncOffline() {
+    if (!offlineSync) return;
+    const user=getUser();
+    const before=offlineSync.status(user);
+    if (before.syncing) return;
+    // Serial replay invalidates in-memory read flights and never mixes accounts.
+    const finishWrite=reads.beginWrite(user);
+    try { await offlineSync.flush(user,request); }
+    finally { finishWrite(); }
+    if(getUser()===user&&(before.pending||before.blocked.length)) onOfflineSynced();
+  }
   function readStudyData(path, { fresh = false } = {}) {
     if (!studyPaths.has(path)) throw new Error("Unexpected study data path");
     const user = getUser();
     setStudyDataScope(user);
-    return reads.read(user, path, () => requestRead(path, user), { fresh });
+    return readPersisted(user,path,() => reads.read(user,path,() => requestRead(path,user),{fresh}));
   }
 
   // Cache individual resources, not an additional copy of the entire
@@ -215,10 +258,10 @@ export function createStudyApiClient({
       return flight.then(result => result[key]);
     }
     const entries = await Promise.all(Object.entries(paths).map(async ([key, path]) =>
-      [key, await reads.read(user, path, () => load(key), { fresh })]));
+      [key, await readPersisted(user,path,() => reads.read(user,path,() => load(key), { fresh }))]));
     assertSameAccount(user);
     return Object.fromEntries(entries);
   }
 
-  return { apiRequest, readStudyData, readDashboardData, setStudyDataScope, invalidateStudyData };
+  return { apiRequest, readStudyData, readDashboardData, setStudyDataScope, invalidateStudyData, syncOffline };
 }

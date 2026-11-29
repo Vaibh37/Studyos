@@ -1,3 +1,5 @@
+import { syncOverview } from "../services/nativeDevice";
+import { focusScope } from "../services/nativeFocus";
 import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock } from "../components/WorkspaceStates";
 import {
   useEffect,
@@ -18,7 +20,7 @@ import AddTask from "../components/AddTask";
 import TaskItem from "../components/TaskItem";
 import StudySelect from "../components/StudySelect";
 
-import apiRequest, { readStudyData } from "../services/api";
+import apiRequest, { readStudyData, resolveNativeSyncedId } from "../services/api";
 
 import {
   createLocalId,
@@ -206,7 +208,7 @@ const normalizeTaskPayload = (
 
 function Tasks() {
   const {
-    isGuest,
+    isGuest, firebaseUser,
   } = useAuth();
 
 
@@ -236,6 +238,7 @@ function Tasks() {
   ] = useState("");
 
 
+  useEffect(() => { if (!loading && !error) syncOverview(focusScope(isGuest, firebaseUser?.uid), tasks); }, [loading, error, tasks, isGuest, firebaseUser?.uid]);
   const [
     activeView,
     setActiveView,
@@ -375,8 +378,11 @@ function Tasks() {
 
   useEffect(() => {
     fetchPageData();
+    const refreshSynced=()=>void fetchPageData(true);
+    window.addEventListener("studyos-offline-sync-complete",refreshSynced);
+    return ()=>window.removeEventListener("studyos-offline-sync-complete",refreshSynced);
   }, [
-    isGuest,
+    isGuest, firebaseUser?.uid,
   ]);
 
 
@@ -593,7 +599,7 @@ function Tasks() {
             method: "PATCH",
             body: JSON.stringify({ completed: nextCompleted }),
           });
-      if (!updatedTask || String(updatedTask._id) !== key) throw new Error("Could not verify the task update.");
+      if (!updatedTask || String(updatedTask._id) !== resolveNativeSyncedId(key)) throw new Error("Could not verify the task update.");
       replaceTask(updatedTask);
       window.dispatchEvent(new Event("studyos-tasks-updated"));
     } catch (error) {

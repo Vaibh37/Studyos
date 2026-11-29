@@ -244,7 +244,7 @@ function StudyApp() {
     useNavigate();
 
   // Native widget and notification tap targets navigate to the real Focus view.
-  useEffect(() => watchNativeFocus(() => {}, () => navigate("/app/focus")), [navigate]);
+  useEffect(() => watchNativeFocus(() => {}, route => navigate("/app/" + route)), [navigate]);
 
   // =======================================================
   // CURRENT ROUTE

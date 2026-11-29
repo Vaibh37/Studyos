@@ -19,6 +19,8 @@ import { applyTheme, readTheme } from "./services/theme";
 import App from "./App.jsx";
 import NativeBackBridge from "./components/NativeBackBridge";
 import AndroidPermissionSetup from "./components/AndroidPermissionSetup";
+import { invalidateStudyData } from "./services/api";
+import { installNativeHaptics, installNativeKeyboard, installNativeMemoryPolicy } from "./services/nativeDevice";
 import "./styles/mobile/native-app.css";
 
 import {
@@ -44,6 +46,9 @@ function WorkspaceStreak() {
 // development data-loading effects.
 
 applyTheme(readTheme());
+installNativeHaptics();
+installNativeKeyboard();
+installNativeMemoryPolicy(invalidateStudyData);
 if (isAndroidPreview) document.documentElement.dataset.studyosNative = "android";
 
 createRoot(

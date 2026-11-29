@@ -153,3 +153,65 @@ never claims XP or a saved record, and an uncertain save remains recoverable.
 
 Run `node --test tests/native-focus.test.mjs` from `client` and the
 `FocusClockTest` JUnit suite for timing and reconciliation regression tests.
+
+## v2.0 native Android preview
+
+Build `2.0.0` (versionCode 13) with the existing registered preview signing
+identity. This is an in-place upgrade; the web application still uses its
+existing browser UI and API behavior.
+
+- **Startup & chrome:** Android system splash, bounded workspace and Back
+  history, native IME inset events hide bottom navigation while typing,
+  haptic feedback respects platform/user preferences, and memory-pressure
+  events discard only the short-lived read cache. Animated CSS pauses when
+  the WebView is hidden. Native Zen skips the costly cinematic transition.
+- **One setup review:** immediately on first launch, including upgrades from
+  1.9.2. Notification and precise alarm access are optional and already granted
+  permissions are identified. Optional app lock is off by default. Android's
+  actual permission/verification screens are still presented by the OS.
+- **Timer:** native countdown, completion alarm, notification Pause/Resume and
+  existing Focus widget continue to use the original authoritative run. Quick
+  Settings tile reuses these same controls, or opens Focus when idle. Add from
+  Settings → Android (Android 13+) or launcher Quick Settings edit mode.
+- **Study overview widget:** account-scoped task counts from loaded Dashboard
+  or Tasks, a daily reminder time and a dashboard shortcut. Only counts,
+  not private titles, are rendered. Account changes clear old counts.
+- **Daily reminder:** configure a local wall-clock time under Notifications.
+  Alarm scheduling handles reboot, clock and timezone changes; approximate
+  delivery if exact alarm access is denied. No notifications without access.
+- **Ambient audio:** Android media playback foreground service, four
+  synthesized offline loops, volume and stop controls in Focus/Android
+  settings and the system media notification. Explicit user play only.
+  Audio focus is respected; playback stops on account change and audio
+  interruption. No microphone/speech/location access. The web room mixer is
+  unchanged.
+- **Distraction-free:** Zen enables actual Android immersive system bars and
+  keep-screen-on; exit restores them. It doesn't silently change global
+  Do Not Disturb, prevent Home, or block other apps.
+- **App lock:** opt-in device authentication via system BiometricPrompt on
+  Android 11+, device credential fallback on older versions. A native
+  overlay hides/disables WebView access after process launch or background
+  stop. Secure-window flag blocks screenshots while enabled. This is a
+  device access gate, not additional encryption of study records.
+- **Offline sync:** native-only, authenticated account-keyed persistent
+  snapshots of tasks, notes, subjects, events and session history after the
+  lists have first loaded online; local CRUD outbox for tasks, notes and
+  calendar events. Uses existing authorized API, serial replay while the app
+  is active/reconnected, compares remote updatedAt before edits/deletes,
+  preserves conflicts and ambiguous in-flight writes for manual review.
+  Remote preflight isn't an atomic server-side compare-and-swap: simultaneous
+  cross-device writes may still race. No automatic retry of uncertain POSTs.
+  Subject changes, verified focus session saves, admin/social and sign-in
+  operations require connectivity. Snapshots are in app-private WebView
+  storage; not an encrypted external backup; clearing app data removes them.
+  Pending edits are retained per account so a later sign-in to that account
+  can sync them. Account deletion clears cached data. Web/PWA behavior
+  remains unchanged.
+
+Device validation checklist: fresh install and upgrade, denied permissions,
+screen locked timer + notification/widget/tile controls, reminder after
+reboot, ambient audio with screen off/audio focus interruption, biometric
+cancel and credential fallback, airplane mode with cached signed-in data,
+reconnect after offline task/note/event CRUD, two-account isolation, keyboard
+and gesture navigation. JVM/bundle tests do not replace testing a physical
+device. Android force-stop suspends alarms and services until relaunch.

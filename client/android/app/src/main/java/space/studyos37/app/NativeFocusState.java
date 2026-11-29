@@ -57,6 +57,8 @@ final class NativeFocusState {
     static synchronized void activate(Context c, String newScope) {
         if (scope(c).equals(newScope)) return;
         prefs(c).edit().putString("scope", newScope).remove("state").commit();
+        StudyOverviewWidget.clear(c);
+        AmbientService.stop(c);
         refresh(c);
     }
     static synchronized JSONObject sync(Context c, String owner, JSONObject proposed) {
@@ -108,7 +110,7 @@ final class NativeFocusState {
             .putExtra("scope", scope(c)).putExtra("runId", state.optString("runId"));
         return PendingIntent.getBroadcast(c, code, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
-    private static PendingIntent open(Context c) {
+    static PendingIntent open(Context c) {
         Intent intent = new Intent(c, MainActivity.class).setAction(OPEN)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(c, 40, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -165,6 +167,7 @@ final class NativeFocusState {
         schedule(c, state);
         notification(c, state);
         widgets(c, state);
+        FocusTile.refresh(c);
     }
     static synchronized void widgets(Context c, JSONObject s) {
         AppWidgetManager manager = AppWidgetManager.getInstance(c);

@@ -25,7 +25,7 @@ import java.lang.ref.WeakReference;
 })
 public class NativeFocus extends Plugin {
     private static WeakReference<NativeFocus> active = new WeakReference<>(null);
-    private volatile boolean openRequested;
+    private volatile String routeRequested = "";
 
     @Override public void load() {
         active = new WeakReference<>(this);
@@ -36,9 +36,9 @@ public class NativeFocus extends Plugin {
         if (active.get() == this) active.clear();
     }
     private void consumeIntent(Intent intent) {
-        if (intent != null && NativeFocusState.OPEN.equals(intent.getAction())) {
+        if (intent != null && (NativeFocusState.OPEN.equals(intent.getAction()) || StudyOverviewWidget.OPEN.equals(intent.getAction()))) {
+            routeRequested = StudyOverviewWidget.OPEN.equals(intent.getAction()) ? "dashboard" : "focus";
             intent.setAction(null);
-            openRequested = true;
             notifyListeners("openFocus", new JSObject());
         }
     }
@@ -90,8 +90,9 @@ public class NativeFocus extends Plugin {
     }
     @PluginMethod public void takeOpenRequest(PluginCall call) {
         JSObject result = new JSObject();
-        result.put("open", openRequested);
-        openRequested = false;
+        result.put("open", !routeRequested.isEmpty());
+        result.put("route", routeRequested);
+        routeRequested = "";
         call.resolve(result);
     }
     @PluginMethod public void enableNotifications(PluginCall call) {
@@ -127,6 +128,7 @@ public class NativeFocus extends Plugin {
     }
     private void finishPermissionRequest(PluginCall call) {
         NativeFocusState.refresh(getContext());
+        StudyReminder.schedule(getContext());
         if (call != null) call.resolve(permissions(getContext()));
     }
     @PluginMethod public void openAppPermissionSettings(PluginCall call) {

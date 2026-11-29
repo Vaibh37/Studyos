@@ -19,7 +19,9 @@ import {
 } from "../components/icons";
 
 import { useAuth } from "../context/AuthContext";
-import apiRequest, { readDashboardData } from "../services/api";
+import { syncOverview } from "../services/nativeDevice";
+import { focusScope } from "../services/nativeFocus";
+import apiRequest, { readDashboardData, resolveNativeSyncedId } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { getCalendarEvents } from "../services/calendarData";
 import { getStudySessions } from "../services/studySessionData";
@@ -126,7 +128,7 @@ function Dashboard() {
         : await apiRequest(task ? `/api/tasks/${encodeURIComponent(id)}` : "/api/tasks", {
           method: task ? "PATCH" : "POST", body: JSON.stringify(payload),
         });
-      if (!saved?._id || (task && String(saved._id) !== String(id))) {
+      if (!saved?._id || (task && String(saved._id) !== resolveNativeSyncedId(id))) {
         throw new Error("Could not verify the saved task. Refresh your dashboard.");
       }
       setTasks(current => task
@@ -168,6 +170,7 @@ function Dashboard() {
         setTasks(
           Array.isArray(taskData) ? taskData : []
         );
+        syncOverview(focusScope(isGuest, firebaseUser?.uid), taskData);
 
         setSessions(
           Array.isArray(sessionData) ? sessionData : []
@@ -193,7 +196,7 @@ function Dashboard() {
         }
       }
     },
-    [isGuest]
+    [isGuest, firebaseUser?.uid]
   );
 
   useEffect(() => {

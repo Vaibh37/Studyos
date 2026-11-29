@@ -293,3 +293,12 @@ html[data-studyos-native="android"] #root .native-app-shell .mobile-bottom-nav-i
   .native-auth-art { height: 118px; transform: scale(.83); transform-origin: center top; margin-bottom: 7px; }
   .native-auth h1 { font-size: 34px; }
 }
+
+/* Native IME insets drive the workspace; keep the keyboard and editor, not
+   navigation chrome, on-screen. No resize polling or layout animation. */
+html[data-studyos-native="android"][data-native-keyboard="open"] #root .native-app-shell .mobile-bottom-nav { display:none!important; }
+html[data-studyos-native="android"] #root .native-app-shell :is(input:not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]) { scroll-margin-block:12px; }
+
+/* Suspend purely visual CSS work while the app is not visible. Native alarms
+   and the media service continue independently of the WebView. */
+html[data-studyos-native="android"][data-native-background] #root * {animation-play-state:paused!important;}

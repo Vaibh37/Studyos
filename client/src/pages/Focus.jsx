@@ -28,6 +28,7 @@ import {
 
 import StudySelect from "../components/StudySelect";
 import FocusZen from "../components/FocusZen";
+import { AmbientControls } from "../components/AndroidDeviceSettings";
 import FocusCompletion from "../components/FocusCompletion";
 
 import apiRequest, { readStudyData } from "../services/api";
@@ -3406,6 +3407,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
             </div>
           </section>
 
+          <AmbientControls inFocus />
           <section
             className="v2f-history"
             aria-label="Study history"

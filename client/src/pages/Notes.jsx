@@ -22,7 +22,7 @@ import {
   AlertCircle,
   StickyNote,
 } from "../components/icons";
-import apiRequest, { readStudyData } from "../services/api";
+import apiRequest, { readStudyData, resolveNativeSyncedId } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { useAuth } from "../context/AuthContext";
 import StudySelect from "../components/StudySelect";
@@ -236,10 +236,17 @@ export default function Notes() {
         );
 
         const draftId = noteDrafts.latestId(draftScope);
+        const resolvedId=resolveNativeSyncedId(currentId || draftId);
         const next =
-          allNotes.find(note => idOf(note._id) === (currentId || draftId)) ||
-          allNotes.find(note => idOf(note._id) === draftId) ||
+          allNotes.find(note => idOf(note._id) === resolvedId) ||
+          allNotes.find(note => idOf(note._id) === resolveNativeSyncedId(draftId)) ||
           allNotes[0] || null;
+        // A new offline note gets its real server ID at sync. Preserve any
+        // edits made while the upload was in flight before replacing the ID.
+        if(currentId && next && currentId!==resolvedId && idOf(next._id)===resolvedId){
+          const draft=noteDrafts.recover(draftScope,selectedNoteRef.current);
+          if(draft){noteDrafts.remember(draftScope,next,draft.fields);noteDrafts.remove(draftScope,currentId);}
+        }
         const recovered = selectNote(next);
         if (recovered && window.matchMedia("(max-width: 900px)").matches) setEditorOpen(true);
       } catch (failure) {
@@ -258,6 +265,14 @@ export default function Notes() {
 
   useEffect(() => {
     loadNotes();
+    let refreshTimer;
+    const refreshSynced=()=>{
+      clearTimeout(refreshTimer);
+      if(savingRef.current){refreshTimer=setTimeout(refreshSynced,350);return;}
+      void loadNotes(true);
+    };
+    window.addEventListener("studyos-offline-sync-complete",refreshSynced);
+    return ()=>{clearTimeout(refreshTimer);window.removeEventListener("studyos-offline-sync-complete",refreshSynced);};
   }, [loadNotes]);
 
   useEffect(() => {
@@ -360,14 +375,14 @@ export default function Notes() {
         );
       }
 
-      if (!updated || idOf(updated._id) !== idOf(originalNote._id)) {
+      if (!updated || idOf(updated._id) !== resolveNativeSyncedId(idOf(originalNote._id))) {
         throw new Error("The note save could not be verified. Your draft is still available.");
       }
       noteDrafts.commit(draftScope, originalNote, submitted, updated);
       setDraftRecovery(null);
       setNotes((current) =>
         current.map((note) =>
-          idOf(note._id) === idOf(updated._id)
+          (idOf(note._id) === idOf(updated._id) || idOf(note._id) === idOf(originalNote._id))
             ? updated
             : note
         )
@@ -387,7 +402,7 @@ export default function Notes() {
       }
 
       if (!silent) {
-        setSavedNotice("Saved");
+        setSavedNotice(updated._offlinePending ? "Saved on device · pending sync" : "Saved");
       }
 
       window.dispatchEvent(

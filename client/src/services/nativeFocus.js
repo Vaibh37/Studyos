@@ -55,7 +55,7 @@ export function watchNativeFocus(onChange, onOpen = null) {
   const add = promise => promise.then(handle => disposed ? handle.remove() : listeners.push(handle)).catch(() => {});
   const open = async () => {
     if (disposed || !onOpen) return;
-    try { if ((await plugin.takeOpenRequest()).open && !disposed) onOpen(); } catch {}
+    try { const request = await plugin.takeOpenRequest(); if (request.open && !disposed) onOpen(request.route === "dashboard" ? "dashboard" : "focus"); } catch {}
   };
   add(plugin.addListener("changed", () => { if (!disposed) void onChange(); }));
   if (onOpen) add(plugin.addListener("openFocus", () => { void open(); }));

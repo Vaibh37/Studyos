@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./FocusZen.css";
 import RoomAtmosphere from "./RoomAtmosphere";
+import { hasNativeDevice, setImmersive } from "../services/nativeDevice";
 
 const clamp = x => Math.max(0, Math.min(1, x));
 const mix = (a,b,t) => a+(b-a)*t;
@@ -18,7 +19,8 @@ export default function FocusZen({anchor, time, status, onToggle, onClose, anima
   const [ready,setReady] = useState(false);
   const [pending,setPending] = useState(false);
   const pendingRef = useRef(false);
-  const animateOnOpen = useRef(animate).current;
+  const animateOnOpen = useRef(animate && !hasNativeDevice()).current;
+  useEffect(() => { setImmersive(true); return () => setImmersive(false); }, []);
   useEffect(() => { if(ready) exit.current?.focus({preventScroll:true}); },[ready]);
   const toggle = async () => {
     if(pendingRef.current || saving || toggleDisabled) return;

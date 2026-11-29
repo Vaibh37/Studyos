@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/focus_widget_bg">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="StudyOS · Overview" android:textColor="#B8B8B8" android:textSize="12sp" />
+    <TextView android:id="@+id/overview_pending" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Open StudyOS to sync tasks" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" android:layout_marginTop="8dp" />
+    <TextView android:id="@+id/overview_reminder" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Plan your next session" android:textColor="#B8B8B8" android:textSize="12sp" android:layout_marginTop="4dp"/>
+    <TextView android:id="@+id/overview_open" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="8dp" android:background="@drawable/focus_widget_button" android:gravity="center"
+        android:text="Open dashboard" android:textColor="#FFFFFF" android:textSize="12sp" />
+</LinearLayout>

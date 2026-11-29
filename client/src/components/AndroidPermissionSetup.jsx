@@ -2,9 +2,10 @@ import { Capacitor } from "@capacitor/core";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import DialogSurface from "./DialogSurface";
-import { Bell, CheckCircle2, Timer } from "./icons";
+import { Bell, CheckCircle2, Timer, LockKeyhole } from "./icons";
+import { callDevice, deviceStatus, hasNativeDevice } from "../services/nativeDevice";
 import { setNativeTourActive } from "../services/nativeTourActivity";
-import { hasNativeFocus, readNativeFocusPermissions, enableNativeFocusNotifications, openNativeAlarmSettings, openNativeAppPermissionSettings, watchNativeFocus } from "../services/nativeFocus";
+import { readNativeFocusPermissions, enableNativeFocusNotifications, openNativeAlarmSettings, openNativeAppPermissionSettings, watchNativeFocus } from "../services/nativeFocus";
 import { completeNativePermissionSetup, runNativePermissionSetup, shouldOfferNativePermissionSetup } from "../services/nativePermissionSetup";
 import "./AndroidPermissionSetup.css";
 
@@ -14,7 +15,7 @@ const items = [
 ];
 
 export function AndroidPermissionDialog({ initial, firstRun = false, onClose }) {
-  const [selected, setSelected] = useState({ notifications: true, exact: true });
+  const [selected, setSelected] = useState({ notifications: true, exact: true, lock: false });
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const finish = () => {
@@ -34,6 +35,9 @@ export function AndroidPermissionDialog({ initial, firstRun = false, onClose }) 
         notifications: enableNativeFocusNotifications,
         exact: openNativeAlarmSettings,
       });
+      if (selected.lock && initial?.lockAvailable && !initial?.lockEnabled) {
+        try { await callDevice("changeLock",{enabled:true}); } catch {}
+      }
     } finally {
       working.current = false;
       setBusy(false);
@@ -58,11 +62,16 @@ export function AndroidPermissionDialog({ initial, firstRun = false, onClose }) 
                     aria-label={title} onChange={event => setSelected(current => ({ ...current, [key]: event.target.checked }))} />}
             </label>;
           })}
+          {hasNativeDevice() && <label className="native-permission-row">
+            <span className="native-permission-icon"><LockKeyhole size={21}/></span>
+            <span className="native-permission-copy"><strong>App lock</strong><small>Optional fingerprint, face or device credential.</small>{initial?.lockEnabled && <small className="native-permission-allowed-label">Already enabled</small>}{initial?.lockAvailable===false && <small>Set up a secure screen lock first.</small>}</span>
+            {initial?.lockEnabled ? <span className="native-permission-granted"><CheckCircle2 size={21}/></span> : <input type="checkbox" aria-label="Enable app lock" checked={selected.lock} disabled={busy||!initial?.lockAvailable} onChange={e=>setSelected(x=>({...x,lock:e.target.checked}))}/>}
+          </label>}
         </div>
         <p className="native-permission-footnote">{!initial && "Permission status could not be read; Android will check what is already allowed. "}Optional. Android may open separate system permission screens. The focus timer still works without these permissions.</p>
         <div className="native-permission-actions">
           <button type="button" className="native-permission-secondary" disabled={busy} onClick={finish}>{firstRun ? "Not now" : "Cancel"}</button>
-          <button type="button" className="native-permission-primary" disabled={busy} onClick={continueSetup}>{busy ? "Check Android settings…" : initial?.notificationsAllowed && initial?.exactAllowed ? "Done" : "Continue"}</button>
+          <button type="button" className="native-permission-primary" disabled={busy} onClick={continueSetup}>{busy ? "Check Android settings…" : initial?.notificationsAllowed && initial?.exactAllowed && !selected.lock ? "Done" : "Continue"}</button>
         </div>
       </DialogSurface>
     </div>, document.body
@@ -91,7 +100,7 @@ export default function AndroidPermissionSetup({ children }) {
       setPhase("setup");
     };
     const timeout = window.setTimeout(() => show(null), 600);
-    readNativeFocusPermissions().then(show, () => show(null));
+    Promise.all([readNativeFocusPermissions(),deviceStatus()]).then(([permissions,device]) => show(permissions ? {...permissions,...device} : device || null), () => show(null));
     return () => { cancelled = true; window.clearTimeout(timeout); };
   }, [phase]);
   if (phase === "checking") return <div className="native-permission-loading" role="status"><strong>StudyOS</strong><span>Preparing your workspace…</span></div>;
@@ -106,8 +115,8 @@ export function AndroidPermissionSettings() {
   useEffect(() => {
     let active = true;
     const refresh = async () => {
-      const next = await readNativeFocusPermissions();
-      if (active && next) setStatus(next);
+      const [next,device] = await Promise.all([readNativeFocusPermissions(),deviceStatus()]);
+      if (active && next) setStatus({...next,...device});
     };
     void refresh();
     const stop = watchNativeFocus(refresh);
@@ -115,8 +124,8 @@ export function AndroidPermissionSettings() {
   }, []);
   async function close() {
     setOpen(false);
-    const next = await readNativeFocusPermissions();
-    if (next) setStatus(next);
+    const [next,device] = await Promise.all([readNativeFocusPermissions(),deviceStatus()]);
+    if (next) setStatus({...next,...device});
   }
   return <section className="settings-v2-section-stack">
     <div className="settings-v2-panel">

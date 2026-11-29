@@ -13,7 +13,7 @@ import {
 import { auth } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import { requestGoogleAccessToken } from "../services/googleIdentity";
-import apiRequest from "../services/api";
+import apiRequest, { clearNativeStudyData } from "../services/api";
 
 export default function DeleteAccountSettings() {
   const { firebaseUser, logout } = useAuth();
@@ -87,6 +87,7 @@ export default function DeleteAccountSettings() {
       });
 
       try {
+        clearNativeStudyData(firebaseUser?.uid);
         clearProfileName(localStorage, firebaseUser);
         clearOnboarding(localStorage, onboardingKey(firebaseUser));
       } catch { /* Account deletion already succeeded on the server. */ }
@@ -96,6 +97,7 @@ export default function DeleteAccountSettings() {
         console.warn("Sign out after deletion:", e);
       }
 
+      try { clearNativeStudyData(firebaseUser?.uid); } catch {}
       for (const key of [
         "studyos_theme", "studyos_study_goal",
         "studyos_priority", "studyos_study_reminders",
