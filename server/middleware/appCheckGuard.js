@@ -1,3 +1,4 @@
+const { ANDROID_ORIGIN, androidAppId } = require("../config/androidClient");
 const { getAppCheck } = require("firebase-admin/app-check");
 
 // Rollout: off (default), audit (log aggregate counts), enforce (reject).
@@ -52,23 +53,25 @@ function createAppCheckGuards({ verify = verifyAppCheckToken, mode = currentMode
       write(snapshot());
     }
   };
-  async function validate(token) {
+  async function validate(token, expectedAppId) {
     if (typeof token !== "string" || !token || token.length > 4096) return false;
     try {
       const result = await verify(token);
-      return Boolean(result && result.appId);
+      return Boolean(result && result.appId && (!expectedAppId || result.appId === expectedAppId));
     } catch {
       return false;
     }
   }
   async function http(req, res, next) {
     const setting = mode();
-    if (setting === "off" || req.method === "OPTIONS") return next();
+    const nativeOrigin = req.get("Origin") === ANDROID_ORIGIN;
+    if (req.method === "OPTIONS" || (setting === "off" && !nativeOrigin)) return next();
     if (["GET", "HEAD"].includes(req.method) && PUBLIC_SYSTEM_ROUTES.has(req.path)) {
       return next();
     }
     const token = req.get("X-Firebase-AppCheck");
-    const ok = await validate(token);
+    const expectedAppId = nativeOrigin ? androidAppId() : null;
+    const ok = (!nativeOrigin || expectedAppId) && await validate(token, expectedAppId);
     const outcome = ok ? "valid" : token ? "invalid" : "missing";
     audit(outcome, auditArea(req.path));
     // Only a successfully verified Firebase user contributes to rollout
@@ -76,20 +79,22 @@ function createAppCheckGuards({ verify = verifyAppCheckToken, mode = currentMode
     if (setting === "audit" || ok) res.once("finish", () => {
       if (req.user?.uid) recordAuthenticated("http", outcome);
     });
-    if (!ok && setting === "enforce") {
+    if (!ok && (setting === "enforce" || nativeOrigin)) {
       return res.status(403).json({ message: "App verification required" });
     }
     return next();
   }
   async function socket(socket, next) {
     const setting = mode();
-    if (setting === "off") return next();
+    const nativeOrigin = socket.handshake.headers?.origin === ANDROID_ORIGIN;
+    if (setting === "off" && !nativeOrigin) return next();
     const token = socket.handshake.auth?.appCheckToken;
-    const ok = await validate(token);
+    const expectedAppId = nativeOrigin ? androidAppId() : null;
+    const ok = (!nativeOrigin || expectedAppId) && await validate(token, expectedAppId);
     const outcome = ok ? "valid" : token ? "invalid" : "missing";
     audit(outcome, "socket");
     if (setting === "audit" || ok) socket.data.appCheckOutcome = outcome;
-    if (!ok && setting === "enforce") return next(new Error("App verification required"));
+    if (!ok && (setting === "enforce" || nativeOrigin)) return next(new Error("App verification required"));
     return next();
   }
   function recordAuthenticatedSocket(socket) {
