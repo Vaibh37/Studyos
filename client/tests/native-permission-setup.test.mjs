@@ -1,20 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NATIVE_PERMISSION_SETUP_KEY, completeNativePermissionSetup, shouldOfferNativePermissionSetup,
-  allNativePermissionsGranted, runNativePermissionSetup } from "../src/services/nativePermissionSetup.js";
+  runNativePermissionSetup } from "../src/services/nativePermissionSetup.js";
 
 test("setup is seen once for the whole installed app even after skipping", () => {
   const data = new Map();
   const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
+  data.set("studyos_android_permission_setup_v1", "done");
   assert.equal(shouldOfferNativePermissionSetup(storage), true);
   completeNativePermissionSetup(storage);
   assert.equal(data.get(NATIVE_PERMISSION_SETUP_KEY), "done");
   assert.equal(shouldOfferNativePermissionSetup(storage), false);
 });
-test("fully granted permissions do not need a setup screen", () => {
-  assert.equal(allNativePermissionsGranted({ notificationsAllowed: true, exactAllowed: true }), true);
-  assert.equal(allNativePermissionsGranted({ notificationsAllowed: true, exactAllowed: false }), false);
-  assert.equal(allNativePermissionsGranted(null), false);
+test("reviewing fully granted permissions never opens either system prompt", async () => {
+  const initial = { notificationsAllowed: true, exactAllowed: true };
+  await runNativePermissionSetup(initial, { notifications: true, exact: true }, {
+    notifications: () => assert.fail("already allowed"),
+    exact: () => assert.fail("already allowed"),
+  });
 });
 test("permission requests are sequential; wait for Android notification result before alarms settings", async () => {
   const calls = [];

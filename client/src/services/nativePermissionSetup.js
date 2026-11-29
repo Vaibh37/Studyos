@@ -1,6 +1,6 @@
 // Device-scoped, not account-scoped: opting out never causes another setup
 // popup when switching accounts or opening a focus session.
-export const NATIVE_PERMISSION_SETUP_KEY = "studyos_android_permission_setup_v1";
+export const NATIVE_PERMISSION_SETUP_KEY = "studyos_android_permission_setup_v2";
 let seenInMemory = false;
 export function shouldOfferNativePermissionSetup(storage) {
   if (seenInMemory) return false;
@@ -11,7 +11,6 @@ export function completeNativePermissionSetup(storage) {
   seenInMemory = true;
   try { storage.setItem(NATIVE_PERMISSION_SETUP_KEY, "done"); } catch {}
 }
-export const allNativePermissionsGranted = state => state?.notificationsAllowed === true && state?.exactAllowed === true;
 
 // Android owns the actual system dialogs. Wait for the first activity/result
 // before opening another, and never request a permission already granted.

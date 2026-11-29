@@ -22,6 +22,7 @@
 .native-permission-copy strong {font-size:15px; line-height:1.3; font-weight:600;}
 .native-permission-copy small {font-size:12px; line-height:1.45; color:var(--color-text-muted);}
 .native-permission-row input {width:21px!important; height:21px!important; accent-color:var(--color-solid); margin:0; cursor:pointer;}
+.native-permission-copy .native-permission-allowed-label {font-weight:600; color:var(--color-text);}
 .native-permission-granted {display:grid; place-items:center; color:var(--color-text-muted);}
 .native-permission-footnote {font-size:12px; line-height:1.5; color:var(--color-text-muted); margin:14px 0 21px;}
 .native-permission-actions {display:grid; grid-template-columns:1fr 1.65fr; gap:9px;}

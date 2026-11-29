@@ -130,8 +130,10 @@ controller reconciles newer device control revisions on reopening; signed-in
 sessions still use the existing verified start/save endpoints. A notification
 never claims XP or a saved record, and an uncertain save remains recoverable.
 
-- In v1.9.1 and later, notification and precise-alarm access are offered once
-  in the Android setup popup before the workspace opens. Users may opt out
+- In v1.9.2 and later, the first launch (including upgrades from v1.9.1)
+  always shows the Android setup popup before sign-in or the workspace.
+  Already-allowed permissions are shown as such, not requested again. A slow
+  status check does not hide the popup. Users may opt out
   of either permission, or skip setup completely. Android owns the actual
   system permission screens; StudyOS opens them sequentially. Update or revoke
   permissions later under **Settings → Notifications → Android permissions**.

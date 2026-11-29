@@ -18,6 +18,7 @@ import { applyTheme, readTheme } from "./services/theme";
 
 import App from "./App.jsx";
 import NativeBackBridge from "./components/NativeBackBridge";
+import AndroidPermissionSetup from "./components/AndroidPermissionSetup";
 import "./styles/mobile/native-app.css";
 
 import {
@@ -52,8 +53,10 @@ createRoot(
     <BrowserRouter>
       <AuthProvider>
         {isAndroidPreview && <NativeBackBridge />}
-        <App />
-        <WorkspaceStreak />
+        <AndroidPermissionSetup>
+          <App />
+          <WorkspaceStreak />
+        </AndroidPermissionSetup>
       </AuthProvider>
     </BrowserRouter>
   </RecoveryBoundary>

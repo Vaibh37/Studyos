@@ -1,10 +1,11 @@
+import { Capacitor } from "@capacitor/core";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import DialogSurface from "./DialogSurface";
 import { Bell, CheckCircle2, Timer } from "./icons";
 import { setNativeTourActive } from "../services/nativeTourActivity";
 import { hasNativeFocus, readNativeFocusPermissions, enableNativeFocusNotifications, openNativeAlarmSettings, openNativeAppPermissionSettings, watchNativeFocus } from "../services/nativeFocus";
-import { allNativePermissionsGranted, completeNativePermissionSetup, runNativePermissionSetup, shouldOfferNativePermissionSetup } from "../services/nativePermissionSetup";
+import { completeNativePermissionSetup, runNativePermissionSetup, shouldOfferNativePermissionSetup } from "../services/nativePermissionSetup";
 import "./AndroidPermissionSetup.css";
 
 const items = [
@@ -51,27 +52,28 @@ export function AndroidPermissionDialog({ initial, firstRun = false, onClose }) 
             const granted = initial?.[status] === true;
             return <label key={key} className="native-permission-row">
               <span className="native-permission-icon"><Icon size={21} /></span>
-              <span className="native-permission-copy"><strong>{title}</strong><small>{detail}</small></span>
+              <span className="native-permission-copy"><strong>{title}</strong><small>{detail}</small>{granted && <small className="native-permission-allowed-label">Already allowed</small>}</span>
               {granted ? <span className="native-permission-granted" aria-label="Already allowed"><CheckCircle2 size={21} /></span>
                 : <input type="checkbox" checked={selected[key]} disabled={busy}
                     aria-label={title} onChange={event => setSelected(current => ({ ...current, [key]: event.target.checked }))} />}
             </label>;
           })}
         </div>
-        <p className="native-permission-footnote">Optional. Android may open separate system permission screens. The focus timer still works without these permissions.</p>
+        <p className="native-permission-footnote">{!initial && "Permission status could not be read; Android will check what is already allowed. "}Optional. Android may open separate system permission screens. The focus timer still works without these permissions.</p>
         <div className="native-permission-actions">
           <button type="button" className="native-permission-secondary" disabled={busy} onClick={finish}>{firstRun ? "Not now" : "Cancel"}</button>
-          <button type="button" className="native-permission-primary" disabled={busy} onClick={continueSetup}>{busy ? "Check Android settings…" : "Continue"}</button>
+          <button type="button" className="native-permission-primary" disabled={busy} onClick={continueSetup}>{busy ? "Check Android settings…" : initial?.notificationsAllowed && initial?.exactAllowed ? "Done" : "Continue"}</button>
         </div>
       </DialogSurface>
     </div>, document.body
   );
 }
 
-// One gate per installation. Don't mount the workspace (or its timer) until
-// the user's decision has been made; never block on a bridge error.
+// Installation-wide review before any route, including sign-in. Previously
+// allowed permissions must still be visible, and slow/unavailable bridge
+// calls must never silently dismiss setup.
 export default function AndroidPermissionSetup({ children }) {
-  const [phase, setPhase] = useState(() => hasNativeFocus() && shouldOfferNativePermissionSetup(localStorage) ? "checking" : "done");
+  const [phase, setPhase] = useState(() => Capacitor.getPlatform() === "android" && shouldOfferNativePermissionSetup(localStorage) ? "checking" : "done");
   const [initial, setInitial] = useState(null);
   const ownsScreen = phase !== "done";
   useLayoutEffect(() => {
@@ -82,19 +84,14 @@ export default function AndroidPermissionSetup({ children }) {
   useEffect(() => {
     if (phase !== "checking") return;
     let cancelled = false;
-    const timeout = window.setTimeout(() => { if (!cancelled) setPhase("done"); }, 1800);
-    readNativeFocusPermissions().then(state => {
+    const show = state => {
       if (cancelled) return;
       window.clearTimeout(timeout);
-      if (!state) { setPhase("done"); return; }
-      if (allNativePermissionsGranted(state)) {
-        completeNativePermissionSetup(localStorage);
-        setPhase("done");
-      } else {
-        setInitial(state);
-        setPhase("setup");
-      }
-    });
+      setInitial(state);
+      setPhase("setup");
+    };
+    const timeout = window.setTimeout(() => show(null), 600);
+    readNativeFocusPermissions().then(show, () => show(null));
     return () => { cancelled = true; window.clearTimeout(timeout); };
   }, [phase]);
   if (phase === "checking") return <div className="native-permission-loading" role="status"><strong>StudyOS</strong><span>Preparing your workspace…</span></div>;
