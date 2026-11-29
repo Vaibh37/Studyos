@@ -8,6 +8,7 @@ import com.getcapacitor.Plugin;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(NativeInvite.class);
         try {
             // The guest APK never includes Firebase or the reauth plugin.
             Class<? extends Plugin> reauth = Class.forName("space.studyos37.app.NativeReauth").asSubclass(Plugin.class);
