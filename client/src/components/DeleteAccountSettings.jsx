@@ -1,3 +1,4 @@
+import { isAndroidCloudAuthEnabled } from "../services/androidPreview";
 import { clearOnboarding, onboardingKey } from "../services/onboarding";
 import { clearProfileName } from "../services/profileName";
 import DialogSurface from "./DialogSurface";
@@ -54,7 +55,10 @@ export default function DeleteAccountSettings() {
         throw new Error("Please sign in again.");
       }
 
-      if (provider === "password") {
+      if (isAndroidCloudAuthEnabled) {
+        const { reauthenticateNative } = await import("../services/nativeAuth");
+        await reauthenticateNative(user, provider, password);
+      } else if (provider === "password") {
         if (!password) {
           throw new Error("Enter your password.");
         }

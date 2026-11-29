@@ -1,3 +1,4 @@
+import { isAndroidPreview } from "./services/androidPreview";
 import RecoveryBoundary from "./components/RecoveryBoundary";
 import { loadModuleWithDeadline } from "./services/deadline";
 import {
@@ -73,6 +74,8 @@ const Contact = lazyPage(
 // =========================================================
 // APPLICATION SHELL
 // =========================================================
+
+const AndroidFirstRunGate = lazyPage(() => import("./components/AndroidFirstRunGate"));
 
 const StudyApp = lazyPage(
   () =>
@@ -174,6 +177,7 @@ function HomeRoute() {
     );
   }
 
+  if (isAndroidPreview) return <Navigate to="/get-started" replace />;
   return (
     <Landing />
   );
@@ -260,9 +264,10 @@ function ProtectedStudyApp() {
     );
   }
 
-  return (
-    <StudyApp key={mode === "guest" ? "guest" : `account:${firebaseUser?.uid}`} />
-  );
+  const workspace = <StudyApp key={mode === "guest" ? "guest" : `account:${firebaseUser?.uid}`} />;
+  return isAndroidPreview && mode === "guest"
+    ? <AndroidFirstRunGate>{workspace}</AndroidFirstRunGate>
+    : workspace;
 }
 
 // =========================================================

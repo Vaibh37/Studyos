@@ -1,3 +1,4 @@
+const { ANDROID_ORIGIN, androidAppId } = require("./androidClient");
 // =========================================================
 // STUDYOS CORS CONFIG
 // =========================================================
@@ -36,6 +37,8 @@ const corsOptions = {
         true
       );
     }
+
+    if (origin === ANDROID_ORIGIN && androidAppId()) return callback(null, true);
 
     if (
       allowedOrigins.includes(

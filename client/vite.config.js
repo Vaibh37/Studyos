@@ -1,5 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { androidCloudConfig } from "./scripts/android-cloud-config.mjs";
 
 // Serve the same static marketing URLs locally and on Vercel.
 const publicFeaturePaths = new Set(["/study-planner","/focus-timer","/study-groups","/notes","/progress","/start"]);
@@ -18,19 +19,22 @@ function featurePages() {
   };
 }
 
-export default defineConfig({
-  plugins: [
-    react(),
-    featurePages(),
-  ],
+export default defineConfig(({ mode }) => {
+  if (mode === "android") androidCloudConfig();
+  return {
+    plugins: [
+      react(),
+      featurePages(),
+    ],
 
-  server: {
-    port: 5173,
-    strictPort: true,
-  },
+    server: {
+      port: 5173,
+      strictPort: true,
+    },
 
-  preview: {
-    port: 4173,
-    strictPort: true,
-  },
+    preview: {
+      port: 4173,
+      strictPort: true,
+    },
+  };
 });

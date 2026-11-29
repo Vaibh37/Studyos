@@ -1,3 +1,4 @@
+import { isAndroidPreview, isAndroidCloudAuthEnabled } from "./androidPreview";
 import app from "../firebase";
 
 // Keep reCAPTCHA and App Check code off public/guest startup paths. The
@@ -21,7 +22,11 @@ function getAppCheck() {
 }
 
 export async function getAppCheckToken() {
-  if (!import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY) return null;
+  if (isAndroidCloudAuthEnabled) {
+    const { getNativeAppCheckToken } = await import("./nativeAppCheck");
+    return getNativeAppCheckToken();
+  }
+  if (isAndroidPreview || !import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY) return null;
   try {
     const { sdk, instance } = await getAppCheck();
     const { token } = await sdk.getToken(instance);

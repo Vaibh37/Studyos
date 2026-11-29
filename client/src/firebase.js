@@ -5,15 +5,25 @@ import {
 import {
   browserLocalPersistence,
   indexedDBLocalPersistence,
+  inMemoryPersistence,
   initializeAuth,
   TwitterAuthProvider,
 } from "firebase/auth";
+
+import { isAndroidPreview, isAndroidCloudAuthEnabled } from "./services/androidPreview";
+import { nativeAuth } from "./services/nativeAuth";
 
 // =========================================================
 // FIREBASE CONFIG
 // =========================================================
 
-const firebaseConfig = {
+// The native Android app uses its own Firebase SDK configuration. Its WebView
+// never initializes a web Firebase authentication session.
+const firebaseConfig = isAndroidPreview ? {
+  apiKey: "studyos-local-preview-not-a-real-key",
+  projectId: "studyos-local-preview",
+  appId: "studyos-local-preview",
+} : {
   apiKey:
     import.meta.env
       .VITE_FIREBASE_API_KEY,
@@ -55,11 +65,11 @@ const app =
 // Services, so Firebase does not need its popup resolver.
 // =========================================================
 
-export const auth =
+export const auth = isAndroidCloudAuthEnabled ? nativeAuth :
   initializeAuth(
     app,
     {
-      persistence: [
+      persistence: isAndroidPreview ? inMemoryPersistence : [
         browserLocalPersistence,
         indexedDBLocalPersistence,
       ],

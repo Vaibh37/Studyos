@@ -1,4 +1,7 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
+import { isAndroidPreview } from "./services/androidPreview";
+import { shouldOfferOnboarding } from "./services/onboarding";
+import { getNativeTourActive, subscribeNativeTour } from "./services/nativeTourActivity";
 import RecoveryBoundary from "./components/RecoveryBoundary";
 
 import {
@@ -24,6 +27,8 @@ const StreakFlame = lazy(() => import("./components/StreakFlame.jsx"));
 function WorkspaceStreak() {
   const { pathname } = useLocation();
   const { loading, mode, firebaseUser } = useAuth();
+  const nativeTourActive = useSyncExternalStore(subscribeNativeTour, getNativeTourActive);
+  if (isAndroidPreview && (nativeTourActive || (mode === "guest" && shouldOfferOnboarding(localStorage, null, true)))) return null;
   if (loading || mode === "none" || !/^\/app(?:\/|$)/.test(pathname)) return null;
   return (
     <RecoveryBoundary silent key={mode === "guest" ? "guest" : firebaseUser?.uid}>

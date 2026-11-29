@@ -1,3 +1,4 @@
+import { isAndroidPreview } from "../services/androidPreview";
 import { useLocation } from "react-router";
 import { lazy, Suspense } from "react";
 import RecoveryBoundary from "./RecoveryBoundary";
@@ -19,7 +20,7 @@ const beforeSend = event => filterAnalyticsEvent(event, {
 export default function OptionalAnalytics() {
   const enabled = useAnalyticsPreference();
   const { pathname } = useLocation();
-  return enabled && allowedAnalyticsPaths.has(pathname)
+  return !isAndroidPreview && enabled && allowedAnalyticsPaths.has(pathname)
     ? <RecoveryBoundary silent><Suspense fallback={null}><Analytics beforeSend={beforeSend} /></Suspense></RecoveryBoundary>
     : null;
 }

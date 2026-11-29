@@ -1,0 +1,120 @@
+# StudyOS Android — Phase 1 (developer preview)
+
+The Android preview packages our React/Vite client into a Capacitor WebView. It does not use a remote `server.url` or simply open the StudyOS website. It reuses guest storage, routes, and responsive workspace screens. The normal web build and API server remain unchanged in behavior.
+
+## Requirements
+
+- Node.js 22+ and npm (use the project's current supported Node version).
+- Android Studio with JDK 21 and Android SDK Platform 36, Build Tools 35.0.0 and 36.0.0, and Platform Tools.
+- Android 7.0+ device (API 24 minimum). An updated Android System WebView is recommended.
+
+## Build locally
+
+From the repository root:
+
+```sh
+cd client
+npm ci
+npm run android:sync    # build in Android preview mode, copy bundle, sync plugins
+npm run android:open    # open native project in Android Studio
+npm run android:apk     # build and sync, then run Gradle assembleDebug
+```
+
+The debug APK is written to `client/android/app/build/outputs/apk/debug/app-debug.apk`. It is for internal development only; it is debug-signed, not a Play Store release. Use a trusted device/emulator. On Windows the script invokes `gradlew.bat`; on Linux/macOS it uses `gradlew`.
+
+Build identity: `space.studyos37.app`, version code 4, version name 1.3. Confirm the package ID before creating a distribution listing. `npm run build` remains the normal website build. Do not deploy Android preview assets to production.
+
+## Preview scope
+
+- Guest workspace and local storage are available; no real Firebase credentials are required to build the preview.
+- Cloud account sign-in, Google OAuth, backend sync, connected study rooms, and native push notifications are not enabled yet. Existing browser sign-in and security checks are untouched.
+- Local app data is separate from Chrome/PWA data. Uninstalling the app or clearing storage removes local data. Backup/restore and local notifications need device validation before release.
+- The app uses the secure `https://localhost` local origin, disables cleartext traffic and mixed content, and disables automatic Android backup. The build does not change backend CORS or production App Check enforcement.
+
+## Android 1.2 — dedicated lightweight onboarding
+
+Physical-device feedback indicated that the v1.1 prerendered film backgrounds still caused lag. Version 1.2 uses a separate opaque, static tour with accessible cards and ordinary text controls. It has no canvas, images, SVG, filters, shadows, or animations. The focus practice samples at whole-second boundaries using a monotonic clock; pauses, resets and completion are still precise.
+
+A native first-run gate checks existing local records before mounting any workspace route. In-place Settings replay hides the shell without destroying study data, suspends speculative route warmup and suppresses the streak animation. Web onboarding retains its cinematic design. The Android manifest explicitly enables hardware acceleration.
+
+Validated the complete tour at 6× browser CPU throttling, including input, task completion, pause/resume, review metrics, back/next, and completion persistence. The idle tour had zero running animations, no graphical rendering nodes, no mounted workspace, and no observed long tasks during the one-second idle sample. Settings replay, skip, and existing guest data preservation also passed. Real Android WebView performance remains to be confirmed on the device.
+
+To revisit onboarding after upgrading, use **Settings → General → Get started → Replay tour**. Package ID and debug signing certificate are unchanged; install the APK over v1.1 rather than uninstalling.
+
+## Before shipping to users
+
+1. Test device layouts, back navigation, keyboard, system bars, file import/export, offline persistence, and timer behavior during backgrounding or screen lock.
+2. Integrate native Google authentication and secure session handling; register the Android package and signing certificates with the existing Firebase project.
+3. Implement native Firebase App Check (Play Integrity in distribution; registered debug provider in dev) and verify backend and Socket.IO tokens against the existing enforcement policy. Add only the necessary exact native origin to backend/R2 CORS after validating the flow. Never disable App Check or CORS simply to make the app connect.
+4. Handle native deep links, external browser navigation, share intents, downloads, accessibility, and optionally local/push notifications. Test with real accounts in an isolated test environment before enabling cloud auth.
+5. Establish release signing outside version control, build an AAB, and run release/device QA before distribution.
+
+## Phase 2 — native account sign-in and authorization (integration groundwork)
+
+The optional Android cloud build uses the native Firebase Authentication SDK
+for Google and email/password sign-in, signup, restoring sessions and sign-out.
+It supplies native Firebase ID tokens to the existing API and Socket.IO client.
+Native reauthentication uses the current account's credential before invoking
+the existing account deletion endpoint; it never silently switches accounts.
+The existing Firebase ID token verification, revocation and per-user authorization
+rules remain unchanged. Guest storage and the lightweight onboarding are retained.
+
+### Firebase registration (required before building or enabling cloud access)
+
+1. Register Android package `space.studyos37.app` in the **existing** StudyOS
+   Firebase project (`studyos-89d8a`) or in an isolated development project.
+   Do not create a separate production user directory.
+2. Obtain SHA-1 and SHA-256 for the **actual APK signing certificate** using
+   Gradle's signing report or Android SDK's apksigner. Register both fingerprints.
+   The previous v1.2 debug key is unavailable; v1.3 uses a dedicated preview
+   key. Back up guest data before replacing the v1.2 installation. Keep the new
+   private key securely outside the repository and use it for every future
+   internal preview APK. Never use the preview key for a production release.
+3. Confirm Google and email/password are enabled. Download the refreshed
+   `google-services.json` to `client/android/app/google-services.json`.
+   The JSON is ignored by git; never substitute Admin service account credentials.
+4. Register this Android app with Firebase App Check / Play Integrity. For an
+   exclusively sideloaded test app, use Firebase's documented outside-Play
+   settings for **that Android app**, retaining the device-integrity requirement.
+   The Android SDK uses Play Integrity, not reCAPTCHA or a shipped App Check debug
+   secret. Keep the existing web provider and enforcement configuration.
+5. Create git-ignored `client/.env.android.local`:
+
+   ```dotenv
+   VITE_ANDROID_CLOUD_AUTH_ENABLED=true
+   VITE_ANDROID_FIREBASE_PROJECT_ID=studyos-89d8a
+   VITE_ANDROID_FIREBASE_APP_ID=1:<project-number>:android:<android-app-id>
+   VITE_API_URL=https://studyos-iego.onrender.com
+   ```
+
+   Use an isolated backend URL and matching project for staging. The build
+   refuses missing configuration, wrong app/package/project IDs, missing
+   Google OAuth configuration or non-HTTPS API URLs. It includes the native
+   Firebase plugins only in the explicitly enabled build; default guest builds
+   remain independent of Firebase. Cloud builds disable WebView debugging and
+   Capacitor logging.
+6. On the corresponding backend, configure `STUDYOS_ANDROID_APP_ID` to the
+   registered Android Firebase App ID (not the package name), then deploy the
+   tested code. This admits only the exact native origin `https://localhost`;
+   requests with this origin must provide an App Check token verified against
+   the configured Android app ID on both HTTP and sockets. The web App Check
+   rollout and CORS settings are unchanged. Do not infer a trusted client from
+   an Origin header alone, and retain server-side Firebase user and resource
+   authorization.
+
+Run `npm run android:sync` and `npm run android:apk` only after registration.
+Set `STUDYOS_PREVIEW_KEYSTORE` to the absolute path of the registered PKCS12
+preview keystore before building an APK. The internal debug key uses the
+standard Android debug alias and password by default; custom credentials can
+be supplied via `STUDYOS_PREVIEW_KEY_ALIAS`, `STUDYOS_PREVIEW_STORE_PASSWORD`,
+and `STUDYOS_PREVIEW_KEY_PASSWORD`. The cloud preview refuses to build without
+the explicit keystore or if the SHA-1 does not match the Android OAuth client
+in the Firebase SDK configuration. Keep the key and its credentials private.
+Test sign-in, relaunch/session restoration, logout, two-account isolation,
+guest-to-account migration, notes/tasks API sync, socket reconnection and local
+data preservation on the actual Android device. Web build and guest build
+remain separately testable. Group creation/joining also uses Turnstile; that
+challenge needs separate native-device validation and must not be bypassed.
+
+Reference: https://firebase.google.com/docs/auth/android/google-signin and
+https://firebase.google.com/docs/app-check/android/play-integrity-provider.

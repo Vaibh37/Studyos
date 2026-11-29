@@ -1,3 +1,4 @@
+import { isAndroidPreview, isAndroidCloudAuthEnabled, isOfflineAndroidPreview, requireCloudAuth } from "../services/androidPreview";
 import { requestOnboarding } from "../services/onboarding";
 import { validateSignup } from "../services/signupValidation";
 import { noteDrafts, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
@@ -57,7 +58,7 @@ function rememberGuestMode(enabled) {
 // =========================================================
 
 const preloadStudyApp = () => {
-  if (!canSpeculate()) return Promise.resolve();
+  if (isAndroidPreview || !canSpeculate()) return Promise.resolve();
   const pathname = window.location.pathname;
   const requested = pathname.split("/").filter(Boolean);
   const page = requested[0] === "app" && requested[1] ? requested[1] : getStartupPage();
@@ -112,7 +113,7 @@ export function AuthProvider({
       // Authenticated workspaces need App Check; warm it alongside the route
       // chunks, not on the public homepage or in a local-only guest session.
       if (window.location.pathname === "/" || window.location.pathname === "/get-started" ||
-          /^\/app(?:\/|$)/.test(window.location.pathname)) void getAppCheckToken();
+          /^\/app(?:\/|$)/.test(window.location.pathname)) void getAppCheckToken().catch(() => {});
       noteDrafts.activate(user);
       rememberGuestMode(false);
 
@@ -131,10 +132,18 @@ export function AuthProvider({
 
   useEffect(
     () => {
+      if (isOfflineAndroidPreview) {
+        const guest = readGuestMode();
+        setStudyDataScope(null);
+        noteDrafts.activate(guest ? GUEST_DRAFT_SCOPE : null);
+        if (guest) preloadStudyApp();
+        setLoading(false);
+        return;
+      }
       const timer = window.setTimeout(() => setAuthError(true), 25_000);
+      const observe = isAndroidCloudAuthEnabled ? auth.observe : (next, error) => onAuthStateChanged(auth, next, error);
       const unsubscribe =
-        onAuthStateChanged(
-          auth,
+        observe(
           (
             user
           ) => {
@@ -180,8 +189,15 @@ export function AuthProvider({
 
   const loginWithGoogle =
     async () => {
+      requireCloudAuth();
       preloadStudyApp();
 
+      if (isAndroidCloudAuthEnabled) {
+        const result = await auth.loginGoogle();
+        if (result.additionalUserInfo?.isNewUser) requestNewAccountTour(result.user);
+        acceptFirebaseUser(result.user);
+        return result.user;
+      }
       const accessToken =
         await requestGoogleAccessToken();
 
@@ -216,9 +232,16 @@ export function AuthProvider({
       email,
       password,
     }) => {
+      requireCloudAuth();
       const cleanName = validateSignup({ name, password });
       preloadStudyApp();
 
+      if (isAndroidCloudAuthEnabled) {
+        const result = await auth.registerEmail(email.trim(), password, cleanName);
+        requestNewAccountTour(result.user);
+        acceptFirebaseUser(result.user);
+        return result.user;
+      }
       const result =
         await createUserWithEmailAndPassword(
           auth,
@@ -256,8 +279,14 @@ export function AuthProvider({
       email,
       password,
     }) => {
+      requireCloudAuth();
       preloadStudyApp();
 
+      if (isAndroidCloudAuthEnabled) {
+        const result = await auth.loginEmail(email.trim(), password);
+        acceptFirebaseUser(result.user);
+        return result.user;
+      }
       const result =
         await signInWithEmailAndPassword(
           auth,
@@ -285,9 +314,7 @@ export function AuthProvider({
       if (
         auth.currentUser
       ) {
-        await signOut(
-          auth
-        );
+        await (isAndroidCloudAuthEnabled ? auth.signOut() : signOut(auth));
       }
 
       requestOnboarding(localStorage, null, true);
@@ -320,9 +347,7 @@ export function AuthProvider({
       if (
         auth.currentUser
       ) {
-        await signOut(
-          auth
-        );
+        await (isAndroidCloudAuthEnabled ? auth.signOut() : signOut(auth));
       }
 
       noteDrafts.activate(null);

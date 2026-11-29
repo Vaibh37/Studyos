@@ -2,11 +2,15 @@ import { applyTheme, readTheme, THEME_EVENT } from "../services/theme";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import DialogSurface from "../components/DialogSurface";
 import WorkspaceOnboarding from "../components/WorkspaceOnboarding";
+import AndroidWorkspaceOnboarding from "../components/AndroidWorkspaceOnboarding";
+import { isAndroidPreview } from "../services/androidPreview";
+import { setNativeTourActive } from "../services/nativeTourActivity";
 import { onboardingKey, shouldOfferOnboarding, writeOnboarding } from "../services/onboarding";
 import {
   Suspense,
   lazy,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -204,7 +208,6 @@ function StudyApp() {
   const location =
     useLocation();
 
-  useEffect(() => scheduleWorkspaceWarmup(location.pathname), [location.pathname]);
   const mainRef = useRef(null);
   const lastPath = useRef(location.pathname);
   useEffect(() => {
@@ -299,8 +302,21 @@ function StudyApp() {
   const [migrationChecked, setMigrationChecked] = useState(isGuest);
   const autoTourAllowed = useRef(true);
   const [tourOpen, setTourOpen] = useState(false);
+  const nativeTourOpen = isAndroidPreview && tourOpen && !showGuestMigration;
+  useLayoutEffect(() => {
+    if (!nativeTourOpen) return;
+    setNativeTourActive(true);
+    return () => setNativeTourActive(false);
+  }, [nativeTourOpen]);
+  useEffect(() => {
+    if (nativeTourOpen) return;
+    return scheduleWorkspaceWarmup(location.pathname);
+  }, [location.pathname, nativeTourOpen]);
 
   useEffect(() => {
+    // Native guest first-run onboarding is handled before this shell mounts.
+    // New cloud accounts wait for the existing guest-migration check.
+    if (isAndroidPreview && isGuest) return;
     if (routePage && routePage !== "dashboard") {
       autoTourAllowed.current = false;
       if (shouldOfferOnboarding(localStorage, firebaseUser, isGuest)) {
@@ -783,7 +799,7 @@ function StudyApp() {
 
   return (
     <>
-      <div className="app app-shell-v2">
+      <div className="app app-shell-v2" style={nativeTourOpen ? { display: "none" } : undefined}>
         <a className="workspace-skip-link" href="#workspace-main"
           onClick={event => { event.preventDefault(); mainRef.current?.focus(); }}>
           Skip to main content
@@ -887,7 +903,9 @@ function StudyApp() {
       </div>
 
       {tourOpen && !showGuestMigration && (
-        <WorkspaceOnboarding isGuest={isGuest}
+        isAndroidPreview ? <AndroidWorkspaceOnboarding isGuest={isGuest}
+          onDismiss={() => closeOnboarding("dismissed")}
+          onComplete={() => closeOnboarding("completed")} /> : <WorkspaceOnboarding isGuest={isGuest}
           onDismiss={() => closeOnboarding("dismissed")}
           onComplete={() => closeOnboarding("completed")} />
       )}

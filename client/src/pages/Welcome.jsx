@@ -1,3 +1,4 @@
+import { isAndroidPreview, isOfflineAndroidPreview } from "../services/androidPreview";
 import { isLightTheme, readTheme, saveTheme } from "../services/theme";
 import { loadGoogleIdentity } from "../services/googleIdentity";
 import { canSpeculate } from "../services/routePreload";
@@ -39,7 +40,7 @@ function Welcome() {
   // Login is the only screen that needs the Google Identity SDK. Delay
   // speculative network work until the sign-in controls have rendered.
   useEffect(() => {
-    if (!canSpeculate()) return;
+    if (isAndroidPreview || !canSpeculate()) return;
     const warm = () => void loadGoogleIdentity().catch(() => {});
     if ("requestIdleCallback" in window) {
       const idle = window.requestIdleCallback(warm, { timeout: 1500 });
@@ -255,7 +256,7 @@ function Welcome() {
 
       <header className="auth-v2-topbar">
 
-        <Link
+        {!isAndroidPreview && <Link
           to="/"
           className="auth-v2-home-link"
         >
@@ -264,7 +265,7 @@ function Welcome() {
           />
 
           Back to StudyOS
-        </Link>
+        </Link>}
 
         <button
           type="button"
@@ -384,18 +385,15 @@ function Welcome() {
                 <div className="auth-v2-panel-heading">
 
                   <span className="auth-v2-panel-kicker">
-                    ENTER STUDYOS
+                    {isAndroidPreview ? "ANDROID PREVIEW" : "ENTER STUDYOS"}
                   </span>
 
                   <h2>
-                    Choose how you want
-                    to continue.
+                    {isAndroidPreview ? "Your workspace awaits." : "Choose how you want to continue."}
                   </h2>
 
                   <p>
-                    Sign in for cloud
-                    persistence, or start
-                    locally as a guest.
+                    {isOfflineAndroidPreview ? "Try StudyOS offline. Cloud accounts and live collaboration are coming in a later Android build." : "Sign in for cloud persistence, or start locally as a guest."}
                   </p>
 
                 </div>
@@ -406,6 +404,7 @@ function Welcome() {
                   </div>
                 )}
 
+                {!isOfflineAndroidPreview && <>
                 <div className="auth-v2-provider-stack">
 
                   <button
@@ -498,6 +497,8 @@ function Welcome() {
 
                 </div>
 
+                </>}
+
                 <button
                   type="button"
                   className="auth-v1-guest"
@@ -522,11 +523,7 @@ function Welcome() {
                 </button>
 
                 <p className="auth-v1-guest-note">
-                  Guest data stays on
-                  this device. You can
-                  sign in later and move
-                  your local StudyOS data
-                  into your account.
+                  {isOfflineAndroidPreview ? "Your study data is stored on this device only. Export a backup from Settings before uninstalling." : "Guest data stays on this device. You can sign in later and move your local StudyOS data into your account."}
                 </p>
 
               </>

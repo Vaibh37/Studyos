@@ -14,6 +14,13 @@ const chapters = [
 ];
 const PRACTICE_MS = 5000;
 const INITIAL_TASKS = [{ id: 1, title: "Review one topic", done: false }];
+const timerTicks = Array.from({ length: 60 }, (_, i) => {
+  const angle = i * Math.PI / 30;
+  return <line key={i} className={i % 5 === 0 ? "is-major" : ""}
+    x1={160 + 109 * Math.cos(angle)} y1={160 + 109 * Math.sin(angle)}
+    x2={160 + (i % 5 === 0 ? 115 : 112) * Math.cos(angle)}
+    y2={160 + (i % 5 === 0 ? 115 : 112) * Math.sin(angle)} />;
+});
 
 function formatClock(ms) {
   const seconds = Math.ceil(Math.max(0, ms) / 1000);
@@ -90,13 +97,7 @@ function TimerScene({ elapsed, running, onStart, onPause, onReset }) {
           <circle className="journey-ring-progress" cx="160" cy="160" r="137" strokeWidth="9" strokeLinecap="round"
             pathLength="100" strokeDasharray="100" strokeDashoffset={100 - progress} transform="rotate(-90 160 160)" />
           <circle className="journey-ring-inner" cx="160" cy="160" r="119" />
-          {Array.from({ length: 60 }, (_, i) => {
-            const angle = i * Math.PI / 30;
-            return <line key={i} className={i % 5 === 0 ? "is-major" : ""}
-              x1={160 + 109 * Math.cos(angle)} y1={160 + 109 * Math.sin(angle)}
-              x2={160 + (i % 5 === 0 ? 115 : 112) * Math.cos(angle)}
-              y2={160 + (i % 5 === 0 ? 115 : 112) * Math.sin(angle)} />;
-          })}
+          {timerTicks}
         </svg>
         <div className="journey-timer-face">
           {complete ? <span className="journey-timer-check"><Check size={43} weight="bold" aria-hidden="true" /></span>
