@@ -166,6 +166,7 @@ const sendRouteError = (
 // ?subjectId=<id>
 // ?subjectId=none
 // ?pinned=true
+// ?view=summary (metadata for subject and progress analytics)
 // =========================================================
 
 router.get(
@@ -259,13 +260,19 @@ router.get(
       // FIND
       // ===================================================
 
-      const notes =
-        await Note.find(
-          filter
-        ).sort({
-          pinned: -1,
-          updatedAt: -1,
-        });
+      const query = Note.find(filter).sort({
+        pinned: -1,
+        updatedAt: -1,
+      });
+
+      // Analytics pages need only metadata. Keep the default full response
+      // for editors, backups and older clients, and keep every owner filter.
+      if (req.query.view === "summary") {
+        query.select("_id subjectId subjectName pinned createdAt updatedAt");
+        res.set("Cache-Control", "no-store");
+      }
+
+      const notes = await query;
 
       return res
         .status(200)

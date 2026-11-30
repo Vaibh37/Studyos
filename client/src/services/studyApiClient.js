@@ -13,6 +13,7 @@ export class StudyApiError extends Error {
   }
 }
 
+const NOTE_SUMMARY_PATH = "/api/notes?view=summary";
 const safeMethod = method => ["GET", "HEAD", "OPTIONS"].includes(method);
 const uncertainMessage = message => `${message} The change may have been saved; check the latest data before submitting again.`;
 
@@ -28,7 +29,7 @@ export function createStudyApiClient({
   credentialTimeoutMs = 15_000,
 }) {
   const studyPaths = new Set([
-    "/api/tasks", "/api/subjects", "/api/notes", "/api/events", "/api/study-sessions",
+    "/api/tasks", "/api/subjects", "/api/notes", NOTE_SUMMARY_PATH, "/api/events", "/api/study-sessions",
   ]);
   const studyMutation = /^\/api\/(tasks|subjects|notes|events|study-sessions|account)(?:\/|$)/;
   const reads = createStudyReadCache(cacheOptions);
@@ -178,8 +179,17 @@ export function createStudyApiClient({
     if (!studyPaths.has(path)) throw new Error("Unexpected study data path");
     const user = getUser();
     setStudyDataScope(user);
-    return reads.read(user, path, () => requestRead(path, user), { fresh });
+    return reads.read(user, path, async () => {
+      const rows = await requestRead(path, user);
+      // Older backends ignore the optional view parameter. Strip note bodies
+      // before caching on the analytics path even during a rolling deploy.
+      if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
+        ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
+      return rows;
+    }, { fresh });
   }
+
+  function readNoteSummaries(options) { return readStudyData(NOTE_SUMMARY_PATH, options); }
 
   // Cache individual resources, not an additional copy of the entire
   // dashboard. Cache hits and existing in-flight list reads are still reused.
@@ -220,5 +230,5 @@ export function createStudyApiClient({
     return Object.fromEntries(entries);
   }
 
-  return { apiRequest, readStudyData, readDashboardData, setStudyDataScope, invalidateStudyData };
+  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, setStudyDataScope, invalidateStudyData };
 }

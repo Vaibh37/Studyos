@@ -30,7 +30,7 @@ import {
   useAuth,
 } from "../context/AuthContext";
 
-import { readStudyData } from "../services/api";
+import { readStudyData, readNoteSummaries } from "../services/api";
 
 import {
   localDb,
@@ -398,7 +398,7 @@ function Progress() {
             ? localDb.getAll(
                 "notes"
               )
-            : readStudyData("/api/notes", { fresh: manual });
+            : readNoteSummaries({ fresh: manual });
 
         const [
           taskData,

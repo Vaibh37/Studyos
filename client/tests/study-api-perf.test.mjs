@@ -220,3 +220,35 @@ test("Dashboard retries a transient error as one bundle, not three separate requ
   assert.deepEqual(await f.readDashboardData(), bundle("retry"));
   assert.deepEqual(f.calls.map(call => call.path), ["/api/dashboard","/api/dashboard"]);
 });
+
+test("note metadata coalesces independently of the full library and strips bodies on an older backend", async () => {
+  const metadata = { _id: "note", subjectId: "subject", subjectName: "Math", pinned: true,
+    createdAt: "2026-11-01", updatedAt: "2026-11-30" };
+  let full = { ...metadata, title: "Private title", content: "Private note body", userId: "alice", __v: 1 };
+  // Legacy servers ignore the summary flag and send the complete note.
+  const f = fixture({ fetcher: (_url, opts) => opts.method === "PUT" ? response(full) : response([full]) });
+  const [first, second] = await Promise.all([f.readNoteSummaries(), f.readNoteSummaries()]);
+  assert.deepEqual(first, [metadata]);
+  assert.deepEqual(second, [metadata]);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].path, "/api/notes?view=summary");
+  assert.equal(f.calls[0].headers.Authorization, "Bearer alice");
+  assert.equal(f.calls[0].cache, "no-store");
+  first[0].subjectName = "changed";
+  assert.deepEqual(await f.readNoteSummaries(), [metadata]);
+  assert.deepEqual(await f.readStudyData("/api/notes"), [full]);
+  assert.equal(f.calls.length, 2, "Metadata must never fill the editor's full-note cache");
+  full = {...full, pinned: false, content: "Updated body"};
+  await f.apiRequest("/api/notes/note", { method: "PUT", body: "{}" });
+  assert.deepEqual(await f.readNoteSummaries(), [{...metadata, pinned: false}]);
+  assert.deepEqual(await f.readStudyData("/api/notes"), [full]);
+  assert.equal(f.calls.length, 5, "Writes invalidate both cached representations");
+  f.changeUser(account("bob"));
+  full = {...full, _id: "bob-note", userId: "bob"};
+  assert.deepEqual(await f.readNoteSummaries(), [{...metadata, pinned: false, _id: "bob-note"}]);
+  assert.equal(f.calls.at(-1).headers.Authorization, "Bearer bob");
+  const bad = fixture({ fetcher: () => response({}) });
+  await assert.rejects(bad.readNoteSummaries(), /incomplete study data/);
+  await assert.rejects(bad.readNoteSummaries(), /incomplete study data/);
+  assert.equal(bad.calls.length, 2);
+});

@@ -23,7 +23,7 @@ import {
   X,
 } from "../components/icons";
 
-import apiRequest, { readStudyData } from "../services/api";
+import apiRequest, { readStudyData, readNoteSummaries } from "../services/api";
 
 import {
   createLocalId,
@@ -464,7 +464,7 @@ function Subjects() {
             ? localDb.getAll(
                 "notes"
               )
-            : readStudyData("/api/notes", { fresh: manual });
+            : readNoteSummaries({ fresh: manual });
 
         const [
           subjectData,
