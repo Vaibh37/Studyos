@@ -376,6 +376,66 @@ async function privacyJourney() {
   console.log("PASS mobile privacy controls, preference persistence and page-not-found recovery");
 }
 
+async function flashcardClockJourney() {
+  const { context, page } = await newPage();
+  try {
+    // This synthetic guest clock never touches the authenticated scheduler.
+    await page.clock.install({ time: new Date("2026-11-30T12:00:00Z") });
+    await page.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+    });
+    await go(page, "/app/flashcards", "Flashcards");
+    await visible(page.getByRole("heading", { name: "My decks", exact: true }));
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db", 2);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const now = Date.now();
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("flashcardDecks", "readwrite");
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          tx.objectStore("flashcardDecks").put({
+            _id: "clock-fixture", name: "Scheduled fixture", language: "", revision: 0,
+            createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
+            cards: [
+              { id: "one", front: "First", back: "Answer", reading: "alpha", example: "", stage: "learning", dueAt: now + 60_000, interval: 60_000, reviews: 1, lapses: 0, lastReviewedAt: now },
+              { id: "two", front: "Second", back: "Another", reading: "beta", example: "", stage: "learning", dueAt: now + 90_000, interval: 90_000, reviews: 1, lapses: 0, lastReviewedAt: now },
+            ],
+          });
+        });
+      } finally { db.close(); }
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const row = page.locator(".fc-deck-row").filter({ hasText: "Scheduled fixture" });
+    await visible(row);
+    assert.equal(await row.locator(".fc-deck-stats strong").first().textContent(), "0");
+    await page.clock.fastForward(61_000);
+    await page.waitForFunction(() => document.querySelector(".fc-deck-stats strong")?.textContent === "1");
+    await row.locator(".fc-deck-main").click();
+    await visible(page.locator(".fc-card-row").filter({ hasText: "Second" }).getByText("In 1m", { exact: true }));
+    await page.getByRole("searchbox", { name: "Search cards" }).fill(" ALPHA ");
+    assert.equal(await page.locator(".fc-card-row").count(), 1);
+    await visible(page.locator(".fc-card-row").getByText("First", { exact: true }));
+    await page.getByRole("searchbox", { name: "Search cards" }).fill("");
+    await page.clock.fastForward(31_000);
+    await visible(page.locator(".fc-card-row").filter({ hasText: "Second" }).getByText("Due", { exact: true }));
+    await visible(page.getByRole("heading", { name: "2 cards ready", exact: true }));
+    await button(page, "Start review").click();
+    await visible(page.locator(".fc-review-front"));
+    assert.equal(await page.locator(".fc-review-front").textContent(), "First");
+    await page.clock.fastForward(30_000);
+    await page.getByRole("button", { name: /^Show answer/ }).click();
+    await visible(page.locator(".fc-answer"));
+    assert.equal(await page.locator(".fc-answer").textContent(), "Answer");
+    console.log("PASS flashcard due-boundary refresh, indexed search and stable active review");
+  } finally { await context.close(); }
+}
+
 async function journeys() {
   await privacyJourney();
   const alice = credentials("Alice"), bob = credentials("Bob");
@@ -1039,6 +1099,7 @@ try {
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
   await landingJourney();
   await onboardingJourney();
+  await flashcardClockJourney();
   await journeys();
   // Release the happy-path clients and their sockets before running the
   // adversarial cases (all clients share a loopback IP rate-limit bucket).
