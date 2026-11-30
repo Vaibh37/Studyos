@@ -3,6 +3,7 @@ import { focusRemainingSeconds, watchFocusCountdown } from "../services/focusCou
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -117,6 +118,168 @@ const formatSessionDuration = (minutes) => {
   const remainder = minutes % 60;
   return `${hours} hr${remainder ? ` ${remainder} min` : ""}`;
 };
+
+
+const getDateKey =
+  (
+    date
+  ) => {
+    return [
+      date.getFullYear(),
+
+      String(
+        date.getMonth() +
+          1
+      ).padStart(
+        2,
+        "0"
+      ),
+
+      String(
+        date.getDate()
+      ).padStart(
+        2,
+        "0"
+      ),
+    ].join("-");
+  };
+
+
+const isToday =
+  (
+    value, todayKey = getDateKey(new Date())
+  ) => {
+    const date =
+      new Date(
+        value
+      );
+
+    if (
+      Number.isNaN(
+        date.getTime()
+      )
+    ) {
+      return false;
+    }
+
+    return (
+      getDateKey(
+        date
+      ) ===
+      todayKey
+    );
+  };
+
+
+const formatStudyTime =
+  (
+    seconds
+  ) => {
+    const safeSeconds =
+      Math.max(
+        0,
+        Math.floor(
+          Number(
+            seconds
+          ) || 0
+        )
+      );
+
+    const totalMinutes =
+      Math.floor(
+        safeSeconds /
+          60
+      );
+
+    const hours =
+      Math.floor(
+        totalMinutes /
+          60
+      );
+
+    const minutes =
+      totalMinutes %
+      60;
+
+    if (
+      hours > 0
+    ) {
+      return `${hours}h ${minutes}m`;
+    }
+
+    if (
+      totalMinutes > 0
+    ) {
+      return `${totalMinutes}m`;
+    }
+
+    if (
+      safeSeconds > 0
+    ) {
+      return `${safeSeconds}s`;
+    }
+
+    return "0m";
+  };
+
+
+// =======================================================
+// SESSION DATE
+// =======================================================
+
+const formatSessionDate =
+  (
+    value, todayKey
+  ) => {
+    const date =
+      new Date(
+        value
+      );
+
+    if (
+      Number.isNaN(
+        date.getTime()
+      )
+    ) {
+      return "Unknown";
+    }
+
+    if (
+      isToday(date, todayKey)
+    ) {
+      return `Today · ${date.toLocaleTimeString(
+        "en-IN",
+        {
+          hour:
+            "2-digit",
+
+          minute:
+            "2-digit",
+        }
+      )}`;
+    }
+
+    return date.toLocaleDateString(
+      "en-IN",
+      {
+        day:
+          "numeric",
+
+        month:
+          "short",
+
+        year:
+          "numeric",
+
+        hour:
+          "2-digit",
+
+        minute:
+          "2-digit",
+      }
+    );
+  };
+
 
 
 // =========================================================
@@ -2309,63 +2472,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
 
 
   // =======================================================
-  // DATE HELPERS
-  // =======================================================
-
-  const getDateKey =
-    (
-      date
-    ) => {
-      return [
-        date.getFullYear(),
-
-        String(
-          date.getMonth() +
-            1
-        ).padStart(
-          2,
-          "0"
-        ),
-
-        String(
-          date.getDate()
-        ).padStart(
-          2,
-          "0"
-        ),
-      ].join("-");
-    };
-
-
-  const isToday =
-    (
-      value
-    ) => {
-      const date =
-        new Date(
-          value
-        );
-
-      if (
-        Number.isNaN(
-          date.getTime()
-        )
-      ) {
-        return false;
-      }
-
-      return (
-        getDateKey(
-          date
-        ) ===
-        getDateKey(
-          new Date()
-        )
-      );
-    };
-
-
-  // =======================================================
   // STATS
   // =======================================================
 
@@ -2503,122 +2609,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
         2,
         "0"
       )}`;
-    };
-
-
-  // =======================================================
-  // FORMAT STUDY TIME
-  // =======================================================
-
-  const formatStudyTime =
-    (
-      seconds
-    ) => {
-      const safeSeconds =
-        Math.max(
-          0,
-          Math.floor(
-            Number(
-              seconds
-            ) || 0
-          )
-        );
-
-      const totalMinutes =
-        Math.floor(
-          safeSeconds /
-            60
-        );
-
-      const hours =
-        Math.floor(
-          totalMinutes /
-            60
-        );
-
-      const minutes =
-        totalMinutes %
-        60;
-
-      if (
-        hours > 0
-      ) {
-        return `${hours}h ${minutes}m`;
-      }
-
-      if (
-        totalMinutes > 0
-      ) {
-        return `${totalMinutes}m`;
-      }
-
-      if (
-        safeSeconds > 0
-      ) {
-        return `${safeSeconds}s`;
-      }
-
-      return "0m";
-    };
-
-
-  // =======================================================
-  // SESSION DATE
-  // =======================================================
-
-  const formatSessionDate =
-    (
-      value
-    ) => {
-      const date =
-        new Date(
-          value
-        );
-
-      if (
-        Number.isNaN(
-          date.getTime()
-        )
-      ) {
-        return "Unknown";
-      }
-
-      if (
-        isToday(
-          date
-        )
-      ) {
-        return `Today · ${date.toLocaleTimeString(
-          "en-IN",
-          {
-            hour:
-              "2-digit",
-
-            minute:
-              "2-digit",
-          }
-        )}`;
-      }
-
-      return date.toLocaleDateString(
-        "en-IN",
-        {
-          day:
-            "numeric",
-
-          month:
-            "short",
-
-          year:
-            "numeric",
-
-          hour:
-            "2-digit",
-
-          minute:
-            "2-digit",
-        }
-      );
     };
 
 
@@ -2809,10 +2799,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
       document.removeEventListener("keydown", escape);
     };
   }, [openSessionMenu]);
-
-  const visibleSessions = showAllSessions
-    ? sessions
-    : sessions.slice(0, 3);
 
   // Keep the controller and its room child mounted while only the visible
   // page changes. Refresh lists on return, never rehydrate a running timer.
@@ -3233,121 +3219,15 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
             </div>
           </section>
 
-          <section
-            className="v2f-history"
-            aria-label="Study history"
-          >
-
-            <div className="v2f-history-header">
-
-              <div className="v2f-history-heading">
-                <h2>Recent sessions</h2>
-
-                <span className="v2f-history-count">
-                  {sessions.length}
-                </span>
-              </div>
-
-              {sessions.length > 3 && (
-                <button
-                  type="button"
-                  className="v2f-view-all"
-                  aria-expanded={showAllSessions}
-                  aria-controls="v2f-history-list"
-                  onClick={() => {
-                    setShowAllSessions((value) => !value);
-                    setOpenSessionMenu(null);
-                  }}
-                >
-                  {showAllSessions ? "Show less" : "View all"}
-                </button>
-              )}
-
-            </div>
-
-            {sessions.length === 0 ? (
-              <WorkspaceEmpty compact icon={<Timer size={24} />} title="No study sessions yet" description="Completed focus sessions will appear here." />
-            ) : (
-              <div
-                className="v2f-history-list"
-                id="v2f-history-list"
-              >
-
-                {visibleSessions.map((session) => (
-                  <article
-                    className="v2f-history-item"
-                    key={session._id}
-                  >
-
-                    <span className="v2f-history-icon">
-                      <BookOpen size={17} />
-                    </span>
-
-                    <div className="v2f-history-copy">
-                      <strong>
-                        {session.subjectName || "General Study"}
-                      </strong>
-                      <span>
-                        {formatSessionDate(
-                          session.endedAt || session.startedAt
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="v2f-history-duration">
-                      <strong>
-                        {formatStudyTime(session.durationSeconds)}
-                      </strong>
-
-                      <span>
-                        {session.plannedMinutes
-                          ? `Target ${formatSessionDuration(session.plannedMinutes)}`
-                          : "Focus session"}
-                      </span>
-                    </div>
-
-                    <div className="v2f-history-menu">
-
-                      <button
-                        type="button"
-                        className="v2f-more"
-                        aria-label="Session actions"
-                        aria-expanded={openSessionMenu === session._id}
-                        onClick={() =>
-                          setOpenSessionMenu((id) =>
-                            id === session._id ? null : session._id
-                          )
-                        }
-                      >
-                        <MoreHorizontal size={19} />
-                      </button>
-
-                      {openSessionMenu === session._id && (
-                        <div className="v2f-menu-popup">
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenSessionMenu(null);
-                              setSessionToDelete(session);
-                            }}
-                          >
-                            <Trash2 size={15} />
-                            Delete session
-                          </button>
-
-                        </div>
-                      )}
-
-                    </div>
-
-                  </article>
-                ))}
-
-              </div>
-            )}
-
-          </section>
+          <FocusHistory
+            sessions={sessions}
+            todayKey={getDateKey(new Date())}
+            showAllSessions={showAllSessions}
+            openSessionMenu={openSessionMenu}
+            setShowAllSessions={setShowAllSessions}
+            setOpenSessionMenu={setOpenSessionMenu}
+            setSessionToDelete={setSessionToDelete}
+          />
         </>
       )}
 
@@ -3481,6 +3361,133 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
   </>;
 }
 
+
+// History has no dependency on the running countdown. The local day key
+// still invalidates date labels at midnight during a running timer, and
+// the stable React setters keep menu/deletion behavior in the controller.
+const FocusHistory = memo(function FocusHistory({
+  sessions, todayKey, showAllSessions, openSessionMenu,
+  setShowAllSessions, setOpenSessionMenu, setSessionToDelete,
+}) {
+  const visibleSessions = showAllSessions ? sessions : sessions.slice(0, 3);
+  return (
+    <section
+      className="v2f-history"
+      aria-label="Study history"
+    >
+
+      <div className="v2f-history-header">
+
+        <div className="v2f-history-heading">
+          <h2>Recent sessions</h2>
+
+          <span className="v2f-history-count">
+            {sessions.length}
+          </span>
+        </div>
+
+        {sessions.length > 3 && (
+          <button
+            type="button"
+            className="v2f-view-all"
+            aria-expanded={showAllSessions}
+            aria-controls="v2f-history-list"
+            onClick={() => {
+              setShowAllSessions((value) => !value);
+              setOpenSessionMenu(null);
+            }}
+          >
+            {showAllSessions ? "Show less" : "View all"}
+          </button>
+        )}
+
+      </div>
+
+      {sessions.length === 0 ? (
+        <WorkspaceEmpty compact icon={<Timer size={24} />} title="No study sessions yet" description="Completed focus sessions will appear here." />
+      ) : (
+        <div
+          className="v2f-history-list"
+          id="v2f-history-list"
+        >
+
+          {visibleSessions.map((session) => (
+            <article
+              className="v2f-history-item"
+              key={session._id}
+            >
+
+              <span className="v2f-history-icon">
+                <BookOpen size={17} />
+              </span>
+
+              <div className="v2f-history-copy">
+                <strong>
+                  {session.subjectName || "General Study"}
+                </strong>
+                <span>
+                  {formatSessionDate(
+                    session.endedAt || session.startedAt, todayKey
+                  )}
+                </span>
+              </div>
+
+              <div className="v2f-history-duration">
+                <strong>
+                  {formatStudyTime(session.durationSeconds)}
+                </strong>
+
+                <span>
+                  {session.plannedMinutes
+                    ? `Target ${formatSessionDuration(session.plannedMinutes)}`
+                    : "Focus session"}
+                </span>
+              </div>
+
+              <div className="v2f-history-menu">
+
+                <button
+                  type="button"
+                  className="v2f-more"
+                  aria-label="Session actions"
+                  aria-expanded={openSessionMenu === session._id}
+                  onClick={() =>
+                    setOpenSessionMenu((id) =>
+                      id === session._id ? null : session._id
+                    )
+                  }
+                >
+                  <MoreHorizontal size={19} />
+                </button>
+
+                {openSessionMenu === session._id && (
+                  <div className="v2f-menu-popup">
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenSessionMenu(null);
+                        setSessionToDelete(session);
+                      }}
+                    >
+                      <Trash2 size={15} />
+                      Delete session
+                    </button>
+
+                  </div>
+                )}
+
+              </div>
+
+            </article>
+          ))}
+
+        </div>
+      )}
+
+    </section>
+  );
+});
 
 // =========================================================
 // STAT

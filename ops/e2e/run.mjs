@@ -450,6 +450,97 @@ async function flashcardClockJourney() {
   } finally { await context.close(); }
 }
 
+async function focusHistoryJourney() {
+  const { context, page } = await newPage(false, { timezoneId: "UTC" });
+  try {
+    // Use only isolated guest records; never seed server-verified study time.
+    await page.clock.install({ time: new Date("2026-11-30T12:00:00Z") });
+    await page.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      window.__focusHistoryDateFormats = 0;
+      for (const method of ["toLocaleDateString", "toLocaleTimeString"]) {
+        const original = Date.prototype[method];
+        Date.prototype[method] = function (locale, options) {
+          if (locale === "en-IN" && options?.hour === "2-digit" && options?.minute === "2-digit") {
+            window.__focusHistoryDateFormats++;
+          }
+          return original.call(this, locale, options);
+        };
+      }
+    });
+    await go(page, "/app/focus", "Focus");
+    await visible(page.getByText("No study sessions yet", { exact: true }));
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db", 2);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("studySessions", "readwrite");
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          for (let i = 0; i < 60; i++) {
+            const endedAt = new Date(Date.now() - (i + 1) * 3_600_000).toISOString();
+            tx.objectStore("studySessions").put({
+              _id: "focus-history-" + i, subjectName: "History " + i,
+              plannedMinutes: 25, durationSeconds: 1200, endedAt,
+              startedAt: new Date(Date.parse(endedAt) - 1_200_000).toISOString(),
+              createdAt: endedAt, updatedAt: endedAt,
+            });
+          }
+        });
+      } finally { db.close(); }
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const rows = page.locator(".v2f-history-item");
+    await visible(rows.first());
+    assert.equal(await rows.count(), 3);
+    await button(page, "View all").click();
+    assert.equal(await rows.count(), 60);
+    const first = rows.first();
+    await visible(first.getByText("History 0", { exact: true }));
+    assert.match(await first.locator(".v2f-history-copy span").textContent(), /^Today · /);
+
+    // Move the calendar close to midnight before starting a real guest timer.
+    await page.clock.setSystemTime(new Date("2026-11-30T23:59:00Z"));
+    await page.getByRole("spinbutton", { name: "Custom duration in minutes" }).fill("2");
+    await button(page, "Start focus").click();
+    await visible(button(page, "Pause"));
+    await page.clock.runFor(1100);
+    const shown = await page.locator(".v2f-time").textContent();
+    await page.evaluate(() => { window.__focusHistoryDateFormats = 0; });
+    await page.clock.runFor(8000);
+    assert.notEqual(await page.locator(".v2f-time").textContent(), shown, "Countdown did not advance");
+    assert.equal(await page.evaluate(() => window.__focusHistoryDateFormats), 0,
+      "Unchanged Focus history reformatted dates on countdown ticks");
+
+    await button(first, "Session actions").click();
+    await visible(button(first, "Delete session"));
+    await page.clock.runFor(1500);
+    await visible(button(first, "Delete session"));
+    await page.keyboard.press("Escape");
+    await absent(button(first, "Delete session"));
+    // The memoized list must invalidate at the next local day, not keep
+    // yesterday's Today label throughout a running timer.
+    await page.clock.runFor(55_000);
+    assert.doesNotMatch(await first.locator(".v2f-history-copy span").textContent(), /^Today · /);
+    await button(first, "Session actions").click();
+    await button(first, "Delete session").click();
+    const dialog = page.getByRole("dialog", { name: "Delete session?", exact: true });
+    await visible(dialog.getByText("History 0", { exact: true }));
+    await button(dialog, "Delete session").click();
+    await visible(rows.first().getByText("History 1", { exact: true }));
+    assert.equal(await rows.count(), 59);
+    await button(page, "Show less").click();
+    assert.equal(await rows.count(), 3);
+    await visible(button(page, "Pause"));
+    console.log("PASS Focus countdown skips unchanged expanded history, refreshes midnight labels, preserves actions and deletes the correct guest session");
+  } finally { await context.close(); }
+}
+
 async function journeys() {
   await privacyJourney();
   const alice = credentials("Alice"), bob = credentials("Bob");
@@ -1258,6 +1349,7 @@ try {
   await landingJourney();
   await onboardingJourney();
   await flashcardClockJourney();
+  await focusHistoryJourney();
   await journeys();
   // Release the happy-path clients and their sockets before running the
   // adversarial cases (all clients share a loopback IP rate-limit bucket).
