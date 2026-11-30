@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { connectSocket } from "../socket";
 
 const initial = { scope: null, rooms: {}, connected: false, error: "" };
 
 export function useStudyRoomDirectory(uid, enabled, groupIds) {
-  const groupKey = [...new Set(groupIds)].sort().slice(0, 100).join(",");
+  const groupKey = useMemo(() => [...new Set(groupIds)].sort().slice(0, 100).join(","), [groupIds]);
   const scope = `${uid || ""}:${groupKey}`;
   const [state, setState] = useState(initial);
   const [attempt, setAttempt] = useState(0);
