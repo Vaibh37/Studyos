@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { UsersRound, LockKeyhole as Lock, Play, Pause, CheckCircle2, CloudRain, Cloud, Moon, BookOpen, ArrowUpRight, LogOut, Link2, Copy, X, HandWaving, ThumbsUp } from "./icons";
@@ -15,6 +15,7 @@ import { useRoomMotion } from "../hooks/useRoomMotion";
 import { useRoomAudio } from "../hooks/useRoomAudio";
 import RoomAtmosphere from "./RoomAtmosphere";
 import { allowedInvitedRoom, roomInviteURL } from "../services/studyRoomLinks";
+import { filterRoomParticipants, orderRoomParticipants, participantDisplaySeconds } from "../services/studyRoomRoster";
 import "../styles/study-rooms.css";
 
 const PUBLIC_ROOMS = [
@@ -93,8 +94,7 @@ function DirectoryCard({ item, occupancy, disabled, onJoin }) {
   </button>;
 }
 
-const participantSeconds = (participant, now) => (participant.elapsedMs + (participant.startedAt === null ? 0 : Math.max(0, now - participant.startedAt))) / 1000;
-function DeskParticipant({ participant, now, self, event, onEncourage }) {
+const DeskParticipant = memo(function DeskParticipant({ participant, seconds, self, event, onEncourage }) {
   const [sent, setSent] = useState("");
   const [sending, setSending] = useState(false);
   useEffect(() => {
@@ -112,7 +112,6 @@ function DeskParticipant({ participant, now, self, event, onEncourage }) {
   };
   const activeEvent = event?.participantId === participant.id ? event : null;
   const EventIcon = activeEvent?.kind === "wave" ? HandWaving : activeEvent?.kind === "thumb" ? ThumbsUp : CheckCircle2;
-  const seconds = participantSeconds(participant, now);
   return <li className={`room-participant is-${participant.status}${self ? " is-self" : ""}`}>
     <div className="room-desk-frame">
       <StudyDesk status={participant.status} appearance={participant.desk} />
@@ -129,14 +128,14 @@ function DeskParticipant({ participant, now, self, event, onEncourage }) {
       </>}
     </div>}
   </li>;
-}
+});
 
 // In Zen use the live roster, not a stale snapshot or the directory's search.
 function ZenRoomRoster({ presence, now }) {
   const { participants, participantId, connected } = presence;
   const previous = useRef(null);
   const [activity, setActivity] = useState("");
-  const ids = participants.map(p => p.id).sort().join(",");
+  const ids = useMemo(() => participants.map(p => p.id).sort().join(","), [participants]);
   useEffect(() => {
     if (!connected) { previous.current = null; setActivity(""); return; }
     const next = new Set(ids ? ids.split(",") : []);
@@ -152,11 +151,11 @@ function ZenRoomRoster({ presence, now }) {
     const timeout = setTimeout(() => setActivity(""), 2300);
     return () => clearTimeout(timeout);
   }, [activity]);
-  const ordered = [...participants].sort((a, b) => Number(b.id === participantId) - Number(a.id === participantId));
+  const ordered = useMemo(() => [...participants].sort((a, b) => Number(b.id === participantId) - Number(a.id === participantId)), [participants, participantId]);
   return <section className="zen-room-roster" aria-label="Live study desks">
     <header><h2>Study together</h2><span className="zen-room-activity" role="status" key={activity}>{activity}</span></header>
     {connected && ordered.length ? <ul className="zen-room-grid" aria-label="Zen room participants" tabIndex={0}>
-      {ordered.map(p => <DeskParticipant key={p.id} participant={p} now={now} self={p.id === participantId} event={presence.deskEvent} />)}
+      {ordered.map(p => <DeskParticipant key={p.id} participant={p} seconds={participantDisplaySeconds(p, now)} self={p.id === participantId} event={presence.deskEvent?.participantId === p.id ? presence.deskEvent : null} />)}
     </ul> : <p className="zen-room-waiting">{connected ? "No one at a desk yet." : "Waiting for a live connection…"}</p>}
   </section>;
 }
@@ -278,17 +277,13 @@ export default function StudyRoomPanel({
   const toggle = status === "running" ? pauseSession : status === "paused" ? resumeSession : startSession;
   const scene = resolveRoomScene(environment, new Date(now));
   const clockNow = now + presence.offset;
-  const participants = [...presence.participants].sort((a, b) => {
-    if (a.id === presence.participantId) return -1;
-    if (b.id === presence.participantId) return 1;
-    if (sort === "duration") return participantSeconds(b, clockNow) - participantSeconds(a, clockNow);
-    return Number(b.status === "running") - Number(a.status === "running");
-  });
-  const activeCount = participants.filter(p => p.status === "running").length;
-  const visibleParticipants = participants.filter(p => {
-    const search = query.trim().toLowerCase();
-    return !search || [p.name, p.subject, p.id === presence.participantId ? "You" : ""].some(value => value?.toLowerCase().includes(search));
-  });
+  // Only duration ordering depends on the advancing clock: running students
+  // can overtake paused ones. Activity ordering and search stay snapshot-based.
+  const sortNow = sort === "duration" ? clockNow : null;
+  const participants = useMemo(() => orderRoomParticipants(presence.participants, presence.participantId, sort, sortNow), [presence.participants, presence.participantId, sort, sortNow]);
+  const activeCount = useMemo(() => presence.participants.filter(p => p.status === "running").length, [presence.participants]);
+  const search = query.trim().toLowerCase();
+  const visibleParticipants = useMemo(() => filterRoomParticipants(participants, presence.participantId, search), [participants, presence.participantId, search]);
   const timerDisabled = !hydrated || loading || savingSession || startingSession;
   const timer = status === "idle" ? remainingSeconds : elapsedSeconds;
   const privateRooms = groups.map(group => ({
@@ -397,7 +392,7 @@ export default function StudyRoomPanel({
           <StudySelect value={sort} onChange={setSort} options={[{ value: "activity", label: "Studying first" }, { value: "duration", label: "Most focused time" }]} ariaLabel="Sort participants" />
         </div>}
         {participants.length > 0 ? <ul className="room-participant-grid" aria-label="Room participants">
-          {visibleParticipants.map(participant => <DeskParticipant key={participant.id} participant={participant} self={participant.id === presence.participantId} now={clockNow} event={presence.deskEvent} onEncourage={presence.encourage} />)}
+          {visibleParticipants.map(participant => <DeskParticipant key={participant.id} participant={participant} self={participant.id === presence.participantId} seconds={participantDisplaySeconds(participant, clockNow)} event={presence.deskEvent?.participantId === participant.id ? presence.deskEvent : null} onEncourage={presence.encourage} />)}
           {!visibleParticipants.length && <li className="room-no-match">No matching students.</li>}
         </ul> : <div className="room-placeholder room-placeholder--small"><StudyDesk /><p>{connected ? "No one at a desk yet." : "Waiting for a live connection…"}</p></div>}
         <div className="room-preferences">
