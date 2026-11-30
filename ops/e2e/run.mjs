@@ -906,6 +906,46 @@ async function journeys() {
   assert.equal(await button(b, "Download " + file).count(), 1, "Retry created duplicate attachments");
   console.log("PASS interrupted signed upload, retained file, manual retry, one delivery, byte-for-byte download and persisted chat history");
 
+  // Real image signing and lazy preview loading through the private chat
+  // scrollport, including keyboard-friendly lightbox dismissal.
+  const imageFile = "studyos-e2e-image.png";
+  // A one-pixel PNG can collapse the auto-sized image bubble to an
+  // unclickable dot; use a real preview-sized PNG for this interaction.
+  const imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAPAAAACgCAIAAAC9uXYyAAABRElEQVR42u3SQREAMAjAsDEvKEM+JlDBh0sk9BpZ/eCKLwGGBkODocHQGBoMDYYGQ4OhMTQYGgwNhgZDY2gwNBgaDA2GxtBgaDA0GBoMjaHB0GBoMDQYGkODocHQYGgwNIYGQ4OhwdAYGgwNhgZDg6ExNBgaDA2GBkNjaDA0GBoMDYbG0GBoMDQYGgyNocHQYGgwNBgaQ4OhwdBgaDA0hgZDg6HB0GBoDA2GBkODoTE0GBoMDYYGQ2NoMDQYGgwNhsbQYGgwNBgaDI2hwdBgaDA0GBpDg6HB0GBoMDSGBkODocHQYGgMDYYGQ4OhMTQYGgwNhgZDY2gwNBgaDA2GxtBgaDA0GBoMjaHB0GBoMDQYGkODocHQYGgwNIYGQ4OhwdBgaAwNhgZDg6HB0BgaDA2GBkNjaDA0GBoMDYbG0GBoMDTsGKesArPx9QTYAAAAAElFTkSuQmCC", "base64");
+  await a.locator('input[type="file"]').setInputFiles({ name: imageFile, mimeType: "image/png", buffer: imageBytes });
+  const imageFinalized = await responseFor(a, "POST", /^\/api\/groups\/[^/]+\/attachments\/finalize$/, () => button(a, "Send message").click());
+  const imageMessage = (await imageFinalized.json()).message;
+  assert.equal(imageMessage.attachments[0].fileName, imageFile);
+  assert.equal(imageMessage.attachments[0].mimeType, "image/png");
+  const imageRow = b.locator(`[data-message-id="${imageMessage._id}"]`);
+  // Reload to exercise preview signing from persisted chat history, not a
+  // socket subscription that may still be reconnecting after the text test.
+  const signedPreview = await responseFor(b, "GET", new RegExp(`/api/groups/[^/]+/messages/${imageMessage._id}/attachments/download-url$`), async () => {
+    await b.reload({ waitUntil: "domcontentloaded" });
+    await visible(imageRow);
+    console.log("PASS image finalized and present in receiver's persisted history");
+    await imageRow.scrollIntoViewIfNeeded();
+  });
+  assert.equal(new URL((await signedPreview.json()).downloadUrl).origin, STORE);
+  console.log("PASS receiver authorized the persisted image preview");
+  const imagePreview = button(imageRow, "Open " + imageFile + " preview");
+  await visible(imagePreview);
+  await imagePreview.scrollIntoViewIfNeeded();
+  await b.waitForFunction(name => {
+    const image = [...document.querySelectorAll(".chats-attachment-preview img")].find(el => el.alt === name);
+    return image?.complete && image.naturalWidth === 240 && image.naturalHeight === 160;
+  }, imageFile);
+  await imagePreview.focus();
+  await imagePreview.press("Enter");
+  const imageDialog = exact(b, "dialog", imageFile);
+  await visible(imageDialog);
+  await visible(imageDialog.getByRole("img", { name: imageFile, exact: true }));
+  await b.keyboard.press("Escape");
+  await absent(imageDialog);
+  assert.equal(await imagePreview.evaluate(el => document.activeElement === el), true, "Lightbox restores preview focus");
+  console.log("PASS near-viewport signed image preview, keyboard lightbox and Escape focus restoration");
+
+
   // Study Rooms use the real verified Focus run and authenticated socket.
   await Promise.all([go(a, "/app/study-rooms", "Study Rooms"), go(b, "/app/study-rooms", "Study Rooms")]);
   const directoryGroup = page => page.getByRole("button", { name: new RegExp(group) });
