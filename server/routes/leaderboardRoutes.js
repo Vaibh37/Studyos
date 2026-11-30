@@ -34,10 +34,7 @@ const {
   "../utils/leaderboardScore"
 );
 
-// Historical Focus sessions from before verified runs were introduced
-// remain eligible only while they naturally age out of the 7-day window.
-// All newer sessions must have server-verified Focus evidence.
-const LEGACY_FOCUS_CUTOFF = new Date("2026-11-23T06:00:00.000Z");
+const { leaderboardActivityFilters } = require("../utils/leaderboardActivityFilters");
 
 const router =
   express.Router();
@@ -379,30 +376,13 @@ router.get(
       // LOAD ONLY DATA REQUIRED FOR CURRENT RANKING PERIOD
       // ===================================================
 
+      const activityFilters = leaderboardActivityFilters(userIds, startDate, now);
       const [
         sessions,
         tasks,
       ] =
         await Promise.all([
-          StudySession.find({
-            userId: {
-              $in:
-                userIds,
-            },
-
-            startedAt: {
-              $gte:
-                startDate,
-
-              $lte:
-                now,
-            },
-
-            $or: [
-              { verified: true },
-              { createdAt: { $lt: LEGACY_FOCUS_CUTOFF } },
-            ],
-          })
+          StudySession.find(activityFilters.sessions)
             .select({
               userId: 1,
 
@@ -423,26 +403,7 @@ router.get(
             })
             .lean(),
 
-          Task.find({
-            userId: {
-              $in:
-                userIds,
-            },
-
-            completed:
-              true,
-
-            // First completion is the only completion that can earn
-            // ranking points. Legacy tasks without the field use their
-            // recorded completion time until subsequently updated.
-            $or: [
-              { firstCompletedAt: { $gte: startDate, $lte: now } },
-              {
-                firstCompletedAt: null,
-                completedAt: { $gte: startDate, $lte: now },
-              },
-            ],
-          })
+          Task.find(activityFilters.tasks)
             .select({
               userId: 1,
 

@@ -126,6 +126,13 @@ taskSchema.pre("save", function () {
 
 // Owner-scoped list order; avoids a blocking sort on large study histories.
 taskSchema.index({ userId: 1, completed: 1, dueDate: 1, createdAt: -1 });
+// The leaderboard can earn credit only on completed tasks. The date range on
+// firstCompletedAt (or completedAt for legacy null/missing first completion)
+// has a different access pattern from deadline-sorted task lists.
+taskSchema.index(
+  { userId: 1, firstCompletedAt: 1, completedAt: 1 },
+  { name: "leaderboard_completed_tasks_by_user_date", partialFilterExpression: { completed: true } }
+);
 
 module.exports =
   mongoose.model(
