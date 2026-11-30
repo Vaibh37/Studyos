@@ -75,6 +75,16 @@ function PlanScene({ tasks, setTasks, completed }) {
   );
 }
 
+// These marks never move. Reuse their JSX rather than reconstructing sixty
+// SVG lines (and 240 trig calls) on each 50 ms practice-timer update.
+const TIMER_TICKS = Array.from({ length: 60 }, (_, i) => {
+  const angle = i * Math.PI / 30;
+  return <line key={i} className={i % 5 === 0 ? "is-major" : ""}
+    x1={160 + 109 * Math.cos(angle)} y1={160 + 109 * Math.sin(angle)}
+    x2={160 + (i % 5 === 0 ? 115 : 112) * Math.cos(angle)}
+    y2={160 + (i % 5 === 0 ? 115 : 112) * Math.sin(angle)} />;
+});
+
 function TimerScene({ elapsed, running, onStart, onPause, onReset }) {
   const complete = elapsed >= PRACTICE_MS;
   const remaining = PRACTICE_MS - elapsed;
@@ -90,13 +100,7 @@ function TimerScene({ elapsed, running, onStart, onPause, onReset }) {
           <circle className="journey-ring-progress" cx="160" cy="160" r="137" strokeWidth="9" strokeLinecap="round"
             pathLength="100" strokeDasharray="100" strokeDashoffset={100 - progress} transform="rotate(-90 160 160)" />
           <circle className="journey-ring-inner" cx="160" cy="160" r="119" />
-          {Array.from({ length: 60 }, (_, i) => {
-            const angle = i * Math.PI / 30;
-            return <line key={i} className={i % 5 === 0 ? "is-major" : ""}
-              x1={160 + 109 * Math.cos(angle)} y1={160 + 109 * Math.sin(angle)}
-              x2={160 + (i % 5 === 0 ? 115 : 112) * Math.cos(angle)}
-              y2={160 + (i % 5 === 0 ? 115 : 112) * Math.sin(angle)} />;
-          })}
+          {TIMER_TICKS}
         </svg>
         <div className="journey-timer-face">
           {complete ? <span className="journey-timer-check"><Check size={43} weight="bold" aria-hidden="true" /></span>
