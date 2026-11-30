@@ -29,6 +29,15 @@ import {
   useAuth,
 } from "../context/AuthContext";
 
+import {
+  buildTaskLibrary,
+  buildTaskSubjectData,
+  filterTaskLibrary,
+  getTaskStats,
+  getTaskSubjectId as getSubjectId,
+  normalizeTaskPriority as normalizePriority,
+} from "../services/taskLibrary";
+
 import "../styles/mobile/mobile-tasks.css";
 import "../styles/tasks-v2.css";
 
@@ -36,13 +45,6 @@ import "../styles/tasks-v2.css";
 // =========================================================
 // HELPERS
 // =========================================================
-
-const PRIORITY_ORDER = {
-  high: 0,
-  medium: 1,
-  low: 2,
-};
-
 
 const PRIORITY_FILTER_OPTIONS = [
   {
@@ -62,62 +64,6 @@ const PRIORITY_FILTER_OPTIONS = [
     label: "Low priority",
   },
 ];
-
-
-const normalizePriority = (
-  priority
-) => {
-  if (
-    priority === "high" ||
-    priority === "low"
-  ) {
-    return priority;
-  }
-
-  return "medium";
-};
-
-
-const getSubjectId = (
-  value
-) => {
-  if (!value) {
-    return "";
-  }
-
-  if (
-    typeof value ===
-    "object"
-  ) {
-    return String(
-      value._id ||
-        value.id ||
-        ""
-    );
-  }
-
-  return String(value);
-};
-
-
-const getDateKey = (
-  value
-) => {
-  if (!value) {
-    return "";
-  }
-
-  try {
-    return new Date(value)
-      .toISOString()
-      .slice(
-        0,
-        10
-      );
-  } catch {
-    return "";
-  }
-};
 
 
 const getTodayKey =
@@ -888,71 +834,18 @@ function Tasks() {
     getTodayKey();
 
 
-  const stats =
-    useMemo(() => {
-      const completed =
-        tasks.filter(
-          (
-            task
-          ) =>
-            task.completed
-        ).length;
-
-      const pending =
-        tasks.length -
-        completed;
-
-      const dueToday =
-        tasks.filter(
-          (
-            task
-          ) =>
-            !task.completed &&
-            getDateKey(
-              task.dueDate
-            ) ===
-              todayKey
-        ).length;
-
-      const overdue =
-        tasks.filter(
-          (
-            task
-          ) => {
-            if (
-              task.completed ||
-              !task.dueDate
-            ) {
-              return false;
-            }
-
-            return (
-              getDateKey(
-                task.dueDate
-              ) <
-              todayKey
-            );
-          }
-        ).length;
-
-      return {
-        total:
-          tasks.length,
-
-        pending,
-        completed,
-        dueToday,
-        overdue,
-      };
-    }, [
-      tasks,
-      todayKey,
-    ]);
+  const taskLibrary = useMemo(() => buildTaskLibrary(tasks), [tasks]);
+  const stats = useMemo(() => getTaskStats(taskLibrary, todayKey), [taskLibrary, todayKey]);
 
 
   // =======================================================
   // OPTIONS
   // =======================================================
+
+  const { subjectsById, subjectOptions } = useMemo(
+    () => buildTaskSubjectData(subjects),
+    [subjects]
+  );
 
   const subjectFilterOptions =
     useMemo(
@@ -995,192 +888,10 @@ function Tasks() {
   // FILTERING
   // =======================================================
 
-  const filteredTasks =
-    useMemo(() => {
-      const cleanSearch =
-        searchQuery
-          .trim()
-          .toLowerCase();
-
-      const filtered =
-        tasks.filter(
-          (
-            task
-          ) => {
-            if (
-              cleanSearch &&
-              !String(
-                task.title ||
-                  ""
-              )
-                .toLowerCase()
-                .includes(
-                  cleanSearch
-                )
-            ) {
-              return false;
-            }
-
-            if (
-              priorityFilter !==
-                "all" &&
-              normalizePriority(
-                task.priority
-              ) !==
-                priorityFilter
-            ) {
-              return false;
-            }
-
-            if (
-              subjectFilter !==
-              "all"
-            ) {
-              if (
-                getSubjectId(
-                  task.subjectId
-                ) !==
-                String(
-                  subjectFilter
-                )
-              ) {
-                return false;
-              }
-            }
-
-            const taskDate =
-              getDateKey(
-                task.dueDate
-              );
-
-            if (
-              activeView ===
-              "today"
-            ) {
-              return (
-                !task.completed &&
-                taskDate ===
-                  todayKey
-              );
-            }
-
-            if (
-              activeView ===
-              "upcoming"
-            ) {
-              return (
-                !task.completed &&
-                Boolean(
-                  taskDate
-                ) &&
-                taskDate >
-                  todayKey
-              );
-            }
-
-            if (
-              activeView ===
-              "completed"
-            ) {
-              return Boolean(
-                task.completed
-              );
-            }
-
-            return true;
-          }
-        );
-
-      return [
-        ...filtered,
-      ].sort(
-        (
-          first,
-          second
-        ) => {
-          if (
-            first.completed !==
-            second.completed
-          ) {
-            return first.completed
-              ? 1
-              : -1;
-          }
-
-          const firstDate =
-            getDateKey(
-              first.dueDate
-            );
-
-          const secondDate =
-            getDateKey(
-              second.dueDate
-            );
-
-          if (
-            firstDate &&
-            !secondDate
-          ) {
-            return -1;
-          }
-
-          if (
-            !firstDate &&
-            secondDate
-          ) {
-            return 1;
-          }
-
-          if (
-            firstDate &&
-            secondDate &&
-            firstDate !==
-              secondDate
-          ) {
-            return firstDate.localeCompare(
-              secondDate
-            );
-          }
-
-          const priorityDifference =
-            PRIORITY_ORDER[
-              normalizePriority(
-                first.priority
-              )
-            ] -
-            PRIORITY_ORDER[
-              normalizePriority(
-                second.priority
-              )
-            ];
-
-          if (
-            priorityDifference !==
-            0
-          ) {
-            return priorityDifference;
-          }
-
-          return (
-            new Date(
-              second.createdAt ||
-                0
-            ) -
-            new Date(
-              first.createdAt ||
-                0
-            )
-          );
-        }
-      );
-    }, [
-      tasks,
-      searchQuery,
-      priorityFilter,
-      subjectFilter,
-      activeView,
-      todayKey,
-    ]);
+  const filteredTasks = useMemo(
+    () => filterTaskLibrary(taskLibrary, { searchQuery, priorityFilter, subjectFilter, activeView, todayKey }),
+    [taskLibrary, searchQuery, priorityFilter, subjectFilter, activeView, todayKey]
+  );
 
 
   const clearFilters =
@@ -1571,9 +1282,8 @@ function Tasks() {
                   task={
                     task
                   }
-                  subjects={
-                    subjects
-                  }
+                  subjectsById={subjectsById}
+                  subjectOptions={subjectOptions}
                   onToggle={toggleTask}
                   togglePending={pendingToggles.has(String(task._id))}
                   onUpdate={
