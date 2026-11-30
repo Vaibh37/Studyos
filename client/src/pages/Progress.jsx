@@ -42,11 +42,14 @@ import {
 
 import {
   addDays,
+  buildProgressSubjectBreakdown,
   dateKey,
   getCurrentStreak,
   getProgressPeriods,
   getRecentActivity,
+  getSubjectId,
   startOfDay,
+  sumFocusDays,
 } from "../services/progressActivity";
 
 import "../styles/progress-v2.css";
@@ -81,28 +84,6 @@ const safeDate = (
 // =========================================================
 // GENERAL HELPERS
 // =========================================================
-
-const getSubjectId = (
-  value
-) => {
-  if (!value) {
-    return "";
-  }
-
-  if (
-    typeof value ===
-    "object"
-  ) {
-    return String(
-      value._id ||
-        value.id ||
-        ""
-    );
-  }
-
-  return String(value);
-};
-
 
 const formatStudyTime = (
   seconds
@@ -787,40 +768,10 @@ function Progress() {
   // PREVIOUS WEEK
   // =======================================================
 
-  const previousWeekSeconds =
-    useMemo(() => {
-      return validSessions.reduce(
-        (
-          total,
-          session
-        ) => {
-          const day =
-            startOfDay(
-              session._date
-            );
-
-          if (
-            day <
-              previousWeekStart ||
-            day >
-              previousWeekEnd
-          ) {
-            return total;
-          }
-
-          return (
-            total +
-            session._duration
-          );
-        },
-        0
-      );
-    }, [
-      validSessions,
-      previousWeekStart,
-      previousWeekEnd,
-    ]);
-
+  const previousWeekSeconds = useMemo(
+    () => sumFocusDays(focusByDay, previousWeekStart, previousWeekEnd),
+    [focusByDay, previousWeekStart, previousWeekEnd]
+  );
 
   // =======================================================
   // TREND
@@ -1197,266 +1148,10 @@ function Progress() {
   // SUBJECT ANALYTICS
   // =======================================================
 
-  const subjectBreakdown =
-    useMemo(() => {
-      const map =
-        new Map();
-
-      subjects.forEach(
-        (
-          subject
-        ) => {
-          map.set(
-            String(
-              subject._id
-            ),
-            {
-              id:
-                String(
-                  subject._id
-                ),
-
-              name:
-                subject.name,
-
-              color:
-                subject.color ||
-                "#64748b",
-
-              focusSeconds:
-                0,
-
-              sessions:
-                0,
-
-              tasks:
-                0,
-
-              completedTasks:
-                0,
-
-              notes:
-                0,
-            }
-          );
-        }
-      );
-
-
-      const general = {
-        id:
-          "general",
-
-        name:
-          "General Study",
-
-        color:
-          "#64748b",
-
-        focusSeconds:
-          0,
-
-        sessions:
-          0,
-
-        tasks:
-          0,
-
-        completedTasks:
-          0,
-
-        notes:
-          0,
-      };
-
-
-      validSessions.forEach(
-        (
-          session
-        ) => {
-          const id =
-            getSubjectId(
-              session.subjectId
-            );
-
-          let entry =
-            id
-              ? map.get(
-                  id
-                )
-              : null;
-
-          if (
-            !entry &&
-            session.subjectName
-          ) {
-            const matchingSubject =
-              subjects.find(
-                (
-                  subject
-                ) =>
-                  subject.name
-                    ?.trim()
-                    .toLowerCase() ===
-                  session.subjectName
-                    ?.trim()
-                    .toLowerCase()
-              );
-
-            if (
-              matchingSubject
-            ) {
-              entry =
-                map.get(
-                  String(
-                    matchingSubject._id
-                  )
-                );
-            }
-          }
-
-          if (
-            !entry
-          ) {
-            general.focusSeconds +=
-              session._duration;
-
-            general.sessions +=
-              1;
-
-            return;
-          }
-
-          entry.focusSeconds +=
-            session._duration;
-
-          entry.sessions +=
-            1;
-        }
-      );
-
-
-      tasks.forEach(
-        (
-          task
-        ) => {
-          const id =
-            getSubjectId(
-              task.subjectId
-            );
-
-          const entry =
-            id
-              ? map.get(
-                  id
-                )
-              : null;
-
-          if (
-            !entry
-          ) {
-            return;
-          }
-
-          entry.tasks +=
-            1;
-
-          if (
-            task.completed
-          ) {
-            entry.completedTasks +=
-              1;
-          }
-        }
-      );
-
-
-      notes.forEach(
-        (
-          note
-        ) => {
-          const id =
-            getSubjectId(
-              note.subjectId
-            );
-
-          let entry =
-            id
-              ? map.get(
-                  id
-                )
-              : null;
-
-          if (
-            !entry &&
-            note.subjectName
-          ) {
-            const matchingSubject =
-              subjects.find(
-                (
-                  subject
-                ) =>
-                  subject.name
-                    ?.trim()
-                    .toLowerCase() ===
-                  note.subjectName
-                    ?.trim()
-                    .toLowerCase()
-              );
-
-            if (
-              matchingSubject
-            ) {
-              entry =
-                map.get(
-                  String(
-                    matchingSubject._id
-                  )
-                );
-            }
-          }
-
-          if (
-            entry
-          ) {
-            entry.notes +=
-              1;
-          }
-        }
-      );
-
-
-      const result =
-        Array.from(
-          map.values()
-        );
-
-
-      if (
-        general.focusSeconds >
-        0
-      ) {
-        result.push(
-          general
-        );
-      }
-
-
-      return result.sort(
-        (
-          first,
-          second
-        ) =>
-          second.focusSeconds -
-          first.focusSeconds
-      );
-    }, [
-      subjects,
-      validSessions,
-      tasks,
-      notes,
-    ]);
-
+  const subjectBreakdown = useMemo(
+    () => buildProgressSubjectBreakdown(subjects, validSessions, tasks, notes),
+    [subjects, validSessions, tasks, notes]
+  );
 
   const totalSubjectFocus =
     subjectBreakdown.reduce(
