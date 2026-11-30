@@ -538,6 +538,48 @@ async function journeys() {
   await a.reload({ waitUntil: "domcontentloaded" });
   await visible(button(a, "Mark " + changedTask + " as incomplete"));
   console.log("PASS task create, edit, completion and persistence");
+  // The portal's own scrolling must not remeasure its trigger. External
+  // events still move the menu, and keyboard navigation remains available.
+  const prioritySelect = exact(a, "combobox", "Filter by priority");
+  await prioritySelect.click();
+  const priorityMenu = exact(a, "listbox", "Filter by priority");
+  await visible(priorityMenu);
+  const positioning = await prioritySelect.evaluate(async trigger => {
+    const menu = document.getElementById(trigger.getAttribute("aria-controls"));
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    await frame(); await frame();
+    const measure = trigger.getBoundingClientRect;
+    const transform = trigger.style.transform;
+    let reads = 0;
+    trigger.getBoundingClientRect = function () {
+      reads++;
+      return measure.call(this);
+    };
+    try {
+      const originalTop = parseFloat(menu.style.top);
+      for (let i = 0; i < 60; i++) menu.dispatchEvent(new Event("scroll"));
+      await frame(); await frame();
+      const menuReads = reads;
+      reads = 0;
+      trigger.style.transform = "translateY(12px)";
+      for (let i = 0; i < 60; i++) window.dispatchEvent(new Event("resize"));
+      await frame(); await frame();
+      return { menuReads, outsideReads: reads, delta: parseFloat(menu.style.top) - originalTop };
+    } finally {
+      delete trigger.getBoundingClientRect;
+      trigger.style.transform = transform;
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
+  assert.equal(positioning.menuReads, 0);
+  assert.equal(positioning.outsideReads, 1);
+  assert(Math.abs(positioning.delta - 12) < 0.1, "Menu follows the moved trigger");
+  await prioritySelect.press("ArrowDown");
+  assert(await prioritySelect.getAttribute("aria-activedescendant"));
+  await prioritySelect.press("Escape");
+  await absent(priorityMenu);
+  console.log("PASS shared dropdown skips internal scroll reflows and coalesces viewport placement");
+
 
   const note = label("E2E note"), changedNote = note + " revised", body = label("Private note content");
   await go(a, "/app/notes", "Notes");
