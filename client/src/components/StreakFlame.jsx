@@ -14,6 +14,7 @@ import { ArrowRight, X } from "./icons";
 import { useLocation } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import apiRequest from "../services/api";
+import { guestStreakCheckInDelay, watchVisitStreak } from "../services/visitStreakClock";
 
 import "../styles/streak-flame.css";
 
@@ -377,87 +378,33 @@ export default function StreakFlame() {
       return;
     }
 
-    let cancelled = false;
-    let inFlight = false;
-    let lastAttemptDate = "";
-    let lastAttemptTime = 0;
-
-    async function checkIn(showCelebration = false) {
-      const today = dateKey();
-
-      if (inFlight) return;
-
-      if (
-        !showCelebration &&
-        lastAttemptDate === today &&
-        Date.now() - lastAttemptTime < 120000
-      ) {
-        return;
-      }
-
-      inFlight = true;
-      lastAttemptDate = today;
-      lastAttemptTime = Date.now();
-
-      try {
-        let result;
-
-        if (mode === "guest") {
-          result = guestCheckIn();
-        } else {
-          let timeZone = "UTC";
-
-          try {
-            timeZone =
-              Intl.DateTimeFormat().resolvedOptions()
-                .timeZone || "UTC";
-          } catch {
-            // Use UTC.
-          }
-
-          result = await apiRequest(
-            "/api/auth/streak/check-in",
-            {
-              method: "POST",
-              body: JSON.stringify({ timeZone }),
-            }
-          );
+    const stopCheckIn = watchVisitStreak({
+      async checkIn() {
+        if (mode === "guest") return guestCheckIn();
+        let timeZone = "UTC";
+        try {
+          timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        } catch {
+          // Use UTC.
         }
-
-        if (cancelled) return;
-
+        return apiRequest("/api/auth/streak/check-in", {
+          method: "POST",
+          body: JSON.stringify({ timeZone }),
+        });
+      },
+      getDelay: mode === "guest" ? () => guestStreakCheckInDelay() : undefined,
+      onSuccess(result, showCelebration) {
         setRecord(result);
         setUnavailable(false);
-
-        if (result.updated) {
-          reveal("updated");
-        } else if (showCelebration) {
-          reveal("welcome");
-        }
-      } catch (error) {
+        if (result.updated) reveal("updated");
+        else if (showCelebration) reveal("welcome");
+      },
+      onError(error, showCelebration) {
         console.error("Streak check-in failed:", error);
-
-        if (!cancelled) {
-          setUnavailable(true);
-          if (showCelebration) reveal("error");
-        }
-      } finally {
-        inFlight = false;
-      }
-    }
-
-    checkIn(true);
-
-    const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        checkIn(false);
-      }
-    };
-
-    const onRetry = () => {
-      lastAttemptTime = 0;
-      checkIn(true);
-    };
+        setUnavailable(true);
+        if (showCelebration) reveal("error");
+      },
+    });
 
     const onStorage = (event) => {
       if (
@@ -468,20 +415,10 @@ export default function StreakFlame() {
       }
     };
 
-    window.addEventListener("focus", onVisible);
     window.addEventListener("storage", onStorage);
-    window.addEventListener("studyos-streak-retry", onRetry);
-    document.addEventListener("visibilitychange", onVisible);
-
-    const interval = window.setInterval(onVisible, 60000);
-
     return () => {
-      cancelled = true;
-      window.removeEventListener("focus", onVisible);
+      stopCheckIn();
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("studyos-streak-retry", onRetry);
-      document.removeEventListener("visibilitychange", onVisible);
-      window.clearInterval(interval);
     };
   }, [ready, mode, userId, reveal]);
 
