@@ -64,7 +64,7 @@ function ProductStory() {
             <div className="marketing-product-frame marketing-walkthrough-frame">
               <img key={active.key} className="is-active"
                 src={active.image} alt={active.alt}
-                loading="lazy" decoding="async" />
+                fetchPriority={activeIndex === 0 ? "low" : "auto"} decoding="async" />
             </div>
             <p className="marketing-walkthrough-caption" aria-live="polite">{active.copy}</p>
           </div>
