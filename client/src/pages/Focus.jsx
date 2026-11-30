@@ -1,4 +1,5 @@
 import { writeFocusTimerStorage, removeFocusTimerStorage } from "../services/focusTimerTitle";
+import { focusRemainingSeconds, watchFocusCountdown } from "../services/focusCountdown";
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
@@ -1371,6 +1372,9 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
   // PERSIST TIMER
   // =======================================================
 
+  // The deadline restores running timers exactly. Do not trigger synchronous
+  // storage writes (and title-storage events) for every displayed countdown tick.
+  const persistedRemaining = status === "running" ? null : remainingSeconds;
   useEffect(() => {
     if (
       !hydrated
@@ -1394,7 +1398,9 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
 
       plannedMinutes,
 
-      remainingSeconds,
+      remainingSeconds: status === "running"
+        ? focusRemainingSeconds(targetEndAt)
+        : persistedRemaining,
 
       targetEndAt,
 
@@ -1420,7 +1426,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
     hydrated,
     status,
     plannedMinutes,
-    remainingSeconds,
+    persistedRemaining,
     targetEndAt,
     startedAt,
     activeRunId,
@@ -1563,63 +1569,15 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
   // =======================================================
 
   useEffect(() => {
-    if (
-      status !==
-        "running" ||
-      !targetEndAt
-    ) {
-      return;
-    }
-
-    const tick =
-      () => {
-        const remaining =
-          Math.max(
-            0,
-            Math.ceil(
-              (
-                targetEndAt -
-                Date.now()
-              ) /
-                1000
-            )
-          );
-
-        setRemainingSeconds(
-          remaining
-        );
-
-        if (
-          remaining <= 0 &&
-          !autoFinishLockRef.current
-        ) {
-          autoFinishLockRef.current =
-            true;
-
-          finishSessionRef.current?.(
-            true,
-            0
-          );
-        }
-      };
-
-    tick();
-
-    const interval =
-      window.setInterval(
-        tick,
-        250
-      );
-
-    return () => {
-      window.clearInterval(
-        interval
-      );
-    };
-  }, [
-    status,
-    targetEndAt,
-  ]);
+    if (status !== "running" || !targetEndAt) return;
+    return watchFocusCountdown(targetEndAt, remaining => {
+      setRemainingSeconds(remaining);
+      if (remaining <= 0 && !autoFinishLockRef.current) {
+        autoFinishLockRef.current = true;
+        finishSessionRef.current?.(true, 0);
+      }
+    });
+  }, [status, targetEndAt]);
 
 
   // =======================================================

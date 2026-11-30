@@ -585,8 +585,25 @@ async function journeys() {
   await responseFor(a, "POST", /^\/api\/study-sessions\/start$/, () => button(a, "Start focus").click());
   await visible(button(a, "Pause"));
   await a.waitForFunction(() => /^00:[0-5][0-9]$/.test(document.querySelector(".v2f-time")?.textContent || ""), undefined, { timeout: 10000 });
+  const timerKey = await a.evaluate(() => Object.keys(localStorage).find(key => key.startsWith("studyos_active_focus_timer:account:")));
+  assert(timerKey, "Running timer must have a persistent snapshot");
+  const runningSnapshot = await a.evaluate(key => localStorage.getItem(key), timerKey);
+  const displayed = Number((await a.locator(".v2f-time").textContent()).split(":").at(-1));
+  await a.waitForFunction(before => {
+    const current = document.querySelector(".v2f-time")?.textContent;
+    return /^00:[0-5][0-9]$/.test(current || "") && Number(current.split(":").at(-1)) <= before - 2;
+  }, displayed, { timeout: 10000 });
+  assert.equal(await a.evaluate(key => localStorage.getItem(key), timerKey), runningSnapshot,
+    "Ordinary countdown ticks should not rewrite the stored timer");
+  assert.match(await a.title(), /^00:[0-5][0-9] — StudyOS$/);
   await button(a, "Pause").click();
   await visible(button(a, "Resume"));
+  await a.waitForFunction(key => {
+    const saved = JSON.parse(localStorage.getItem(key) || "null");
+    const shown = document.querySelector(".v2f-time")?.textContent;
+    return saved?.status === "paused" && saved?.targetEndAt === null &&
+      saved.remainingSeconds === Number(shown?.split(":").at(-1));
+  }, timerKey);
   await a.reload({ waitUntil: "domcontentloaded" });
   await visible(button(a, "Resume"));
   // A real server-measured minute, not a forged client clock or seeded score.
