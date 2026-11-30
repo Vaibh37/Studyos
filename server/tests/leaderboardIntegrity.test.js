@@ -8,6 +8,53 @@ const express = require("express");
 const StudySession = require("../models/StudySession");
 const FocusRun = require("../models/FocusRun");
 const LeaderboardProfile = require("../models/LeaderboardProfile");
+const { findMissingLeaderboardUserIds } = require("../utils/leaderboardAccountVerification");
+
+const verifiedUsers = ids => ({ users: ids.map(({ uid }) => ({ uid })), notFound: [] });
+
+test("leaderboard account lookups overlap in bounded batches and verify every UID", async () => {
+  const uids = Array.from({ length: 701 }, (_, i) => `user-${i}`);
+  const requests = [];
+  const lookup = ids => new Promise(resolve => requests.push({ ids, resolve }));
+  const result = findMissingLeaderboardUserIds(uids, lookup);
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const finish = index => {
+    const { ids, resolve } = requests[index];
+    resolve({ users: ids.slice(1), notFound: ids.slice(0, 1) });
+  };
+  assert.deepEqual(requests.map(r => r.ids.length), [100, 100, 100]);
+  finish(2); finish(0);
+  await flush();
+  assert.equal(requests.length, 3, "Do not exceed the concurrency cap");
+  finish(1);
+  await flush();
+  assert.equal(requests.length, 6);
+  finish(4); finish(3); finish(5);
+  await flush();
+  assert.deepEqual(requests.map(r => r.ids.length), [100, 100, 100, 100, 100, 100, 100, 1]);
+  finish(7); finish(6);
+  assert.deepEqual(requests.flatMap(r => r.ids.map(({ uid }) => uid)), uids);
+  assert.deepEqual(await result, new Set(["user-0", "user-100", "user-200", "user-300", "user-400", "user-500", "user-600", "user-700"]));
+  assert.deepEqual(await findMissingLeaderboardUserIds([], () => assert.fail("empty input must not call Firebase")), new Set());
+});
+
+test("account verification rejects errors, missing, duplicate and unexpected identifiers", async () => {
+  for (const response of [
+    { users: [{ uid: "a" }], notFound: [] },
+    { users: [{ uid: "a" }], notFound: [{ uid: "a" }] },
+    { users: [{ uid: "a" }], notFound: [{ uid: "foreign" }] },
+  ]) {
+    await assert.rejects(findMissingLeaderboardUserIds(["a", "b"], async () => response), /Incomplete Firebase leaderboard lookup/);
+  }
+  const uids = Array.from({ length: 401 }, (_, i) => `user-${i}`);
+  let calls = 0;
+  await assert.rejects(findMissingLeaderboardUserIds(uids, async ids => {
+    calls++;
+    if (ids[0].uid === "user-100") throw new Error("Firebase unavailable");
+    return { users: ids.slice(1), notFound: ids.slice(0, 1) };
+  }), /Firebase unavailable/);
+  assert.equal(calls, 3, "Do not launch subsequent waves after a failed lookup");
+});
 
 test("Focus ranking requires per-user server-timed, one-use sessions and rejects forged durations", async () => {
   if (process.env.STUDYOS_TEST_MONGO_URI !== "mongodb://127.0.0.1:27017/studyos_security_ci") {
@@ -25,9 +72,10 @@ test("Focus ranking requires per-user server-timed, one-use sessions and rejects
     req.user = { uid: token, name: token };
     next();
   };
+  let lookupUsers = verifiedUsers;
   const fakeAdmin = {
     async getUsers(ids) {
-      return { users: ids.map(({ uid }) => ({ uid })), notFound: [] };
+      return lookupUsers(ids);
     },
   };
 
@@ -229,6 +277,41 @@ test("Focus ranking requires per-user server-timed, one-use sessions and rejects
     assert.equal(await loadDeskProgress(owner), 1);
     assert.equal(await loadDeskProgress("desk-fixture"), 10);
     assert.equal(await loadDeskProgress(other), 2);
+
+    // A failure in a later wave must not publish partial ranks or delete an
+    // account confirmed missing in an earlier wave. Successful requests still
+    // prune only public, confirmed-missing profiles.
+    const extraProfiles = Array.from({ length: 304 }, (_, i) => ({ userId: `public-fixture-${i}`, displayName: `Public ${i}`, isPublic: true }));
+    await LeaderboardProfile.insertMany([...extraProfiles, { userId: "private-fixture", displayName: "Private", isPublic: false }]);
+    let calls = 0;
+    let orphan;
+    lookupUsers = async ids => {
+      calls++;
+      if (calls === 4) throw new Error("Fixture Firebase lookup failure");
+      if (calls === 1) orphan = ids.find(({ uid }) => uid !== owner).uid;
+      const result = verifiedUsers(ids);
+      result.notFound = result.users.filter(({ uid }) => uid === orphan);
+      result.users = result.users.filter(({ uid }) => uid !== orphan);
+      return result;
+    };
+    const failedRanking = await call(owner, "/api/leaderboard");
+    assert.equal(failedRanking.status, 500);
+    assert.equal(failedRanking.body.leaderboard, undefined);
+    assert.equal(calls, 4);
+    assert.equal(await LeaderboardProfile.countDocuments({ userId: orphan }), 1);
+    const checked = [];
+    lookupUsers = async ids => {
+      checked.push(...ids.map(({ uid }) => uid));
+      return { users: ids.filter(({ uid }) => uid !== orphan), notFound: ids.filter(({ uid }) => uid === orphan) };
+    };
+    const updatedRanking = await call(owner, "/api/leaderboard");
+    assert.equal(updatedRanking.status, 200);
+    assert.equal(updatedRanking.body.leaderboard.length, 304);
+    assert.equal(checked.length, 305);
+    assert.equal(new Set(checked).size, 305);
+    assert.ok(!checked.includes("private-fixture"));
+    assert.equal(await LeaderboardProfile.countDocuments({ userId: orphan }), 0);
+    assert.equal(await LeaderboardProfile.countDocuments({ userId: "private-fixture" }), 1);
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise(resolve => server.close(resolve));

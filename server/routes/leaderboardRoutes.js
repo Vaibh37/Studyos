@@ -35,6 +35,7 @@ const {
 );
 
 const { leaderboardActivityFilters } = require("../utils/leaderboardActivityFilters");
+const { findMissingLeaderboardUserIds } = require("../utils/leaderboardAccountVerification");
 
 const router =
   express.Router();
@@ -112,26 +113,10 @@ const getActiveLeaderboardProfiles = async () => {
     })
     .lean();
 
-  const missingUserIds = new Set();
-
-  for (let i = 0; i < storedProfiles.length; i += 100) {
-    const batch = storedProfiles.slice(i, i + 100);
-
-    const result = await firebaseAdminAuth.getUsers(
-      batch.map((profile) => ({ uid: profile.userId }))
-    );
-
-    if (
-      result.users.length + result.notFound.length !==
-      batch.length
-    ) {
-      throw new Error("Incomplete Firebase leaderboard lookup");
-    }
-
-    for (const user of result.notFound) {
-      missingUserIds.add(user.uid);
-    }
-  }
+  const missingUserIds = await findMissingLeaderboardUserIds(
+    storedProfiles.map(profile => profile.userId),
+    identifiers => firebaseAdminAuth.getUsers(identifiers)
+  );
 
   if (missingUserIds.size === 0) {
     return storedProfiles;
