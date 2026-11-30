@@ -640,11 +640,61 @@ async function journeys() {
   await composer(b).fill(first);
   await button(b, "Send message").click();
   await visible(a.locator(".chats-message-viewport").getByText(first, { exact: true }));
+  // Count formatting work on the actual rendered chat, not a time-based
+  // assertion. Typing must not re-render already-loaded message rows.
+  await a.evaluate(() => {
+    const original = Date.prototype.toLocaleTimeString;
+    const probe = { calls: 0, restore: () => { Date.prototype.toLocaleTimeString = original; } };
+    window.__studyosChatFormatProbe = probe;
+    Date.prototype.toLocaleTimeString = function (locale, options) {
+      if (options?.hour === "2-digit" && options?.minute === "2-digit") probe.calls++;
+      return original.call(this, locale, options);
+    };
+  });
+  try {
+    const draft = "Memoized chat draft";
+    await composer(a).pressSequentially(draft);
+    assert.equal(await composer(a).inputValue(), draft);
+    const calls = await a.evaluate(() => window.__studyosChatFormatProbe.calls);
+    assert(calls <= 2, "Unchanged messages were reformatted during typing: " + calls);
+    console.log("PASS chat composer updates preserve rendered messages; " + calls + " timestamp formats for " + draft.length + " characters");
+  } finally {
+    await a.evaluate(() => {
+      window.__studyosChatFormatProbe.restore();
+      delete window.__studyosChatFormatProbe;
+    });
+    await composer(a).fill("");
+  }
+
+  const sourceRow = a.locator(".chats-message-block").filter({ hasText: first });
+  const sourceId = await sourceRow.getAttribute("data-message-id");
+  const source = page => page.locator(`[data-message-id="${sourceId}"]`);
+  const options = button(source(a), "Message options");
+  await options.click();
+  await visible(button(a, "React with 👍"));
+  assert.equal(await options.getAttribute("aria-expanded"), "true");
+  await options.click();
+  await absent(button(a, "React with 👍"));
+  assert.equal(await options.getAttribute("aria-expanded"), "false");
+  await options.click();
+  await button(a, "React with 👍").click();
+  await visible(button(source(a), "👍 reaction, 1"));
+  await visible(button(source(b), "👍 reaction, 1"));
+  await button(source(a), "👍 reaction, 1").click();
+  await absent(button(source(a), "👍 reaction, 1"));
+  await absent(button(source(b), "👍 reaction, 1"));
+
+  await options.click();
+  await button(a, "Reply").click();
   const second = label("Alice live reply");
   await composer(a).fill(second);
   await button(a, "Send message").click();
   await visible(b.locator(".chats-message-viewport").getByText(second, { exact: true }));
-  console.log("PASS two-user live Socket.IO chat in both directions");
+  const reply = b.locator(".chats-message-block").filter({ hasText: second });
+  await visible(reply.locator(".chats-message-reply-quote").getByText(first, { exact: true }));
+  await reply.locator(".chats-message-reply-quote").click();
+  await b.waitForFunction(id => document.querySelector(`[data-message-id="${id}"]`)?.classList.contains("is-reply-target"), sourceId);
+  console.log("PASS two-user live Socket.IO chat, message menu, reaction toggles and reply navigation");
 
   const bytes = Buffer.from(label("StudyOS local file bytes") + "\n");
   const file = "studyos-e2e.txt";

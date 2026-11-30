@@ -1,6 +1,7 @@
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -10,7 +11,6 @@ import {
 import {
   ArrowDown,
   ChevronLeft,
-  Ellipsis,
   Maximize2,
   MessageCircle,
   Minimize2,
@@ -46,7 +46,8 @@ import {
 
 import ChatAttachmentButton from "../components/chat/ChatAttachmentButton";
 
-import ChatAttachmentCard from "../components/chat/ChatAttachmentCard";
+import ChatMessageRow from "../components/chat/ChatMessageRow";
+import { getInitial, getReplyPreviewText, REACTION_OPTIONS } from "../services/chatMessagePresentation";
 
 import {
   connectSocket,
@@ -63,191 +64,6 @@ import "../styles/community-clean.css";
 // =========================================================
 // HELPERS
 // =========================================================
-
-const getInitial = (value) => {
-  const text = String(
-    value || "S"
-  ).trim();
-
-  return (
-    text
-      .charAt(0)
-      .toUpperCase() || "S"
-  );
-};
-
-
-const formatMessageTime = (value) => {
-  const date =
-    new Date(value);
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return "";
-  }
-
-  return date.toLocaleTimeString(
-    undefined,
-    {
-      hour: "2-digit",
-      minute: "2-digit",
-    }
-  );
-};
-
-
-const formatDayLabel = (value) => {
-  const date =
-    new Date(value);
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return "";
-  }
-
-  const today =
-    new Date();
-
-  const yesterday =
-    new Date();
-
-  yesterday.setDate(
-    today.getDate() - 1
-  );
-
-  const sameDay = (
-    first,
-    second
-  ) =>
-    first.getFullYear() ===
-      second.getFullYear() &&
-    first.getMonth() ===
-      second.getMonth() &&
-    first.getDate() ===
-      second.getDate();
-
-  if (
-    sameDay(
-      date,
-      today
-    )
-  ) {
-    return "Today";
-  }
-
-  if (
-    sameDay(
-      date,
-      yesterday
-    )
-  ) {
-    return "Yesterday";
-  }
-
-  return date.toLocaleDateString(
-    undefined,
-    {
-      day: "numeric",
-      month: "short",
-
-      year:
-        date.getFullYear() ===
-        today.getFullYear()
-          ? undefined
-          : "numeric",
-    }
-  );
-};
-
-
-const isSameMessageDay = (
-  first,
-  second
-) => {
-  if (
-    !first ||
-    !second
-  ) {
-    return false;
-  }
-
-  const firstDate =
-    new Date(first);
-
-  const secondDate =
-    new Date(second);
-
-  return (
-    firstDate.getFullYear() ===
-      secondDate.getFullYear() &&
-    firstDate.getMonth() ===
-      secondDate.getMonth() &&
-    firstDate.getDate() ===
-      secondDate.getDate()
-  );
-};
-
-
-const shouldShowSender = (
-  current,
-  previous
-) => {
-  if (!previous) {
-    return true;
-  }
-
-  if (
-    String(
-      current.userId
-    ) !==
-    String(
-      previous.userId
-    )
-  ) {
-    return true;
-  }
-
-  if (
-    current.isUnsent ||
-    previous.isUnsent
-  ) {
-    return true;
-  }
-
-  const currentTime =
-    new Date(
-      current.createdAt
-    ).getTime();
-
-  const previousTime =
-    new Date(
-      previous.createdAt
-    ).getTime();
-
-  if (
-    !Number.isFinite(
-      currentTime
-    ) ||
-    !Number.isFinite(
-      previousTime
-    )
-  ) {
-    return true;
-  }
-
-  return (
-    currentTime -
-      previousTime >
-    5 * 60 * 1000
-  );
-};
-
 
 const mergeMessages = (
   current,
@@ -295,266 +111,6 @@ const mergeMessages = (
     .slice(-250);
 };
 
-
-// =========================================================
-// REACTIONS
-// =========================================================
-
-const REACTION_OPTIONS = [
-  "\u{1F44D}",
-  "\u2764\uFE0F",
-  "\u{1F602}",
-  "\u{1F525}",
-  "\u{1F389}",
-  "\u{1F440}",
-];
-
-
-const getReactionGroups =
-  (
-    reactions,
-    currentUserId
-  ) => {
-    if (
-      !Array.isArray(
-        reactions
-      ) ||
-      reactions.length ===
-        0
-    ) {
-      return [];
-    }
-
-
-    const grouped =
-      new Map();
-
-
-    reactions.forEach(
-      (
-        reaction
-      ) => {
-        const emoji =
-          String(
-            reaction?.emoji ||
-              ""
-          ).trim();
-
-
-        if (!emoji) {
-          return;
-        }
-
-
-        if (
-          !grouped.has(
-            emoji
-          )
-        ) {
-          grouped.set(
-            emoji,
-            {
-              emoji,
-
-              count:
-                0,
-
-              reactedByMe:
-                false,
-
-              names:
-                [],
-            }
-          );
-        }
-
-
-        const group =
-          grouped.get(
-            emoji
-          );
-
-
-        group.count +=
-          1;
-
-
-        if (
-          String(
-            reaction?.userId ||
-              ""
-          ) ===
-          String(
-            currentUserId ||
-              ""
-          )
-        ) {
-          group.reactedByMe =
-            true;
-        }
-
-
-        const name =
-          String(
-            reaction?.displayName ||
-              ""
-          ).trim();
-
-
-        if (
-          name &&
-          !group.names.includes(
-            name
-          )
-        ) {
-          group.names.push(
-            name
-          );
-        }
-      }
-    );
-
-
-    const optionOrder =
-      new Map(
-        REACTION_OPTIONS.map(
-          (
-            emoji,
-            index
-          ) => [
-            emoji,
-            index,
-          ]
-        )
-      );
-
-
-    return [
-      ...grouped.values(),
-    ].sort(
-      (
-        first,
-        second
-      ) => {
-        const firstOrder =
-          optionOrder.has(
-            first.emoji
-          )
-            ? optionOrder.get(
-                first.emoji
-              )
-            : 999;
-
-        const secondOrder =
-          optionOrder.has(
-            second.emoji
-          )
-            ? optionOrder.get(
-                second.emoji
-              )
-            : 999;
-
-
-        return (
-          firstOrder -
-          secondOrder
-        );
-      }
-    );
-  };
-
-
-const getReplyPreviewText =
-  (
-    message
-  ) => {
-    const safeMessage =
-      message &&
-      typeof message ===
-        "object"
-        ? message
-        : {};
-
-    const text =
-      String(
-        safeMessage.message ||
-          ""
-      ).trim();
-
-    if (text) {
-      return text;
-    }
-
-    const attachments =
-      Array.isArray(
-        safeMessage.attachments
-      )
-        ? safeMessage.attachments
-        : [];
-
-    const attachmentCount =
-      attachments.length > 0
-        ? attachments.length
-        : Number(
-            safeMessage.attachmentCount ||
-              0
-          );
-
-    const firstAttachmentName =
-      String(
-        attachments[0]?.fileName ||
-          safeMessage.firstAttachmentName ||
-          ""
-      ).trim();
-
-    if (attachmentCount > 0) {
-      if (firstAttachmentName) {
-        return attachmentCount > 1
-          ? `${firstAttachmentName} +${attachmentCount - 1}`
-          : firstAttachmentName;
-      }
-
-      return attachmentCount === 1
-        ? "Attachment"
-        : `${attachmentCount} attachments`;
-    }
-
-    if (
-      safeMessage.messageId
-    ) {
-      return "Message unavailable";
-    }
-
-    return "Message";
-  };
-
-// =========================================================
-// CHATS
-// =========================================================
-
-function ChatMemberAvatar({ src, name }) {
-  const [failed, setFailed] = useState(false);
-
-  if (!src || failed) {
-    return (
-      <span
-        className="chats-message-avatar fallback"
-        aria-hidden="true"
-      >
-        {getInitial(name)}
-      </span>
-    );
-  }
-
-  return (
-    <img
-      className="chats-message-avatar"
-      src={src}
-      alt=""
-      onError={() => setFailed(true)}
-    />
-  );
-}
 
 function Chats() {
   const {
@@ -1280,7 +836,7 @@ function Chats() {
   // FLOATING MESSAGE MENU
   // =======================================================
 
-  const openMessageMenu =
+  const openMessageMenu = useCallback(
     (
       event,
       message,
@@ -1327,38 +883,15 @@ function Chats() {
             gap
         );
 
-      const currentMessageId =
-        String(
-          messageMenu?.message?._id ||
-          ""
-        );
-
-      const nextMessageId =
-        String(
-          message?._id ||
-          ""
-        );
-
-      if (
-        currentMessageId &&
-        currentMessageId ===
-          nextMessageId
-      ) {
-        setMessageMenu(
-          null
-        );
-
-        return;
-      }
-
-      setMessageMenu({
-        message,
-        isYou,
-        bottom,
-        left,
+      const nextMessageId = String(message?._id || "");
+      setMessageMenu(current => {
+        const currentMessageId = String(current?.message?._id || "");
+        return currentMessageId && currentMessageId === nextMessageId
+          ? null
+          : { message, isYou, bottom, left };
       });
-    };
-
+    }, []
+  );
 
   useEffect(
     () => {
@@ -3281,7 +2814,7 @@ function Chats() {
   // REACTIONS
   // =======================================================
 
-  const handleReactionToggle =
+  const handleReactionToggle = useCallback(
     async (
       messageId,
       emoji
@@ -3314,8 +2847,8 @@ function Chats() {
 
 
       setError("");
-    };
-
+    }, [toggleReaction]
+  );
 
   // =======================================================
   // ATTACHMENT UPLOADED
@@ -4313,7 +3846,7 @@ function Chats() {
   // MESSAGE ACTIONS
   // =======================================================
 
-  const jumpToReplySource =
+  const jumpToReplySource = useCallback(
     async (
       messageId
     ) => {
@@ -4481,7 +4014,8 @@ function Chats() {
             "Original message is unavailable."
         );
       }
-    };
+    }, [selectedGroupId, isGuest]
+  );
 
   const startReply =
     (
@@ -4717,6 +4251,10 @@ function Chats() {
   // =======================================================
   // UI
   // =======================================================
+
+  // Date labels still roll over when another render occurs after local midnight.
+  const messageTodayStart = new Date().setHours(0, 0, 0, 0);
+  const openMenuMessageId = String(messageMenu?.message?._id || "");
 
   return (
     <div
@@ -5213,388 +4751,25 @@ function Chats() {
                       className="chats-message-list"
                     >
 
-                      {messages.map(
-                        (
-                          chatMessage,
-                          index
-                        ) => {
-                          const previous =
-                            index >
-                            0
-                              ? messages[
-                                  index -
-                                    1
-                                ]
-                              : null;
-
-                          const showDay =
-                            !previous ||
-                            !isSameMessageDay(
-                              chatMessage.createdAt,
-                              previous.createdAt
-                            );
-
-                          const showSender =
-                            shouldShowSender(
-                              chatMessage,
-                              previous
-                            );
-
-                          const isYou =
-                            String(
-                              chatMessage.userId
-                            ) ===
-                            String(
-                              firebaseUser?.uid
-                            );
-
-                          const senderName =
-                            isYou
-                              ? "You"
-                              : chatMessage.displayName ||
-                                "Student";
-
-                          const messageId =
-                            String(
-                              chatMessage._id
-                            );
-
-                          const actioning =
-                            actioningMessageId ===
-                            messageId;
-
-                          const menuOpen =
-                            String(
-                              messageMenu?.message?._id ||
-                                ""
-                            ) ===
-                            messageId;
-
-
-                          const replySenderName =
-                            String(
-                              chatMessage.replyTo?.userId ||
-                                ""
-                            ) ===
-                            String(
-                              firebaseUser?.uid ||
-                                ""
-                            )
-                              ? "You"
-                              : chatMessage.replyTo?.displayName ||
-                                "Student";
-
-
-                          const replyPreview =
-                            getReplyPreviewText(
-                              chatMessage.replyTo
-                            );
-
-                          const reactionGroups =
-                            getReactionGroups(
-                              chatMessage.reactions,
-                              firebaseUser?.uid
-                            );
-
-
-                          return (
-                            <div
-                              className="chats-message-block"
-                              key={
-                                chatMessage._id
-                              }
-                              data-message-id={
-                                messageId
-                              }
-                            >
-
-                              {showDay && (
-
-                                <div className="chats-day-divider">
-
-                                  <span>
-                                    {formatDayLabel(
-                                      chatMessage.createdAt
-                                    )}
-                                  </span>
-
-                                </div>
-
-                              )}
-
-
-                              <div
-                                className={`chats-message-row ${
-                                  isYou
-                                    ? "is-you"
-                                    : ""
-                                } ${
-                                  showSender
-                                    ? "is-group-start"
-                                    : "is-group-continuation"
-                                } ${
-                                  chatMessage.isUnsent
-                                    ? "is-unsent"
-                                    : ""
-                                }`}
-                              >
-
-                                <div className="chats-message-avatar-slot">
-
-                                  {showSender && (
-                                    <ChatMemberAvatar
-                                      key={chatMessage.picture || "fallback"}
-                                      src={chatMessage.picture}
-                                      name={senderName}
-                                    />
-                                  )}
-
-                                </div>
-
-
-                                <div className="chats-message-content">
-
-                                  {showSender && (
-
-                                    <div className="chats-message-meta">
-
-                                      <strong>
-                                        {senderName}
-                                      </strong>
-
-                                      <span>
-                                        {formatMessageTime(
-                                          chatMessage.createdAt
-                                        )}
-                                      </span>
-
-                                    </div>
-
-                                  )}
-
-
-                                  {chatMessage.isUnsent ? (
-
-                                    <div className="chats-message-bubble chats-unsent-message">
-
-                                      <Undo2
-                                        size={13}
-                                      />
-
-                                      <span>
-                                        This message was unsent
-                                      </span>
-
-                                    </div>
-
-                                  ) : (
-
-                                    <>
-  {chatMessage.replyTo && (
-  <div
-    className="chats-message-reply-quote"
-    role="button"
-    tabIndex={0}
-    title="Jump to original message"
-    onClick={() =>
-      jumpToReplySource(
-        chatMessage.replyTo?.messageId
-      )
-    }
-    onKeyDown={(
-      event
-    ) => {
-      if (
-        event.key ===
-          "Enter" ||
-        event.key ===
-          " "
-      ) {
-        event.preventDefault();
-
-        jumpToReplySource(
-          chatMessage.replyTo?.messageId
-        );
-      }
-    }}
-  >
-    <strong>
-      {replySenderName}
-    </strong>
-
-    <span>
-      {replyPreview}
-    </span>
-  </div>
-)}
-
-  {chatMessage.message && (
-    <div className="chats-message-bubble">
-      {chatMessage.message}
-    </div>
-  )}
-
-
-  {Array.isArray(
-    chatMessage.attachments
-  ) &&
-    chatMessage.attachments.length >
-      0 && (
-
-    <div className="chats-message-attachments">
-
-      {chatMessage.attachments.map(
-        (
-          attachment,
-          attachmentIndex
-        ) => (
-
-          <ChatAttachmentCard
-            key={
-              attachment.storageKey ||
-              `${messageId}-${attachmentIndex}`
-            }
-            groupId={
-              String(
-                chatMessage.groupId ||
-                  selectedGroupId
-              )
-            }
-            messageId={
-              messageId
-            }
-            attachment={
-              attachment
-            }
-          />
-
-        )
-      )}
-
-    </div>
-
-  )}
-</>
-
-                                  )}
-
-
-                                  {!chatMessage.isUnsent &&
-                                    reactionGroups.length >
-                                      0 && (
-
-                                    <div className="chats-message-reactions">
-
-                                      {reactionGroups.map(
-                                        (
-                                          reaction
-                                        ) => (
-
-                                          <button
-                                            key={
-                                              reaction.emoji
-                                            }
-                                            type="button"
-                                            className={`chats-reaction-pill ${
-                                              reaction.reactedByMe
-                                                ? "is-mine"
-                                                : ""
-                                            }`}
-                                            onClick={() =>
-                                              handleReactionToggle(
-                                                messageId,
-                                                reaction.emoji
-                                              )
-                                            }
-                                            title={
-                                              reaction.names.length >
-                                              0
-                                                ? reaction.names.join(
-                                                    ", "
-                                                  )
-                                                : "React"
-                                            }
-                                            aria-label={`${reaction.emoji} reaction, ${reaction.count}`}
-                                          >
-
-                                            <span className="chats-reaction-emoji">
-                                              {reaction.emoji}
-                                            </span>
-
-                                            <span className="chats-reaction-count">
-                                              {reaction.count}
-                                            </span>
-
-                                          </button>
-
-                                        )
-                                      )}
-
-                                    </div>
-
-                                  )}
-
-
-                                  {isYou &&
-                                    messageId ===
-                                      latestOwnMessageId &&
-                                    seenLabel && (
-
-                                    <div className="chats-read-receipt">
-                                      {seenLabel}
-                                    </div>
-
-                                  )}
-
-                                </div>
-
-
-                                {!chatMessage.isUnsent && (
-
-                                  <button
-                                    type="button"
-                                    className={`chats-message-more ${
-                                      menuOpen
-                                        ? "is-open"
-                                        : ""
-                                    }`}
-                                    onPointerDown={(
-                                      event
-                                    ) =>
-                                      event.stopPropagation()
-                                    }
-                                    onClick={(
-                                      event
-                                    ) =>
-                                      openMessageMenu(
-                                        event,
-                                        chatMessage,
-                                        isYou
-                                      )
-                                    }
-                                    aria-label="Message options"
-                                    aria-expanded={
-                                      menuOpen
-                                    }
-                                    disabled={
-                                      actioning
-                                    }
-                                  >
-
-                                    <Ellipsis
-                                      size={16}
-                                    />
-
-                                  </button>
-
-                                )}
-
-                              </div>
-
-                            </div>
-                          );
-                        }
-                      )}
+                      {messages.map((chatMessage, index) => {
+                        const messageId = String(chatMessage._id);
+                        return (
+                          <ChatMessageRow
+                            key={chatMessage._id}
+                            chatMessage={chatMessage}
+                            previous={index > 0 ? messages[index - 1] : null}
+                            currentUserId={firebaseUser?.uid}
+                            selectedGroupId={selectedGroupId}
+                            todayStart={messageTodayStart}
+                            actioning={actioningMessageId === messageId}
+                            menuOpen={openMenuMessageId === messageId}
+                            seenLabel={messageId === latestOwnMessageId ? seenLabel : ""}
+                            onJumpToReply={jumpToReplySource}
+                            onReactionToggle={handleReactionToggle}
+                            onOpenMenu={openMessageMenu}
+                          />
+                        );
+                      })}
 
                     </div>
 
