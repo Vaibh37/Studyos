@@ -870,6 +870,31 @@ async function journeys() {
   assert.equal(await button(b, "Download " + file).count(), 1, "Retry created duplicate attachments");
   console.log("PASS interrupted signed upload, retained file, manual retry, one delivery, byte-for-byte download and persisted chat history");
 
+  // Real image signing and lazy preview loading through the private chat
+  // scrollport, including keyboard-friendly lightbox dismissal.
+  const imageFile = "studyos-e2e-image.png";
+  const imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX3sAAAAASUVORK5CYII=", "base64");
+  await a.locator('input[type="file"]').setInputFiles({ name: imageFile, mimeType: "image/png", buffer: imageBytes });
+  const imageFinalized = await responseFor(a, "POST", /^\/api\/groups\/[^/]+\/attachments\/finalize$/, () => button(a, "Send message").click());
+  assert.equal((await imageFinalized.json()).message.attachments[0].fileName, imageFile);
+  const imagePreview = button(b, "Open " + imageFile + " preview");
+  await visible(imagePreview);
+  await imagePreview.scrollIntoViewIfNeeded();
+  await b.waitForFunction(name => {
+    const image = [...document.querySelectorAll(".chats-attachment-preview img")].find(el => el.alt === name);
+    return image?.complete && image.naturalWidth === 1;
+  }, imageFile);
+  await imagePreview.focus();
+  await imagePreview.press("Enter");
+  const imageDialog = exact(b, "dialog", imageFile);
+  await visible(imageDialog);
+  await visible(imageDialog.getByRole("img", { name: imageFile, exact: true }));
+  await b.keyboard.press("Escape");
+  await absent(imageDialog);
+  assert.equal(await imagePreview.evaluate(el => document.activeElement === el), true, "Lightbox restores preview focus");
+  console.log("PASS near-viewport signed image preview, keyboard lightbox and Escape focus restoration");
+
+
   // Study Rooms use the real verified Focus run and authenticated socket.
   await Promise.all([go(a, "/app/study-rooms", "Study Rooms"), go(b, "/app/study-rooms", "Study Rooms")]);
   const directoryGroup = page => page.getByRole("button", { name: new RegExp(group) });

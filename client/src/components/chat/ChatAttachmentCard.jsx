@@ -1,6 +1,7 @@
 import DialogSurface from "../DialogSurface";
 ﻿import {
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -21,6 +22,7 @@ import {
   formatAttachmentSize,
   getGroupAttachmentDownloadUrl,
 } from "../../services/groupAttachmentData";
+import { observeChatPreview } from "../../services/chatPreviewVisibility.js";
 
 
 // =========================================================
@@ -83,6 +85,11 @@ function ChatAttachmentCard({
   messageId,
   attachment,
 }) {
+  const previewRef = useRef(null);
+  const requestedPreview = useRef(null);
+  const requestPreview = useRef(null);
+  const openWhenReady = useRef(false);
+
   const [
     previewUrl,
     setPreviewUrl,
@@ -200,111 +207,88 @@ function ChatAttachmentCard({
 
 
   // =======================================================
-  // IMAGE PREVIEW URL
+  // IMAGE PREVIEW URL (visibility-gated; explicit activation and retries
+  // still get a fresh authorized URL)
   // =======================================================
 
-  useEffect(
-    () => {
-      let active =
-        true;
+  useEffect(() => {
+    let active = true;
+    let activated = false;
+    let stopWatching = () => {};
+    const storageKey = attachment?.storageKey;
+    if (!groupId || !messageId || !storageKey || !imageAttachment) {
+      requestedPreview.current = null;
+      openWhenReady.current = false;
+      setPreviewUrl("");
+      setPreviewLoading(false);
+      return;
+    }
 
-
-      if (
-        !groupId ||
-        !messageId ||
-        !attachment?.storageKey ||
-        !imageAttachment
-      ) {
-        setPreviewUrl(
-          ""
-        );
-
-        return () => {};
-      }
-
-
-      const loadPreview =
-        async () => {
-          try {
-            setPreviewLoading(
-              true
-            );
-
-            setFailedPreview(
-              false
-            );
-
-
-            const response =
-              await getGroupAttachmentDownloadUrl({
-                groupId,
-
-                messageId,
-
-                storageKey:
-                  attachment.storageKey,
-              });
-
-
-            if (
-              active
-            ) {
-              setPreviewUrl(
-                response.downloadUrl
-              );
-            }
-          } catch (
-            error
-          ) {
-            console.error(
-              "Attachment preview failed:",
-              error
-            );
-
-
-            if (
-              active
-            ) {
-              setFailedPreview(
-                true
-              );
-
-              setPreviewUrl(
-                ""
-              );
-            }
-          } finally {
-            if (
-              active
-            ) {
-              setPreviewLoading(
-                false
-              );
-            }
+    const key = JSON.stringify([groupId, messageId, storageKey, attachment?.mimeType]);
+    const loadPreview = async () => {
+      try {
+        setPreviewLoading(true);
+        setFailedPreview(false);
+        const response = await getGroupAttachmentDownloadUrl({ groupId, messageId, storageKey });
+        if (active) {
+          setPreviewUrl(response.downloadUrl);
+          if (openWhenReady.current) {
+            openWhenReady.current = false;
+            setPortalHost(document.fullscreenElement || document.body);
+            setPreviewOpen(true);
           }
-        };
+        }
+      } catch (error) {
+        console.error("Attachment preview failed:", error);
+        if (active) {
+          openWhenReady.current = false;
+          setFailedPreview(true);
+          setPreviewUrl("");
+        }
+      } finally {
+        if (active) setPreviewLoading(false);
+      }
+    };
+
+    const activate = () => {
+      if (!active || activated) return;
+      activated = true;
+      stopWatching();
+      requestedPreview.current = key;
+      void loadPreview();
+    };
+    requestPreview.current = activate;
+
+    if (requestedPreview.current === key) {
+      // Recover an expired or failed image URL without waiting for visibility
+      // again (the lightbox may be open).
+      activate();
+    } else {
+      requestedPreview.current = null;
+      openWhenReady.current = false;
+      setPreviewUrl("");
+      setPreviewLoading(false);
+      setFailedPreview(false);
+      setPreviewRetryCount(0);
+      setPreviewOpen(false);
+      stopWatching = observeChatPreview(previewRef.current, activate);
+    }
+    return () => {
+      active = false;
+      stopWatching();
+      requestPreview.current = null;
+      openWhenReady.current = false;
+    };
+  }, [
+    groupId,
+    messageId,
+    attachment?.storageKey,
+    attachment?.mimeType,
+    imageAttachment,
+    previewRefreshKey,
+  ]);
 
 
-      loadPreview();
-
-
-      return () => {
-        active =
-          false;
-      };
-    },
-    [
-      groupId,
-      messageId,
-      attachment?.storageKey,
-      attachment?.mimeType,
-      imageAttachment,
-      previewRefreshKey,
-    ]
-  );
-
-
-  // =======================================================
   // =======================================================
   // PREVIEW URL RECOVERY
   // =======================================================
@@ -433,26 +417,16 @@ function ChatAttachmentCard({
   // OPEN / CLOSE PREVIEW
   // =======================================================
 
-  const openPreview =
-    () => {
-      if (
-        !previewUrl ||
-        failedPreview
-      ) {
-        return;
-      }
-
-
-      setPortalHost(
-        document.fullscreenElement ||
-          document.body
-      );
-
-
-      setPreviewOpen(
-        true
-      );
-    };
+  const openPreview = () => {
+    if (failedPreview) return;
+    if (!previewUrl || previewLoading) {
+      openWhenReady.current = true;
+      requestPreview.current?.();
+      return;
+    }
+    setPortalHost(document.fullscreenElement || document.body);
+    setPreviewOpen(true);
+  };
 
 
   const closePreview =
@@ -664,51 +638,37 @@ function ChatAttachmentCard({
         }`}
       >
         {imageAttachment && (
-          <div className="chats-attachment-preview">
-            {previewLoading ? (
-              <div className="chats-attachment-preview-state">
-                <LoaderCircle
-                  size={20}
-                  className="chats-attachment-spinner"
-                />
-              </div>
-            ) : previewUrl &&
-              !failedPreview ? (
+          <div ref={previewRef} className="chats-attachment-preview">
+            {failedPreview && !previewLoading ? (
+              <div className="chats-attachment-preview-state"><FileImage size={22} /></div>
+            ) : (
               <button
                 type="button"
                 className="chats-attachment-preview-button"
-                onClick={
-                  openPreview
-                }
-                aria-label={`Open ${
-                  attachment?.fileName ||
-                  "image"
-                } preview`}
+                onFocus={() => requestPreview.current?.()}
+                onBlur={() => { openWhenReady.current = false; }}
+                onKeyDown={event => { if (event.key === "Escape") openWhenReady.current = false; }}
+                onClick={openPreview}
+                aria-label={`Open ${attachment?.fileName || "image"} preview`}
+                aria-busy={previewLoading || undefined}
                 title="Open image"
               >
-                <img
-                  src={
-                    previewUrl
-                  }
-                  alt={
-                    attachment?.fileName ||
-                    "Chat attachment"
-                  }
-                  loading="lazy"
-                  onLoad={
-                    handlePreviewImageLoad
-                  }
-                  onError={
-                    handlePreviewImageError
-                  }
-                />
+                {previewLoading ? (
+                  <span className="chats-attachment-preview-state">
+                    <LoaderCircle size={20} className="chats-attachment-spinner" />
+                  </span>
+                ) : previewUrl ? (
+                  <img
+                    src={previewUrl}
+                    alt={attachment?.fileName || "Chat attachment"}
+                    loading="lazy"
+                    onLoad={handlePreviewImageLoad}
+                    onError={handlePreviewImageError}
+                  />
+                ) : (
+                  <span className="chats-attachment-preview-state"><FileImage size={22} /></span>
+                )}
               </button>
-            ) : (
-              <div className="chats-attachment-preview-state">
-                <FileImage
-                  size={22}
-                />
-              </div>
             )}
           </div>
         )}
