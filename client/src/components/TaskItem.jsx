@@ -1,7 +1,6 @@
 import DialogSurface from "./DialogSurface";
 import {
   useEffect,
-  useMemo,
   useState,
 } from "react";
 
@@ -24,54 +23,15 @@ import {
 import StudyDatePicker from "./StudyDatePicker";
 import StudySelect from "./StudySelect";
 import StudyTimePicker from "./StudyTimePicker";
+import {
+  getTaskDateKey as getDateKey,
+  getTaskSubjectId as getSubjectId,
+  normalizeTaskPriority as normalizePriority,
+} from "../services/taskLibrary";
 
 // =========================================================
 // HELPERS
 // =========================================================
-
-const getSubjectId = (
-  value
-) => {
-  if (!value) {
-    return "";
-  }
-
-  if (
-    typeof value ===
-    "object"
-  ) {
-    return String(
-      value._id ||
-        value.id ||
-        ""
-    );
-  }
-
-  return String(
-    value
-  );
-};
-
-const getDateKey = (
-  value
-) => {
-  if (!value) {
-    return "";
-  }
-
-  try {
-    return new Date(
-      value
-    )
-      .toISOString()
-      .slice(
-        0,
-        10
-      );
-  } catch {
-    return "";
-  }
-};
 
 const getTodayKey =
   () => {
@@ -182,21 +142,6 @@ const formatDueTime = (
         "2-digit",
     }
   );
-};
-
-const normalizePriority = (
-  value
-) => {
-  if (
-    value ===
-      "high" ||
-    value ===
-      "low"
-  ) {
-    return value;
-  }
-
-  return "medium";
 };
 
 // =========================================================
@@ -391,7 +336,8 @@ function DeleteTaskModal({
 
 function TaskItem({
   task,
-  subjects = [],
+  subjectsById,
+  subjectOptions,
   onToggle,
   togglePending: toggling = false,
   onUpdate,
@@ -527,83 +473,9 @@ function TaskItem({
       task.priority
     );
 
-  const selectedSubject =
-    useMemo(() => {
-      const taskSubjectId =
-        getSubjectId(
-          task.subjectId
-        );
-
-      if (
-        !taskSubjectId
-      ) {
-        return null;
-      }
-
-      return (
-        subjects.find(
-          (
-            subject
-          ) =>
-            String(
-              subject._id
-            ) ===
-            taskSubjectId
-        ) ||
-        null
-      );
-    }, [
-      subjects,
-      task.subjectId,
-    ]);
-
-  const subjectName =
-    selectedSubject?.name ||
-    task.subjectName ||
-    "";
-
-  // =======================================================
-  // SUBJECT OPTIONS
-  // =======================================================
-
-  const subjectOptions =
-    useMemo(
-      () => [
-        {
-          value:
-            "",
-
-          label:
-            "No subject",
-
-          description:
-            "Keep this task unassigned",
-        },
-
-        ...subjects.map(
-          (
-            subject
-          ) => ({
-            value:
-              subject._id,
-
-            label:
-              subject.name,
-
-            description:
-              subject.code ||
-              "Subject",
-
-            color:
-              subject.color ||
-              "#6366f1",
-          })
-        ),
-      ],
-      [
-        subjects,
-      ]
-    );
+  const taskSubjectId = getSubjectId(task.subjectId);
+  const selectedSubject = taskSubjectId ? subjectsById.get(taskSubjectId) || null : null;
+  const subjectName = selectedSubject?.name || task.subjectName || "";
 
   // =======================================================
   // UPDATE EDIT FIELD
