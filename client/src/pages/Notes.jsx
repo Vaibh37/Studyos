@@ -25,7 +25,7 @@ import {
 import apiRequest, { readStudyData } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { useAuth } from "../context/AuthContext";
-import { dated, filterAndSortNotes, idOf, words } from "../services/noteLibrary";
+import { buildNoteLibrary, dated, idOf, words } from "../services/noteLibrary";
 import StudySelect from "../components/StudySelect";
 import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
@@ -652,9 +652,10 @@ export default function Notes() {
     }
   };
 
+  const noteLibrary = useMemo(() => buildNoteLibrary(notes, subjectsById), [notes, subjectsById]);
   const visibleNotes = useMemo(
-    () => filterAndSortNotes(notes, { search, subjectFilter, sortBy, subjectsById }),
-    [notes, search, subjectFilter, sortBy, subjectsById]
+    () => noteLibrary.filterAndSort({ search, subjectFilter, sortBy }),
+    [noteLibrary, search, subjectFilter, sortBy]
   );
 
   const subjectOptions = useMemo(
