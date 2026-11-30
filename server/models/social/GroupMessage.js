@@ -466,6 +466,22 @@ groupMessageSchema.index(
 );
 
 
+// Unsend scrubs quoted snapshots in the same group; account deletion clears
+// snapshots of the deleted user's messages across groups. Index only real
+// reply snapshots, not the much larger body of ordinary messages.
+groupMessageSchema.index(
+  { groupId: 1, "replyTo.messageId": 1 },
+  {
+    name: "group_message_reply_source",
+    partialFilterExpression: { "replyTo.messageId": { $exists: true } },
+  }
+);
+groupMessageSchema.index(
+  { "replyTo.userId": 1 },
+  { name: "group_message_reply_author", sparse: true }
+);
+
+
 // =========================================================
 // MODEL
 // =========================================================
