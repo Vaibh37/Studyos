@@ -541,6 +541,98 @@ async function focusHistoryJourney() {
   } finally { await context.close(); }
 }
 
+async function calendarGridJourney() {
+  const { context, page } = await newPage(false, { timezoneId: "UTC" });
+  try {
+    await page.clock.install({ time: new Date("2026-11-15T12:00:00Z") });
+    await page.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      window.__calendarDateFormats = 0;
+      const original = Date.prototype.toLocaleDateString;
+      Date.prototype.toLocaleDateString = function (locale, options) {
+        if (locale === "en-IN" && options?.weekday === "long" &&
+            options?.month === "long" && options?.year === "numeric" && options?.day === "numeric") {
+          window.__calendarDateFormats++;
+        }
+        return original.call(this, locale, options);
+      };
+    });
+    await go(page, "/app/calendar", "Calendar");
+    await visible(page.getByText("Nothing scheduled", { exact: true }));
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db", 2);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(["events", "studySessions"], "readwrite");
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          tx.objectStore("events").put({ _id: "calendar-event", title: "Existing exam", date: "2026-11-16", type: "exam" });
+          tx.objectStore("studySessions").put({
+            _id: "calendar-session", subjectName: "Math", plannedMinutes: 25, durationSeconds: 1200,
+            startedAt: "2026-11-16T12:00:00Z", endedAt: "2026-11-16T12:20:00Z",
+          });
+        });
+      } finally { db.close(); }
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const grid = page.locator(".v2c-grid");
+    const day = button(grid, "Monday, 16 November 2026, 1 scheduled, 20m focused");
+    await visible(day);
+    assert.equal(await grid.locator(".v2c-day").count(), 35);
+    assert.equal(await day.locator(".v2c-event-dot.is-exam").count(), 1);
+    assert(await page.evaluate(() => window.__calendarDateFormats > 0), "Date formatting probe did not observe a rendered grid");
+    await button(page.locator(".v2c-header"), "Add event").click();
+    const title = page.getByRole("textbox", { name: "Event title", exact: true });
+    await visible(title);
+    await page.evaluate(() => { window.__calendarDateFormats = 0; });
+    for (let i = 1; i <= 12; i++) await title.fill("Quarterly assessment".slice(0, i));
+    const formats = await page.evaluate(() => window.__calendarDateFormats);
+    // Only the two selected-date/form labels can format during a title edit.
+    assert(formats <= 24, "Unchanged calendar grid reformatted dates during typing: " + formats);
+
+    await day.click();
+    assert.equal(await day.getAttribute("aria-pressed"), "true");
+    assert.equal(await day.getAttribute("tabindex"), "0");
+    await page.evaluate(() => { window.__calendarDateFormats = 0; });
+    await day.press("ArrowRight");
+    const following = button(grid, "Tuesday, 17 November 2026, 0 scheduled, 0m focused");
+    assert(await following.evaluate(el => document.activeElement === el));
+    assert.equal(await following.getAttribute("tabindex"), "0");
+    assert.equal(await following.getAttribute("aria-pressed"), "false");
+    assert.equal(await day.getAttribute("aria-pressed"), "true");
+    assert(await page.evaluate(() => window.__calendarDateFormats <= 4),
+      "Moving keyboard focus reformatted unchanged calendar cells");
+    await following.press("Enter");
+    assert.equal(await following.getAttribute("aria-pressed"), "true");
+    await visible(button(page, "Event date: 17 Nov 2026"));
+    await title.fill("New calendar fixture");
+    await button(page.locator(".v2c-form"), "Add event").click();
+    await visible(page.getByText("New calendar fixture", { exact: true }));
+    const savedDay = button(grid, "Tuesday, 17 November 2026, 1 scheduled, 0m focused");
+    await visible(savedDay);
+    assert.equal(await savedDay.getAttribute("aria-pressed"), "true");
+
+    await button(page, "Edit New calendar fixture").click();
+    await day.click();
+    await visible(button(page, "Event date: 17 Nov 2026"));
+    await title.fill("Edited calendar fixture");
+    await button(page.locator(".v2c-form"), "Save changes").click();
+    await visible(page.getByText("Edited calendar fixture", { exact: true }));
+    assert.equal(await savedDay.getAttribute("aria-pressed"), "true");
+    await button(page, "Next month").click();
+    await visible(page.getByRole("heading", { name: "December 2026", exact: true }));
+    await button(page, "Previous month").click();
+    await visible(page.getByRole("heading", { name: "November 2026", exact: true }));
+    assert.equal(await savedDay.getAttribute("aria-pressed"), "true");
+    console.log("PASS Calendar grid skips title edits and unchanged keyboard cells, preserves counts, add/edit dates and month navigation");
+  } finally { await context.close(); }
+}
+
 async function journeys() {
   await privacyJourney();
   const alice = credentials("Alice"), bob = credentials("Bob");
@@ -1350,6 +1442,7 @@ try {
   await onboardingJourney();
   await flashcardClockJourney();
   await focusHistoryJourney();
+  await calendarGridJourney();
   await journeys();
   // Release the happy-path clients and their sockets before running the
   // adversarial cases (all clients share a loopback IP rate-limit bucket).
