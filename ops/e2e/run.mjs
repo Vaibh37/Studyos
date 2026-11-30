@@ -1354,6 +1354,27 @@ async function journeys() {
   await visible(b.locator(".room-participant.is-running").getByText("General Study", { exact: true }));
   // SPA navigation must not cause a disconnect, lose the room timer or
   // duplicate the Focus controller/run. Sound stays playing until muted/left.
+  // Observe the actual Web Audio graph, not merely the mixer controls.
+  await a.evaluate(() => {
+    const audio = (window.AudioContext || window.webkitAudioContext).prototype;
+    const createSource = audio.createBufferSource;
+    const createBuffer = audio.createBuffer;
+    const probe = window.__roomAudioGraph = { sources: 0, buffers: 0, ended: 0 };
+    audio.createBufferSource = function (...args) {
+      const source = createSource.apply(this, args);
+      probe.sources++;
+      source.addEventListener("ended", () => { probe.ended++; }, { once: true });
+      return source;
+    };
+    audio.createBuffer = function (...args) {
+      probe.buffers++;
+      return createBuffer.apply(this, args);
+    };
+    window.__restoreRoomAudioGraph = () => {
+      audio.createBufferSource = createSource;
+      audio.createBuffer = createBuffer;
+    };
+  });
   await button(a, "Play sound").click();
   await visible(button(a, "Mute sound"));
   await button(a, "Sound mixer").click();
@@ -1364,6 +1385,15 @@ async function journeys() {
   assert.equal(await mixer.getByLabel("Brown noise layer volume").inputValue(), "100");
   assert.equal(await mixer.getByLabel("Ocean waves layer volume").inputValue(), "100");
   await visible(a.getByRole("combobox", { name: "Ambient sound" }).getByText("Custom mix", { exact: true }));
+  assert.deepEqual(await a.evaluate(() => window.__roomAudioGraph), { sources: 2, buffers: 2, ended: 0 });
+  await mixer.getByLabel("Brown noise layer volume").press("Home");
+  await a.waitForFunction(() => window.__roomAudioGraph.ended === 1);
+  await visible(button(a, "Mute sound"));
+  assert.deepEqual(await a.evaluate(() => window.__roomAudioGraph), { sources: 2, buffers: 2, ended: 1 });
+  await mixer.getByLabel("Brown noise layer volume").press("End");
+  assert.deepEqual(await a.evaluate(() => window.__roomAudioGraph), { sources: 3, buffers: 2, ended: 1 });
+  await a.evaluate(() => window.__restoreRoomAudioGraph());
+  console.log("PASS muted ambient layer releases its native audio source and reuses its PCM buffer");
   await button(mixer, "Close sound mixer").click();
   await visible(button(a, "Mute sound"));
   const readRun = page => page.evaluate(() => {
