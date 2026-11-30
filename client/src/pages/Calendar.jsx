@@ -1,6 +1,8 @@
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -109,21 +111,6 @@ const parseDateInput = (
     ) - 1,
     Number(
       match[3]
-    )
-  );
-};
-
-
-const isSameDay = (
-  first,
-  second
-) => {
-  return (
-    getDateKey(
-      first
-    ) ===
-    getDateKey(
-      second
     )
   );
 };
@@ -335,6 +322,103 @@ const isTaskEvent = (
   );
 };
 
+
+function moveCalendarFocus(event) {
+  const directions = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  if (!(event.key in directions) && event.key !== "Home" && event.key !== "End") return;
+  const days = [...event.currentTarget.parentElement.querySelectorAll(".v2c-day")];
+  const index = days.indexOf(event.currentTarget);
+  const next = event.key === "Home" ? index - index % 7 : event.key === "End" ? index + 6 - index % 7 : index + directions[event.key];
+  event.preventDefault();
+  days[Math.max(0, Math.min(days.length - 1, next))]?.focus();
+}
+
+
+// Form edits do not change the calendar grid. During keyboard navigation or
+// selection, only cells with new focus/selection/data need to render.
+const CalendarDayCell = memo(function CalendarDayCell({
+  date, dayKey, currentMonth, today, selected, focused, dayEvents,
+  hasSessions, studySeconds, onFocusDate, onSelectDate,
+}) {
+  const label = formatSelectedDate(date);
+  const focusedTime = formatStudyTime(studySeconds);
+
+  return (
+    <button
+      type="button"
+      tabIndex={focused ? 0 : -1}
+      onFocus={() => onFocusDate(dayKey)}
+      onKeyDown={moveCalendarFocus}
+      aria-pressed={selected}
+      aria-current={today ? "date" : undefined}
+      aria-label={`${label}, ${dayEvents.length} scheduled, ${focusedTime} focused`}
+      title={`${label} - ${dayEvents.length} scheduled - ${focusedTime} focused`}
+      className={[
+        "v2c-day",
+        !currentMonth ? "is-other-month" : "",
+        today ? "is-today" : "",
+        selected ? "is-selected" : "",
+      ].filter(Boolean).join(" ")}
+      onClick={() => onSelectDate(date)}
+    >
+      <div className="v2c-day-top">
+        <span className="v2c-day-number">{date.getDate()}</span>
+        {dayEvents.length > 0 && <span className="v2c-day-count">{dayEvents.length}</span>}
+      </div>
+      {dayEvents.length > 0 && (
+        <div className="v2c-event-dots">
+          {dayEvents.slice(0, 3).map(event => (
+            <span key={event._id} className={`v2c-event-dot is-${getTypeClass(event.type)}`} />
+          ))}
+        </div>
+      )}
+      {hasSessions && (
+        <div className="v2c-day-focus">
+          <Timer size={12} />
+          <span>{focusedTime}</span>
+        </div>
+      )}
+    </button>
+  );
+});
+
+const CalendarMonthGrid = memo(function CalendarMonthGrid({
+  calendarDays, eventIndex, sessionIndex, todayKey, selectedKey,
+  keyboardDate, onFocusDate, onSelectDate,
+}) {
+  const days = calendarDays.map(day => ({ ...day, key: getDateKey(day.date) }));
+  const focusKey = (
+    days.find(day => day.key === keyboardDate) ||
+    days.find(day => day.key === selectedKey) ||
+    days.find(day => day.key === todayKey) ||
+    days.find(day => day.currentMonth)
+  )?.key;
+
+  return (
+    <div className="v2c-grid">
+      {days.map(({ date, currentMonth, key }, index) => {
+        const dayEvents = eventIndex.days.get(key) ?? emptyCalendarDay.events;
+        const daySessions = sessionIndex.days.get(key) ?? emptyCalendarDay;
+        return (
+          <CalendarDayCell
+            key={`${key}-${index}`}
+            date={date}
+            dayKey={key}
+            currentMonth={currentMonth}
+            today={key === todayKey}
+            selected={key === selectedKey}
+            focused={key === focusKey}
+            dayEvents={dayEvents}
+            hasSessions={daySessions.sessions.length > 0}
+            studySeconds={daySessions.seconds}
+            onFocusDate={onFocusDate}
+            onSelectDate={onSelectDate}
+          />
+        );
+      })}
+    </div>
+  );
+});
 
 // =========================================================
 // CALENDAR
@@ -729,22 +813,6 @@ function Calendar() {
   // DAY DATA
   // =======================================================
 
-  const focusDate = (
-    calendarDays.find(({ date }) => getDateKey(date) === keyboardDate) ||
-    calendarDays.find(({ date }) => isSameDay(date, selectedDate)) ||
-    calendarDays.find(({ date }) => isSameDay(date, new Date())) ||
-    calendarDays.find(({ currentMonth }) => currentMonth)
-  )?.date;
-  function moveCalendarFocus(event) {
-    const directions = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
-    if (!(event.key in directions) && event.key !== "Home" && event.key !== "End") return;
-    const days = [...event.currentTarget.parentElement.querySelectorAll(".v2c-day")];
-    const index = days.indexOf(event.currentTarget);
-    const next = event.key === "Home" ? index - index % 7 : event.key === "End" ? index + 6 - index % 7 : index + directions[event.key];
-    event.preventDefault();
-    days[Math.max(0, Math.min(days.length - 1, next))]?.focus();
-  }
-
   const selectedKey = getDateKey(selectedDate);
   const selectedDateEvents = eventIndex.days.get(selectedKey) ?? emptyCalendarDay.events;
   const {
@@ -823,7 +891,7 @@ function Calendar() {
     };
 
 
-  const selectDate =
+  const selectDate = useCallback(
     (
       date
     ) => {
@@ -856,7 +924,7 @@ function Calendar() {
           )
         );
       }
-    };
+    }, [currentDate, showForm, editingEventId]);
 
 
   // =======================================================
@@ -1683,141 +1751,16 @@ function Calendar() {
 
           {/* DAYS */}
 
-          <div className="v2c-grid">
-
-            {calendarDays.map(
-              (
-                {
-                  date,
-                  currentMonth,
-                },
-                index
-              ) => {
-                const dayKey = getDateKey(date);
-                const dayEvents = eventIndex.days.get(dayKey) ?? emptyCalendarDay.events;
-                const {
-                  sessions: daySessions,
-                  seconds: dayStudySeconds,
-                } = sessionIndex.days.get(dayKey) ?? emptyCalendarDay;
-
-                const today =
-                  isSameDay(
-                    date,
-                    new Date()
-                  );
-
-                const selected =
-                  isSameDay(
-                    date,
-                    selectedDate
-                  );
-
-                return (
-                  <button
-                    type="button"
-                    key={`${getDateKey(
-                      date
-                    )}-${index}`}
-                    tabIndex={focusDate && isSameDay(date, focusDate) ? 0 : -1}
-                    onFocus={() => setKeyboardDate(getDateKey(date))}
-                    onKeyDown={moveCalendarFocus}
-                    aria-pressed={selected}
-                    aria-current={today ? "date" : undefined}
-                    aria-label={`${formatSelectedDate(date)}, ${dayEvents.length} scheduled, ${formatStudyTime(dayStudySeconds)} focused`}
-                    title={`${formatSelectedDate(date)} - ${dayEvents.length} scheduled - ${formatStudyTime(dayStudySeconds)} focused`}
-                    className={[
-                      "v2c-day",
-
-                      !currentMonth
-                        ? "is-other-month"
-                        : "",
-
-                      today
-                        ? "is-today"
-                        : "",
-
-                      selected
-                        ? "is-selected"
-                        : "",
-                    ]
-                      .filter(
-                        Boolean
-                      )
-                      .join(" ")}
-                    onClick={() =>
-                      selectDate(
-                        date
-                      )
-                    }
-                  >
-
-                    <div className="v2c-day-top">
-
-                      <span className="v2c-day-number">
-                        {date.getDate()}
-                      </span>
-
-                      {dayEvents.length >
-                        0 && (
-                        <span className="v2c-day-count">
-                          {dayEvents.length}
-                        </span>
-                      )}
-
-                    </div>
-
-
-                    {dayEvents.length >
-                      0 && (
-                      <div className="v2c-event-dots">
-
-                        {dayEvents
-                          .slice(
-                            0,
-                            3
-                          )
-                          .map(
-                            (
-                              calendarEvent
-                            ) => (
-                              <span
-                                key={
-                                  calendarEvent._id
-                                }
-                                className={`v2c-event-dot is-${getTypeClass(
-                                  calendarEvent.type
-                                )}`}
-                              />
-                            )
-                          )}
-
-                      </div>
-                    )}
-
-
-                    {daySessions.length >
-                      0 && (
-                      <div className="v2c-day-focus">
-
-                        <Timer
-                          size={12}
-                        />
-
-                        <span>
-                          {formatStudyTime(
-                            dayStudySeconds
-                          )}
-                        </span>
-
-                      </div>
-                    )}
-
-                  </button>
-                );
-              }
-            )}
-
-          </div>
+          <CalendarMonthGrid
+            calendarDays={calendarDays}
+            eventIndex={eventIndex}
+            sessionIndex={sessionIndex}
+            todayKey={getDateKey(new Date())}
+            selectedKey={selectedKey}
+            keyboardDate={keyboardDate}
+            onFocusDate={setKeyboardDate}
+            onSelectDate={selectDate}
+          />
 
           <div className="v2c-calendar-legend">
             <span>
