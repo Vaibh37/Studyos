@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeDesk } from "../services/studyDesk";
 import { connectSocket } from "../socket";
 
@@ -139,5 +139,6 @@ export function useStudyRoom(roomId, uid, status, subject, desk) {
 
   useEffect(() => { connection.current?.sendState(); }, [status, subject]);
   useEffect(() => { connection.current?.sendDesk(); }, [desk]);
-  return { encourage: (id, kind) => connection.current?.encourage(id, kind) || Promise.resolve({ ok: false }), retryDesk: () => connection.current?.sendDesk(), ...(state.roomId === roomId ? state : { ...empty, roomId }), retry: () => setAttempt(n => n + 1) };
+  const encourage = useCallback((id, kind) => connection.current?.encourage(id, kind) || Promise.resolve({ ok: false }), []);
+  return { encourage, retryDesk: () => connection.current?.sendDesk(), ...(state.roomId === roomId ? state : { ...empty, roomId }), retry: () => setAttempt(n => n + 1) };
 }
