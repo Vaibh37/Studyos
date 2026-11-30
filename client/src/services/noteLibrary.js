@@ -18,6 +18,12 @@ const lower = value => String(value || "").toLowerCase();
 export function buildNoteLibrary(notes, subjectsById, { maxCachedBodyChars = MAX_CACHED_BODY_CHARS } = {}) {
   const entries = notes.map(note => ({ note, sid: idOf(note.subjectId) }));
   let cachedBodyChars = 0;
+  // Keep at most one sorted candidate view per supported sort mode. Filtering
+  // a stable order is equivalent to sorting the subset for proper booleans.
+  // Legacy mixed/missing pin values can produce a non-transitive comparator;
+  // keep their original filter-then-sort behavior instead.
+  const canReuseOrder = entries.every(({ note }) => typeof note.pinned === "boolean");
+  const sortedViews = new Map();
 
   function matches(entry, query) {
     const { note, sid } = entry;
@@ -47,17 +53,40 @@ export function buildNoteLibrary(notes, subjectsById, { maxCachedBodyChars = MAX
   return {
     filterAndSort({ search, subjectFilter, sortBy }) {
       const query = search.trim().toLowerCase();
-      return entries.filter(entry => {
+      const mode = ["words", "title", "created"].includes(sortBy) ? sortBy : "updated";
+      const passes = entry => {
         const { sid } = entry;
         if (subjectFilter === "none" && sid) return false;
         if (subjectFilter !== "all" && subjectFilter !== "none" && sid !== subjectFilter) return false;
         return !query || matches(entry, query);
-      }).map(entry => ({ note: entry.note, key: sortKey(entry, sortBy) }))
+      };
+
+      const cached = sortedViews.get(mode);
+      // A longer literal query can only narrow its previous results. A
+      // subject filter can likewise narrow an all-subjects view. Keep the
+      // broadest cached order when filtering so clearing a query is cheap too.
+      if (cached && query.includes(cached.query) &&
+          (cached.subjectFilter === "all" || cached.subjectFilter === subjectFilter)) {
+        const result = [];
+        for (const entry of cached.ordered) {
+          if (passes(entry)) result.push(entry.note);
+        }
+        return result;
+      }
+
+      // Do not scan the word counts of filtered-out notes merely to cache an
+      // order. Sort only the candidates the user actually requested.
+      const ordered = entries.filter(passes)
+        .map(entry => ({ entry, key: sortKey(entry, mode) }))
         .sort((a, b) => {
-          if (a.note.pinned !== b.note.pinned) return Number(b.note.pinned) - Number(a.note.pinned);
-          return sortBy === "title" ? a.key.localeCompare(b.key) : b.key - a.key;
+          if (a.entry.note.pinned !== b.entry.note.pinned) {
+            return Number(b.entry.note.pinned) - Number(a.entry.note.pinned);
+          }
+          return mode === "title" ? a.key.localeCompare(b.key) : b.key - a.key;
         })
-        .map(({ note }) => note);
+        .map(({ entry }) => entry);
+      if (canReuseOrder) sortedViews.set(mode, { query, subjectFilter, ordered });
+      return ordered.map(entry => entry.note);
     },
   };
 }
