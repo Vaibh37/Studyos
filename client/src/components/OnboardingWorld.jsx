@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { projectRibbonEdges, RIBBON_SEGMENTS } from "../services/onboardingRibbon";
 
 const TAU = Math.PI * 2;
 const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
 const mix = (a, b, t) => a + (b - a) * t;
 const rgb = (c, a = 1) => `rgba(${c.map(x => Math.round(x)).join(",")},${clamp(a)})`;
 const palette = [[236, 180, 122], [124, 196, 233], [160, 234, 189]];
-const smooth = t => t * t * (3 - 2 * t);
 const cameras = [
   { yaw: -.28, pitch: .25, distance: 10.2 },
   { yaw: .12, pitch: .08, distance: 8.35 },
@@ -113,6 +113,9 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
       charge = mix(charge, focus, factor);
       const success = s.index === 0 ? (s.completed / s.total) * .38 : s.index === 1 && s.elapsed >= 5000 ? .7 : 0;
       tone = tone.map((v, i) => mix(v, mix(palette[s.index][i], palette[2][i], success), factor));
+      // All tonal strokes in this frame use the same RGB triplet.
+      const tonePrefix = tone.map(v => Math.round(v)).join(",");
+      const toneColor = (alpha = 1) => `rgba(${tonePrefix},${clamp(alpha)})`;
       px = mix(px, reduced ? 0 : (s.pointer.current?.x || 0), factor);
       py = mix(py, reduced ? 0 : (s.pointer.current?.y || 0), factor);
       camera.yaw = mix(camera.yaw, target.yaw + px * .055, factor);
@@ -142,16 +145,16 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
       gradientLight(w * .86, h * .67, w * .53, [11, 81, 86], .14);
       // Directional light shafts, soft silhouettes, and a reflective ground.
       const light = ctx.createLinearGradient(w * .68, 0, w * .35, h * .83);
-      light.addColorStop(0, rgb(tone, .13 + charge * .06));
-      light.addColorStop(.38, rgb(tone, .045));
-      light.addColorStop(1, rgb(tone, 0));
+      light.addColorStop(0, toneColor(.13 + charge * .06));
+      light.addColorStop(.38, toneColor(.045));
+      light.addColorStop(1, toneColor(0));
       poly([{ x: w * .82, y: 0 }, { x: w * .95, y: 0 }, { x: w * .62, y: h }, { x: w * .05, y: h }], light);
       const floorY = -2.5;
       for (let x = -22; x <= 22; x += 1.3) {
-        trace([project(x, floorY, -9), project(x, floorY, 32)], rgb(tone, .048), .7);
+        trace([project(x, floorY, -9), project(x, floorY, 32)], toneColor(.048), .7);
       }
       for (let z = -8; z < 32; z += 1.3) {
-        trace([project(-22, floorY, z), project(22, floorY, z)], rgb(tone, .042), .7);
+        trace([project(-22, floorY, z), project(22, floorY, z)], toneColor(.042), .7);
       }
 
       const matteColors = Array.from({ length: 101 }, (_, i) => rgb(tone.map((v, j) => mix([11,17,24][j], v, i / 100))));
@@ -160,18 +163,9 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
       // flat SVG rings. Their cross sections are projected by the same camera.
       const ribbon = (side, depth, widthScale) => {
         const strips = [];
-        const N = 76;
-        const verts = (t, edge) => {
-          const twist = t * Math.PI * 1.35 + side * .11 + phase * .55 + Math.sin(time * .17) * .10;
-          const span = (1.22 + .53 * Math.sin(Math.PI * t)) * widthScale;
-          const x = side * (4.8 + 2.0 * Math.sin(t * TAU + phase * .63)) + edge * span * Math.cos(twist);
-          const y = -2.2 + 5.1 * smooth(t) + .88 * Math.sin(t * TAU + time * .13) + edge * span * Math.sin(twist);
-          const z = (t - .5) * 15 + depth + Math.cos(t * TAU) * 1.45;
-          return project(x, y, z);
-        };
-        // Adjacent strips share a cross section. Project each edge once
-        // instead of repeating the same trigonometry and object allocation.
-        const edges = Array.from({ length: N + 1 }, (_, i) => [verts(i / N, -1), verts(i / N, 1)]);
+        const N = RIBBON_SEGMENTS;
+        // Project both edges from a single shared, precomputed cross section.
+        const edges = projectRibbonEdges(project, side, depth, widthScale, phase, time);
         for (let i = 0; i < N; i++) {
           const a = i / N;
           const corners = [edges[i][0], edges[i][1], edges[i + 1][1], edges[i + 1][0]];
@@ -194,8 +188,8 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
           grad.addColorStop(1, matte(.43 + gleam * .27 + wave * .15));
           poly(corners, grad, grad, 1);
           if (a > .08 && a < .96) {
-            trace([corners[0], corners[3]], rgb(tone, .18 + gleam * .42 + wave * .36), 1.15);
-            trace([corners[1], corners[2]], rgb(tone, .12 + gleam * .23 + wave * .4), .85);
+            trace([corners[0], corners[3]], toneColor(.18 + gleam * .42 + wave * .36), 1.15);
+            trace([corners[1], corners[2]], toneColor(.12 + gleam * .23 + wave * .4), .85);
           }
         });
       };
@@ -210,17 +204,17 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
           const r = 5.6 + i * .65;
           return project(Math.cos(a) * r, -.9 - i * .16 + Math.sin(a * 2 + phase) * .34, Math.sin(a) * r + 1.3);
         });
-        trace(coords, rgb(tone, .075 + i * .012), 1);
+        trace(coords, toneColor(.075 + i * .012), 1);
         const from = Math.floor(time * 12 + i * 19) % 90;
         const n = 6 + Math.floor(charge * 30);
         const sweep = Array.from({ length: n }, (_, j) => coords[(from + j) % 90]);
-        trace(sweep, rgb(tone, .34 + charge * .45), i === 0 ? 2 : .9);
+        trace(sweep, toneColor(.34 + charge * .45), i === 0 ? 2 : .9);
       }
       for (const p of points) {
         const pos = project(p.x, p.y + .2 * Math.sin(time * .32 + p.twinkle), p.z);
         if (!pos || pos.x < 0 || pos.x > w || pos.y < 0 || pos.y > h) continue;
         const alpha = (.12 + .22 * Math.pow(Math.sin(time * .6 + p.twinkle), 2)) * (1 + charge * .45);
-        ctx.fillStyle = rgb(tone, alpha);
+        ctx.fillStyle = toneColor(alpha);
         ctx.beginPath(); ctx.arc(pos.x, pos.y, p.size * clamp(10 / pos.depth, .5, 1.5), 0, TAU); ctx.fill();
       }
 
@@ -233,7 +227,7 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
           const u = p.age / p.life, r = (1 - Math.exp(-u * 2.7)) * p.speed * (narrow ? .63 : 1);
           const x = cx + Math.cos(p.a) * (r + 100), y = cy + Math.sin(p.a) * (r + 54) + u * u * 45;
           ctx.globalAlpha = Math.sin(Math.PI * u) * .86;
-          ctx.fillStyle = rgb(tone); ctx.beginPath(); ctx.arc(x, y, p.size * (1 - u * .6), 0, TAU); ctx.fill();
+          ctx.fillStyle = toneColor(); ctx.beginPath(); ctx.arc(x, y, p.size * (1 - u * .6), 0, TAU); ctx.fill();
           ctx.globalAlpha = 1;
         }
         burst = burst.filter(p => p.age < p.life);
