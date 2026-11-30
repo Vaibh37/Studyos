@@ -77,6 +77,7 @@ jobs:
           node --check server/routes/flashcardRoutes.js
           node --check server/utils/flashcardLibrarySummary.js
           node --check server/tests/flashcardLibrarySummary.test.js
+          node --check server/tests/flashcardCompactReview.test.js
           node --check server/tests/privateDataAuthorization.test.js
           node --check server/routes/accountDeletionRoutes.js
           node --check server/routes/groupRoutes.js
@@ -149,10 +150,10 @@ jobs:
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
         run: node --test server/tests/privateDataAuthorization.test.js
-      - name: Verify flashcard summary parity and database transfer budget
+      - name: Verify flashcard summaries and compact reviews
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
-        run: node --test server/tests/flashcardLibrarySummary.test.js
+        run: node --test server/tests/flashcardLibrarySummary.test.js server/tests/flashcardCompactReview.test.js
       - name: Verify account and group deletion data cleanup
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
