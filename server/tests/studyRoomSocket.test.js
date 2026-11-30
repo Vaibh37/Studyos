@@ -260,3 +260,97 @@ test("living desks: unlock checks, private progress, recipient-only reactions, c
   await ownMilestone;
   assert.equal(sharedMilestone, false);
 });
+
+test("directory occupancy ignores participant-only updates while joins, running changes and leaves remain live", async t => {
+  const { DESK_DEFAULT } = require("../utils/studyDesk");
+  const server = http.createServer();
+  const io = new Server(server);
+  const clients = [];
+  let progress = 0;
+  const manager = createStudyRoomPresence(io, {
+    membership: async id => id === GROUP ? { displayName: "Member" } : null,
+    directoryMembership: async ids => ids.filter(id => id === GROUP),
+    loadProgress: async () => progress,
+  });
+  io.use((socket, next) => {
+    socket.user = { uid: socket.handshake.auth.uid, name: socket.handshake.auth.uid };
+    next();
+  });
+  io.on("connection", socket => {
+    socket.join(getAuthenticatedUserRoom(socket.user.uid));
+    registerSocketInboundProtection(socket);
+    manager.register(socket);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    for (const socket of clients) socket.disconnect();
+    await new Promise(resolve => io.close(resolve));
+  });
+  async function open(uid) {
+    const socket = connect(`http://127.0.0.1:${server.address().port}`, {
+      auth: { uid }, transports: ["websocket"], forceNew: true,
+    });
+    clients.push(socket);
+    await event(socket, "connect");
+    return socket;
+  }
+  const [member, directory, lateDirectory] = await Promise.all(["aggregate-member", "aggregate-viewer", "aggregate-late"].map(open));
+  const subscribe = socket => request(socket, "study-room:directory:subscribe", { groupIds: [GROUP] });
+  const initial = await subscribe(directory);
+  assert.deepEqual(initial.rooms.find(room => room.roomId === PRIVATE), { roomId: PRIVATE, total: 0, studying: 0, capacity: 200 });
+
+  const summaries = [], lateSummaries = [], snapshots = [];
+  directory.on("study-room:occupancy", summary => summaries.push(summary));
+  lateDirectory.on("study-room:occupancy", summary => lateSummaries.push(summary));
+  member.on("study-room:snapshot", snapshot => snapshots.push(snapshot));
+
+  const joined = await request(member, "study-room:join", data(PRIVATE, "running", "Math"));
+  assert.equal(joined.ok, true);
+  const assertSnapshot = async (name, payload, match) => {
+    const next = event(member, "study-room:snapshot");
+    assert.equal((await request(member, name, payload)).ok, true);
+    const snapshot = await next;
+    assert.equal(snapshot.roomId, PRIVATE);
+    const participant = snapshot.participants.find(row => row.id === joined.participantId);
+    assert.ok(participant);
+    match(participant);
+  };
+  for (const subject of ["Physics", "Chemistry", "History", "English"]) {
+    await assertSnapshot("study-room:state", data(PRIVATE, "running", subject), row => assert.equal(row.subject, subject));
+  }
+  for (const lamp of ["round", "lantern", "angle", "round"]) {
+    await assertSnapshot("study-room:desk", { roomId: PRIVATE, ...DESK_DEFAULT, lamp }, row => assert.equal(row.desk.lamp, lamp));
+  }
+  const progressUpdate = event(member, "study-room:desk-progress");
+  const progressSnapshot = event(member, "study-room:snapshot");
+  progress = 3;
+  await manager.refreshProgress("aggregate-member");
+  assert.equal((await progressUpdate).progress, 3);
+  assert.equal((await progressSnapshot).participants[0].desk.lamp, "round");
+  // Same-socket rejoin refreshes the snapshot and desk without changing counts.
+  await assertSnapshot("study-room:join", data(PRIVATE, "running", "Math again"), row => assert.equal(row.subject, "Math again"));
+
+  // New directory subscriptions always receive current counts, even if recent
+  // room changes were participant-only and therefore not broadcast.
+  const late = await subscribe(lateDirectory);
+  assert.deepEqual(late.rooms.find(room => room.roomId === PRIVATE), { roomId: PRIVATE, total: 1, studying: 1, capacity: 200 });
+
+  for (const status of ["paused", "idle", "paused", "running"]) {
+    await assertSnapshot("study-room:state", data(PRIVATE, status, "Math again"), row => assert.equal(row.status, status));
+  }
+  // A same-socket rejoin that changes running status must publish counts.
+  await assertSnapshot("study-room:join", data(PRIVATE, "paused"), row => assert.equal(row.status, "paused"));
+  assert.equal((await request(member, "study-room:leave", { roomId: PRIVATE })).ok, true);
+
+  // A fresh subscription acknowledgement on each viewer socket is an ordered
+  // delivery barrier for all prior occupancy packets, avoiding timing sleeps.
+  const [final, lateFinal] = await Promise.all([subscribe(directory), subscribe(lateDirectory)]);
+  const summary = (total, studying) => ({ roomId: PRIVATE, total, studying, capacity: 200 });
+  assert.deepEqual(final.rooms.find(room => room.roomId === PRIVATE), summary(0, 0));
+  assert.deepEqual(lateFinal.rooms.find(room => room.roomId === PRIVATE), summary(0, 0));
+  t.diagnostic(`17 room publications, first directory viewer received ${summaries.length} occupancy packets; ${snapshots.length} participant snapshots delivered before leave`);
+  assert.equal(snapshots.length, 16, "participant snapshots must not be suppressed");
+  const expected = [summary(1, 1), summary(1, 0), summary(1, 1), summary(1, 0), summary(0, 0)];
+  assert.deepEqual(summaries, expected, "only aggregate changes should reach the directory");
+  assert.deepEqual(lateSummaries, expected.slice(1), "late viewers receive all subsequent aggregate changes");
+});

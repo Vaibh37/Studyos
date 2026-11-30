@@ -44,15 +44,21 @@ function createStudyRoomPresence(io, {
       elapsedMs: member.elapsedMs, startedAt: member.startedAt, desk: member.desk,
     })),
   });
+  const isStudying = member => member.status === "running";
   const occupancy = id => {
     const members = rooms.get(id);
     let studying = 0;
-    for (const member of members?.values() || []) if (member.status === "running") studying++;
+    for (const member of members?.values() || []) if (isStudying(member)) studying++;
     return { roomId: id, total: members?.size || 0, studying, capacity: MAX_ROOM_MEMBERS };
   };
-  const publish = id => {
+  // Directory subscribers only display total/studying/capacity. Desk,
+  // subject and progress updates still reach participants, but neither scan
+  // members for occupancy nor fan out an identical directory packet.
+  const publish = (id, occupancyChanged) => {
     io.to(roomChannel(id)).emit("study-room:snapshot", snapshot(id));
-    io.to(directoryChannel(id)).emit("study-room:occupancy", occupancy(id));
+    if (occupancyChanged) {
+      io.to(directoryChannel(id)).emit("study-room:occupancy", occupancy(id));
+    }
   };
   const unsubscribeDirectory = socket => {
     for (const channel of socket.rooms) if (channel.startsWith("study-room-directory:")) socket.leave(channel);
@@ -66,7 +72,7 @@ function createStudyRoomPresence(io, {
     if (!room?.size) rooms.delete(member.roomId);
     member.socket.leave(roomChannel(member.roomId));
     if (reason && notify) member.socket.emit("study-room:removed", { roomId: member.roomId, message: reason });
-    publish(member.roomId);
+    publish(member.roomId, true);
   }
 
   function setState(member, state) {
@@ -95,7 +101,7 @@ function createStudyRoomPresence(io, {
     member.progress = progress;
     member.desk = allowedDesk(member.desk, progress);
     member.socket.emit("study-room:desk-progress", { roomId: member.roomId, progress });
-    publish(member.roomId);
+    publish(member.roomId, false);
   }
 
   function register(socket) {
@@ -160,7 +166,9 @@ function createStudyRoomPresence(io, {
       if (sameRoom && previous.socket === socket) {
         previous.progress = progress;
         previous.desk = allowedDesk(previous.desk, progress);
-        setState(previous, data); publish(id);
+        const wasStudying = isStudying(previous);
+        setState(previous, data);
+        publish(id, wasStudying !== isStudying(previous));
         return { ok: true, participantId: previous.id, deskProgress: progress, ...snapshot(id) };
       }
       recent.delete(uid);
@@ -184,13 +192,16 @@ function createStudyRoomPresence(io, {
       rooms.get(id).set(uid, member);
       users.set(uid, member);
       socket.join(roomChannel(id));
-      publish(id);
+      publish(id, true);
       return { ok: true, participantId: member.id, deskProgress: progress, ...snapshot(id) };
     });
     on("study-room:state", data => {
       const member = ownMember(data.roomId);
       if (!member) return { ok: false, message: "Join the room first." };
-      if (setState(member, data)) publish(member.roomId);
+      const wasStudying = isStudying(member);
+      if (setState(member, data)) {
+        publish(member.roomId, wasStudying !== isStudying(member));
+      }
       return { ok: true };
     });
     on("study-room:desk", data => {
@@ -199,7 +210,7 @@ function createStudyRoomPresence(io, {
       const desk = allowedDesk(data, member.progress);
       const changed = Object.keys(desk).some(key => desk[key] !== member.desk[key]);
       member.desk = desk;
-      if (changed) publish(member.roomId);
+      if (changed) publish(member.roomId, false);
       return { ok: true, desk };
     });
     on("study-room:encourage", data => {
