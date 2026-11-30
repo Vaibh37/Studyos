@@ -24,29 +24,10 @@ import { createLocalId, localDb } from "../services/localDb";
 import { getCalendarEvents } from "../services/calendarData";
 import { getStudySessions } from "../services/studySessionData";
 import { getDashboardWeek } from "../services/dashboardWeek";
+import { dashboardDateKey as dateKey, getDashboardTaskPreview, getDashboardEventPreview } from "../services/dashboardPreview";
 import { calculateGamification } from "../services/gamification";
 import "../styles/mobile/mobile-dashboard.css";
 import "../styles/dashboard-clean.css";
-
-const dateKey = (input) => {
-  if (!input) return "";
-
-  if (
-    typeof input === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(input)
-  ) {
-    return input;
-  }
-
-  const date = new Date(input);
-  if (Number.isNaN(date.getTime())) return "";
-
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-};
 
 const formatDuration = (seconds) => {
   const safe = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -74,12 +55,6 @@ const getGreeting = () => {
   if (hour < 12) return "Good morning";
   if (hour < 17) return "Good afternoon";
   return "Good evening";
-};
-
-const priorityOrder = {
-  high: 0,
-  medium: 1,
-  low: 2,
 };
 
 function Dashboard() {
@@ -306,61 +281,14 @@ function Dashboard() {
 
   // TASKS
 
-  const pendingTasks = useMemo(
-    () => tasks.filter((task) => !task.completed),
-    [tasks]
-  );
-
-  const completedToday = tasks.filter(
-    (task) =>
-      task.completed &&
-      dateKey(task.completedAt) === today
-  ).length;
-
-  const todayTasks = useMemo(
-    () =>
-      pendingTasks
-        .filter(
-          (task) =>
-            !task.dueDate ||
-            dateKey(task.dueDate) <= today
-        )
-        .sort((a, b) => {
-          const firstDate = dateKey(a.dueDate);
-          const secondDate = dateKey(b.dueDate);
-
-          if (
-            firstDate &&
-            secondDate &&
-            firstDate !== secondDate
-          ) {
-            return firstDate.localeCompare(secondDate);
-          }
-
-          if (firstDate !== secondDate) {
-            return firstDate ? -1 : 1;
-          }
-
-          return (
-            (priorityOrder[a.priority] ?? 1) -
-            (priorityOrder[b.priority] ?? 1)
-          );
-        }),
-    [pendingTasks, today]
+  const { items: todayTasks, count: todayTaskCount, pendingCount, completedToday } = useMemo(
+    () => getDashboardTaskPreview(tasks, today), [tasks, today]
   );
 
   // CALENDAR
 
-  const upcoming = useMemo(
-    () =>
-      calendarItems
-        .filter(
-          (event) => dateKey(event.date) >= today
-        )
-        .sort((a, b) =>
-          String(a.date).localeCompare(String(b.date))
-        ),
-    [calendarItems, today]
+  const { items: upcoming, count: upcomingCount } = useMemo(
+    () => getDashboardEventPreview(calendarItems, today), [calendarItems, today]
   );
 
   const todayLabel = new Date().toLocaleDateString(
@@ -421,14 +349,14 @@ function Dashboard() {
 
         <section className="ds-task-panel" aria-labelledby="ds-task-heading">
           <div className="ds-panel-heading">
-            <h2 id="ds-task-heading">Today's tasks <span className="ds-count">{ready ? todayTasks.length : "—"}</span></h2>
+            <h2 id="ds-task-heading">Today's tasks <span className="ds-count">{ready ? todayTaskCount : "—"}</span></h2>
             <Link to="/app/tasks" className="ds-text-link">All tasks <ArrowUpRight size={15} /></Link>
           </div>
           {loading ? <WorkspaceSkeleton label="tasks" count={3} /> : error ?
-            <p className="ds-placeholder">Tasks temporarily unavailable.</p> : todayTasks.length === 0 ?
+            <p className="ds-placeholder">Tasks temporarily unavailable.</p> : todayTaskCount === 0 ?
               <div className="ds-empty"><CheckCircle2 size={22} /><div><strong>You're all caught up</strong><p>No tasks need your attention.</p></div></div> :
               <ul className="ds-list">
-                {todayTasks.slice(0, 5).map((task, index) => {
+                {todayTasks.map((task, index) => {
                   const due = dateKey(task.dueDate);
                   return <li key={task._id || task.id || index} className="ds-task-row">
                     <button type="button" className="ds-task-check" disabled={disabled || !(task._id || task.id)}
@@ -448,8 +376,8 @@ function Dashboard() {
               <input autoFocus aria-label="New task title" placeholder="What do you need to do?" value={taskTitle} maxLength={200} required onChange={event => setTaskTitle(event.target.value)} />
               <button type="submit" disabled={disabled || !taskTitle.trim()} className="ds-form-submit">Add</button>
             </form>}
-            {todayTasks.length > 5 && <Link to="/app/tasks" className="ds-text-link ds-view-more">View {todayTasks.length - 5} more <ArrowRight size={14} /></Link>}
-            {pendingTasks.length > todayTasks.length && <Link to="/app/tasks" className="ds-text-link ds-view-more">{pendingTasks.length - todayTasks.length} upcoming tasks <ArrowRight size={14} /></Link>}
+            {todayTaskCount > 5 && <Link to="/app/tasks" className="ds-text-link ds-view-more">View {todayTaskCount - 5} more <ArrowRight size={14} /></Link>}
+            {pendingCount > todayTaskCount && <Link to="/app/tasks" className="ds-text-link ds-view-more">{pendingCount - todayTaskCount} upcoming tasks <ArrowRight size={14} /></Link>}
           </>}
         </section>
 
@@ -479,11 +407,11 @@ function Dashboard() {
         </section>
 
         <section className="ds-upcoming" aria-labelledby="ds-upcoming-heading">
-          <div className="ds-panel-heading"><h2 id="ds-upcoming-heading">Upcoming <span className="ds-count">{ready ? upcoming.length : "—"}</span></h2><Link to="/app/calendar" className="ds-text-link">Calendar <ArrowUpRight size={15} /></Link></div>
-          {loading ? <WorkspaceSkeleton label="calendar events" count={2} /> : error ? <p className="ds-placeholder">Calendar temporarily unavailable.</p> : upcoming.length === 0 ?
+          <div className="ds-panel-heading"><h2 id="ds-upcoming-heading">Upcoming <span className="ds-count">{ready ? upcomingCount : "—"}</span></h2><Link to="/app/calendar" className="ds-text-link">Calendar <ArrowUpRight size={15} /></Link></div>
+          {loading ? <WorkspaceSkeleton label="calendar events" count={2} /> : error ? <p className="ds-placeholder">Calendar temporarily unavailable.</p> : upcomingCount === 0 ?
             <div className="ds-empty"><CalendarDays size={22} /><div><strong>No upcoming events</strong><p>Your schedule is clear.</p></div><Link to="/app/calendar" className="ds-text-link ds-event-add" aria-label="Add event"><Plus size={19} /></Link></div> :
-            <><ul className="ds-list">{upcoming.slice(0, 4).map((event, index) => <li key={event._id || event.id || index} className="ds-event-row"><CalendarDays size={17} /><div className="ds-item-copy"><strong>{event.title}</strong><span>{new Date(`${dateKey(event.date)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{event.subjectName ? ` · ${event.subjectName}` : ""}</span></div>{dateKey(event.date) === today && <span className="ds-today">Today</span>}</li>)}</ul>
-              <div className="ds-task-footer"><Link to="/app/calendar" className="ds-text-link"><Plus size={16} /> Add event</Link>{upcoming.length > 4 && <Link to="/app/calendar" className="ds-text-link">View {upcoming.length - 4} more</Link>}</div></>}
+            <><ul className="ds-list">{upcoming.map((event, index) => <li key={event._id || event.id || index} className="ds-event-row"><CalendarDays size={17} /><div className="ds-item-copy"><strong>{event.title}</strong><span>{new Date(`${dateKey(event.date)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{event.subjectName ? ` · ${event.subjectName}` : ""}</span></div>{dateKey(event.date) === today && <span className="ds-today">Today</span>}</li>)}</ul>
+              <div className="ds-task-footer"><Link to="/app/calendar" className="ds-text-link"><Plus size={16} /> Add event</Link>{upcomingCount > 4 && <Link to="/app/calendar" className="ds-text-link">View {upcomingCount - 4} more</Link>}</div></>}
         </section>
 
         <nav className="ds-quick-access" aria-label="Quick access">
