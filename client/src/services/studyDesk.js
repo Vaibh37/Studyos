@@ -13,6 +13,17 @@ export function normalizeDesk(value, progress = 10) {
   result.encouragement = value?.encouragement === true;
   return result;
 }
+
+// A room clock tick or a fresh presence snapshot need not redraw unchanged
+// artwork. Encouragement belongs to the participant controls, not the SVG.
+export function sameDeskVisualProps(previous, next) {
+  if (previous.status !== next.status) return false;
+  const a = previous.appearance, b = next.appearance;
+  return a === b || (
+    a?.character === b?.character && a?.lamp === b?.lamp &&
+    a?.activity === b?.activity && a?.accessory === b?.accessory
+  );
+}
 const keyFor = uid => "studyos_desk:" + uid;
 export function readDesk(storage, uid) {
   try { return normalizeDesk(JSON.parse(storage.getItem(keyFor(uid)))); } catch { return { ...DEFAULT_DESK }; }

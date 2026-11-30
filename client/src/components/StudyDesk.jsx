@@ -1,11 +1,11 @@
-import { normalizeDesk, DESK_CHOICES } from "../services/studyDesk";
-import { useState } from "react";
+import { normalizeDesk, DESK_CHOICES, sameDeskVisualProps } from "../services/studyDesk";
+import { memo, useState } from "react";
 import StudySelect from "./StudySelect";
 import { CheckCircle2, LockKeyhole as Lock, X } from "./icons";
 
 // The original StudyOS silhouette remains the default. Small vector parts
 // keep each custom desk readable at mobile scale without image downloads.
-export function StudyDesk({ status = "idle", appearance }) {
+export const StudyDesk = memo(function StudyDesk({ status = "idle", appearance }) {
   const { character, lamp, activity, accessory } = normalizeDesk(appearance);
   const active = status === "running", paused = status === "paused";
   const extended = accessory === "plant" || accessory === "bonsai";
@@ -40,7 +40,7 @@ export function StudyDesk({ status = "idle", appearance }) {
       <path className="room-desk-steam" d="M43 28Q40 24 44 21M49 28Q46 24 50 21" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </> : <path d="M41 41H53" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />}
   </svg>;
-}
+}, sameDeskVisualProps);
 
 const labels = { character: "Character", lamp: "Desk lamp", activity: "Study activity", accessory: "Desk accessory" };
 export function DeskStudio({ appearance, progress, onSave, onClose }) {
