@@ -183,3 +183,117 @@ test("R2 orphan sweeps preserve referenced files, find expired-grant orphans, co
     }
   }
 });
+
+test("attachment storage-key index bounds reuse and orphan reference lookups without changing matches", async () => {
+  if (process.env.STUDYOS_TEST_MONGO_URI !==
+      "mongodb://127.0.0.1:27017/studyos_security_ci") {
+    throw new Error("Refusing attachment query benchmark outside isolated CI MongoDB");
+  }
+
+  const client = new mongoose.mongo.MongoClient("mongodb://127.0.0.1:27017/");
+  const db = client.db("studyos_attachment_lookup_plans_ci");
+  const collection = db.collection("groupmessages");
+  const indexName = "group_message_attachment_storage_key";
+  const groups = Array.from({ length: 4 }, () => new mongoose.Types.ObjectId());
+  const [groupId, otherGroup] = groups;
+  const key = (group, n) => "groups/" + group + "/00000000-0000-4000-8000-" +
+    String(n).padStart(12, "0") + "/file.pdf";
+
+  const linked = key(groupId, 6001);
+  const secondLinked = key(groupId, 6002);
+  const reusedElsewhere = key(otherGroup, 6003);
+  const legacyDuplicate = key(groupId, 6004);
+  const absent = key(groupId, 6005);
+
+  // Use the actual filters used in upload authorization and orphan cleanup.
+  // Include missing/empty attachment arrays and duplicate legacy references.
+  const cases = [
+    { label: "Orphan reference miss", filter: { "attachments.storageKey": absent }, matches: 0 },
+    { label: "Orphan reference hit", filter: { "attachments.storageKey": linked }, matches: 1 },
+    { label: "Upload reuse miss", filter: { groupId, "attachments.storageKey": { $in: [absent] } }, matches: 0 },
+    { label: "Upload reuse hit", filter: { groupId, "attachments.storageKey": { $in: [absent, secondLinked] } }, matches: 1 },
+    { label: "Other-group key", filter: { groupId, "attachments.storageKey": { $in: [reusedElsewhere] } }, matches: 0 },
+    { label: "Legacy duplicate references", filter: { "attachments.storageKey": legacyDuplicate }, matches: 2 },
+  ];
+
+  async function measure(filter) {
+    const query = () => collection.find(filter, { projection: { _id: 1 } });
+    const [allMatches, stats] = await Promise.all([
+      query().toArray(),
+      query().limit(1).explain("executionStats"),
+    ]);
+    return {
+      ids: allMatches.map(row => String(row._id)).sort(),
+      returned: stats.executionStats.nReturned,
+      examined: stats.executionStats.totalDocsExamined,
+      keys: stats.executionStats.totalKeysExamined,
+    };
+  }
+
+  let opened = false;
+  try {
+    await client.connect();
+    opened = true;
+    await db.createCollection("groupmessages");
+
+    const docs = [];
+    for (const gid of groups) {
+      for (let i = 0; i < 6000; i++) {
+        const doc = {
+          groupId: gid,
+          userId: "attachment-query-ci-" + (i % 10),
+          createdAt: new Date(1_700_000_000_000 + i * 1000),
+          message: "Synthetic chat history",
+        };
+        if (i % 500 === 0) {
+          doc.attachments = [{ storageKey: key(gid, i) }];
+        } else if (i % 2 === 0) {
+          doc.attachments = [];
+        }
+        docs.push(doc);
+      }
+    }
+    docs.push(
+      { groupId, userId: "attachment-query-ci-0", createdAt: new Date(1_700_006_000_000), attachments: [{ storageKey: linked }, { storageKey: secondLinked }] },
+      { groupId: otherGroup, userId: "attachment-query-ci-0", createdAt: new Date(1_700_006_001_000), attachments: [{ storageKey: reusedElsewhere }, { storageKey: legacyDuplicate }] },
+      { groupId, userId: "attachment-query-ci-0", createdAt: new Date(1_700_006_002_000), attachments: [{ storageKey: legacyDuplicate }] },
+    );
+    await collection.insertMany(docs);
+
+    const newIndex = GroupMessage.schema.indexes().find(([, options]) => options.name === indexName);
+    assert.ok(newIndex, "attachment lookup index must be declared on GroupMessage");
+    assert.equal(newIndex[1].sparse, true);
+    assert.equal(newIndex[1].unique, undefined);
+    for (const [keys, options] of GroupMessage.schema.indexes()) {
+      if (options.name !== indexName) await collection.createIndex(keys, { ...options });
+    }
+
+    const before = await Promise.all(cases.map(item => measure(item.filter)));
+    await collection.createIndex(newIndex[0], { ...newIndex[1] });
+    const after = await Promise.all(cases.map(item => measure(item.filter)));
+    const validation = await db.command({ validate: "groupmessages", full: true });
+    assert.equal(validation.valid, true);
+    assert.equal(validation.keysPerIndex[indexName], 53, "text-only messages must not contribute index keys");
+
+    for (let i = 0; i < cases.length; i++) {
+      const { label, matches } = cases[i];
+      assert.equal(before[i].ids.length, matches, label);
+      assert.deepEqual(after[i].ids, before[i].ids, label + " matches");
+      assert.equal(after[i].returned, before[i].returned, label + " existence");
+      console.info(label + ": " + before[i].examined + " -> " + after[i].examined +
+        " documents examined; " + before[i].keys + " -> " + after[i].keys + " keys");
+      // A positive group-scoped lookup may already encounter a matching
+      // message early depending on the planner's existing index order.
+      if (label !== "Upload reuse hit") {
+        assert.ok(before[i].examined >= 1000, label + " must exercise history scans");
+      }
+      assert.ok(after[i].examined <= 2, label + " must avoid history scans");
+      assert.ok(after[i].keys <= 5, label + " must bound index reads");
+    }
+  } finally {
+    if (opened) {
+      await db.dropDatabase();
+      await client.close();
+    }
+  }
+});

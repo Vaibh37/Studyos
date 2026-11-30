@@ -457,6 +457,15 @@ groupMessageSchema.index({
 });
 
 
+// Both upload reuse checks and orphan cleanup look up storage keys inside
+// attachment arrays. Sparse, non-unique indexing avoids indexing text-only
+// messages and preserves any legacy duplicate references.
+groupMessageSchema.index(
+  { "attachments.storageKey": 1 },
+  { name: "group_message_attachment_storage_key", sparse: true }
+);
+
+
 // =========================================================
 // MODEL
 // =========================================================
