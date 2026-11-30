@@ -4,7 +4,7 @@ import { loadModuleWithDeadline } from "../services/deadline";
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -25,24 +25,12 @@ import {
 import apiRequest, { readStudyData } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { useAuth } from "../context/AuthContext";
+import { dated, filterAndSortNotes, idOf, words } from "../services/noteLibrary";
 import StudySelect from "../components/StudySelect";
 import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
 
 const RichNoteEditor = lazy(() => loadModuleWithDeadline(() => import("../components/RichNoteEditor")));
-
-const idOf = (value) =>
-  value && typeof value === "object"
-    ? String(value._id || value.id || "")
-    : String(value || "");
-
-const words = (text) =>
-  String(text || "").trim().split(/\s+/).filter(Boolean).length;
-
-const dated = (value) => new Date(value || 0).getTime() || 0;
-
-const timestamp = (note) =>
-  dated(note.updatedAt || note.createdAt);
 
 function updatedAgo(value) {
   const time = dated(value);
@@ -118,6 +106,52 @@ function NoteTile({ note, subject, active, onOpen }) {
   );
 }
 
+// Editor keystrokes should not rebuild the entire note-card grid. The callback
+// is stable, but dispatches to the current committed editor state below.
+const NoteLibrary = memo(function NoteLibrary({ visibleNotes, subjectsById, selectedId, onOpen }) {
+  return (
+    <div className="n3-masonry">
+
+      {[
+        {
+          label: "Pinned",
+          items: visibleNotes.filter((note) => note.pinned),
+        },
+        {
+          label: "All notes",
+          items: visibleNotes.filter((note) => !note.pinned),
+        },
+      ].map((group) =>
+        group.items.length > 0 ? (
+          <div
+            className="nr-note-group"
+            key={group.label}
+          >
+
+            <div className="nr-group-label">
+              {group.label}
+            </div>
+
+            {group.items.map((note) => (
+              <NoteTile
+                key={note._id}
+                note={note}
+                subject={subjectsById.get(idOf(note.subjectId))}
+                active={
+                  selectedId === idOf(note._id)
+                }
+                onOpen={onOpen}
+              />
+            ))}
+
+          </div>
+        ) : null
+      )}
+
+    </div>
+  );
+});
+
 export default function Notes() {
   const { isGuest, firebaseUser } = useAuth();
   const draftScope = isGuest ? GUEST_DRAFT_SCOPE : firebaseUser;
@@ -179,9 +213,6 @@ export default function Notes() {
       ),
     [subjects]
   );
-
-  const subjectFor = (note) =>
-    subjectsById.get(idOf(note?.subjectId));
 
   const selectNote = (note) => {
     selectedNoteRef.current = note;
@@ -449,6 +480,12 @@ export default function Notes() {
     );
   };
 
+  // Updating the ref after each commit keeps the save-before-switch guard current
+  // without making the memoized note library depend on the draft text.
+  const openNoteRef = useRef(null);
+  useLayoutEffect(() => { openNoteRef.current = openNote; });
+  const openNoteFromLibrary = useCallback(note => openNoteRef.current?.(note), []);
+
   const closeEditor = async () => {
     if (savingRef.current || deleting || refreshing) return;
 
@@ -615,71 +652,10 @@ export default function Notes() {
     }
   };
 
-  const visibleNotes = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    return notes
-      .filter((note) => {
-        const sid = idOf(note.subjectId);
-
-        if (subjectFilter === "none" && sid)
-          return false;
-
-        if (
-          subjectFilter !== "all" &&
-          subjectFilter !== "none" &&
-          sid !== subjectFilter
-        ) {
-          return false;
-        }
-
-        if (!query) return true;
-
-        return [
-          note.title,
-          note.content,
-          subjectsById.get(sid)?.name,
-          note.subjectName,
-        ].some((value) =>
-          String(value || "")
-            .toLowerCase()
-            .includes(query)
-        );
-      })
-      .sort((a, b) => {
-        if (a.pinned !== b.pinned) {
-          return Number(b.pinned) - Number(a.pinned);
-        }
-
-        if (sortBy === "title") {
-          return String(a.title || "").localeCompare(
-            String(b.title || "")
-          );
-        }
-
-        if (sortBy === "created") {
-          return (
-            dated(b.createdAt) -
-            dated(a.createdAt)
-          );
-        }
-
-        if (sortBy === "words") {
-          return (
-            words(b.content) -
-            words(a.content)
-          );
-        }
-
-        return timestamp(b) - timestamp(a);
-      });
-  }, [
-    notes,
-    search,
-    sortBy,
-    subjectFilter,
-    subjectsById,
-  ]);
+  const visibleNotes = useMemo(
+    () => filterAndSortNotes(notes, { search, subjectFilter, sortBy, subjectsById }),
+    [notes, search, subjectFilter, sortBy, subjectsById]
+  );
 
   const subjectOptions = useMemo(
     () => [
@@ -711,9 +687,7 @@ export default function Notes() {
     { value: "words", label: "Most words" },
   ];
 
-  const pinnedCount = notes.filter(
-    (note) => note.pinned
-  ).length;
+  const pinnedCount = useMemo(() => notes.filter(note => note.pinned).length, [notes]);
 
   useEffect(() => {
     if (!editorOpen || !mobileLayout) return;
@@ -969,45 +943,12 @@ export default function Notes() {
               )}
             />
           ) : (
-            <div className="n3-masonry">
-
-              {[
-                {
-                  label: "Pinned",
-                  items: visibleNotes.filter((note) => note.pinned),
-                },
-                {
-                  label: "All notes",
-                  items: visibleNotes.filter((note) => !note.pinned),
-                },
-              ].map((group) =>
-                group.items.length > 0 ? (
-                  <div
-                    className="nr-note-group"
-                    key={group.label}
-                  >
-
-                    <div className="nr-group-label">
-                      {group.label}
-                    </div>
-
-                    {group.items.map((note) => (
-                      <NoteTile
-                        key={note._id}
-                        note={note}
-                        subject={subjectFor(note)}
-                        active={
-                          idOf(selectedNote?._id) === idOf(note._id)
-                        }
-                        onOpen={openNote}
-                      />
-                    ))}
-
-                  </div>
-                ) : null
-              )}
-
-            </div>
+            <NoteLibrary
+              visibleNotes={visibleNotes}
+              subjectsById={subjectsById}
+              selectedId={idOf(selectedNote?._id)}
+              onOpen={openNoteFromLibrary}
+            />
           )}
         </section>
 
