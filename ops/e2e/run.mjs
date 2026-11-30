@@ -435,7 +435,7 @@ async function flashcardClockJourney() {
     assert.equal(await answer.inputValue(), "Another");
     await answer.fill("Edited answer");
     await button(page, "Save").click();
-    await visible(page.locator(".fc-card-row").filter({ hasText: "Second" }).getByText("Edited answer", { exact: true }));
+    await visible(page.locator(".fc-card-row").filter({ hasText: "Second" }).locator(".fc-card-answer").filter({ hasText: "Edited answer" }));
     await button(page, "Edit Second").click();
     assert.equal(await answer.inputValue(), "Edited answer");
     await button(page, "Cancel").click();
