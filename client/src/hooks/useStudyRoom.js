@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeDesk } from "../services/studyDesk";
+import { applyRoomSnapshot } from "../services/studyRoomSnapshot.js";
 import { connectSocket } from "../socket";
 
 const empty = { roomId: null, participants: [], participantId: null, offset: 0, connected: false, error: "", removed: false, deskProgress: null, deskEvent: null, deskError: "" };
@@ -22,10 +23,7 @@ export function useStudyRoom(roomId, uid, status, subject, desk) {
     setState({ ...empty, roomId });
     const receive = snapshot => {
       if (cancelled || blocked || snapshot?.roomId !== roomId || !Array.isArray(snapshot.participants)) return;
-      setState(old => ({
-        ...old, roomId, participants: snapshot.participants,
-        offset: Number(snapshot.serverNow) - Date.now(),
-      }));
+      setState(old => applyRoomSnapshot(old, snapshot, Date.now()));
     };
     const fail = (message, removed = false) => {
       joined = false;
