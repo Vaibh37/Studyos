@@ -1,10 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "./icons";
 import { createPortal } from "react-dom";
+import { getSelectPosition, reuseSelectPosition, watchSelectPosition } from "../services/studySelectPosition.js";
 import "./StudySelect.css";
-
-const GAP = 7;
-const VIEWPORT_PADDING = 10;
 
 function StudySelect({
   value, onChange, options = [], placeholder = "Select", className = "",
@@ -23,22 +21,6 @@ function StudySelect({
   const enabled = options.flatMap((option, index) => option.disabled ? [] : [index]);
   const optionId = index => `${id}-option-${index}`;
 
-  function updatePosition() {
-    if (!anchorRef.current) return;
-    const rect = anchorRef.current.getBoundingClientRect();
-    const width = Math.min(Math.max(rect.width, 190), window.innerWidth - VIEWPORT_PADDING * 2);
-    const estimatedHeight = Math.min(Math.max(options.length * 44 + 12, 70), 300);
-    const below = window.innerHeight - rect.bottom - VIEWPORT_PADDING;
-    const above = rect.top - VIEWPORT_PADDING;
-    const openUp = below < Math.min(estimatedHeight, 180) && above > below;
-    const maxHeight = Math.max(90, Math.min(300, (openUp ? above : below) - GAP));
-    const left = Math.max(VIEWPORT_PADDING, Math.min(rect.left, window.innerWidth - VIEWPORT_PADDING - width));
-    const top = openUp
-      ? Math.max(VIEWPORT_PADDING, rect.top - Math.min(estimatedHeight, maxHeight) - GAP)
-      : Math.min(window.innerHeight - VIEWPORT_PADDING, rect.bottom + GAP);
-    setPosition({ top, left, width, maxHeight });
-  }
-
   function openMenu(direction = 1) {
     if (disabled) return;
     setActive(enabled.includes(selectedIndex) ? selectedIndex : (direction < 0 ? enabled.at(-1) : enabled[0]) ?? -1);
@@ -53,9 +35,18 @@ function StudySelect({
     anchorRef.current?.focus({ preventScroll: true });
   }
 
+  const optionCount = options.length;
   useLayoutEffect(() => {
-    if (open) updatePosition();
-  }, [open, options.length]);
+    if (!open) return;
+    function updatePosition() {
+      if (!anchorRef.current) return;
+      const rect = anchorRef.current.getBoundingClientRect();
+      const next = getSelectPosition(rect, window.innerWidth, window.innerHeight, optionCount);
+      setPosition(previous => reuseSelectPosition(previous, next));
+    }
+    updatePosition();
+    return watchSelectPosition(window, () => menuRef.current, updatePosition);
+  }, [open, optionCount]);
 
   useLayoutEffect(() => {
     if (!open || active < 0) return;
@@ -73,14 +64,10 @@ function StudySelect({
       if (!anchorRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener("pointerdown", outside);
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
     return () => {
       document.removeEventListener("pointerdown", outside);
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, options.length]);
+  }, [open]);
 
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   useEffect(() => {
