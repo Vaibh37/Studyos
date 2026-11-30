@@ -3,6 +3,8 @@ import apiRequest from "./api";
 import { localDb, createLocalId } from "./localDb";
 import { applyDeckAction, makeDeck, MAX_DECKS, normalizeCard, summarizeDeck } from "./flashcardCore.mjs";
 
+import { mergeReviewResponse } from "./flashcardReview";
+
 const PATH = "/api/flashcards";
 const STORE = "flashcardDecks";
 function accountGuard(guest) {
@@ -38,7 +40,12 @@ export async function createDeck(guest, { _id = createLocalId(), name, language 
 }
 export async function changeDeck(guest, deck, action) {
   const payload = { ...action, revision: deck.revision };
-  if (!guest) return checkDeck(await send(`${PATH}/${deck._id}`, "PATCH", payload));
+  if (!guest) {
+    const review = action.action === "review";
+    const value = await send(`${PATH}/${deck._id}${review ? "?view=review" : ""}`, "PATCH", payload);
+    // Older backends ignore the query parameter and retain the full response.
+    return review ? mergeReviewResponse(deck, action.cardId, value) : checkDeck(value);
+  }
   return localDb.mutateFlashcardDeck(deck._id, current => {
     if (!current) throw new Error("Deck not found.");
     return applyDeckAction(current, payload);

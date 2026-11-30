@@ -55,8 +55,36 @@ router.get("/:id", wrap(async (req, res) => {
   res.json(present(doc));
 }));
 
+// Review requests may opt in to a small, revisioned response. Read and
+// replace just the selected card, keeping the same scheduler and owner/CAS
+// predicates as the full-deck route. A concurrent edit or review loses the
+// revision check rather than overwriting another device's changes.
+async function reviewOneCard(query, payload, res) {
+  const cardId = validateId(payload.cardId);
+  const projection = { _id: 0, deckId: 1, revision: 1, updatedAt: 1, cards: { $elemMatch: { id: cardId } } };
+  const doc = await FlashcardDeck.findOne(query).select(projection).lean();
+  if (!doc) return res.status(404).json({ message: "Deck not found." });
+  const next = applyDeckAction({ revision: doc.revision, cards: doc.cards || [] }, payload);
+  const updated = await FlashcardDeck.findOneAndUpdate(
+    { ...query, revision: doc.revision, "cards.id": cardId },
+    { $set: { "cards.$": next.cards[0], revision: next.revision } },
+    { returnDocument: "after", runValidators: true, projection }
+  ).lean();
+  if (!updated) return res.status(409).json({ message: "This deck changed on another device. Refresh and try again." });
+  res.json({
+    view: "review",
+    _id: updated.deckId,
+    card: updated.cards[0],
+    revision: updated.revision,
+    updatedAt: updated.updatedAt,
+  });
+}
+
 router.patch("/:id", wrap(async (req, res) => {
   const query = owned(req);
+  if (req.query.view === "review" && req.body?.action === "review") {
+    return reviewOneCard(query, req.body, res);
+  }
   const doc = await FlashcardDeck.findOne(query).lean();
   if (!doc) return res.status(404).json({ message: "Deck not found." });
   const next = applyDeckAction(present(doc), req.body);

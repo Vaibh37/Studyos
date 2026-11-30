@@ -404,7 +404,14 @@ async function journeys() {
   await a.keyboard.press("Space");
   await visible(a.locator(".fc-answer"));
   assert.equal(await a.locator(".fc-answer").textContent(), "a");
-  await responseFor(a, "PATCH", /^\/api\/flashcards\/ja-hiragana$/, () => a.keyboard.press("4"));
+  const rated = await responseFor(a, "PATCH", /^\/api\/flashcards\/ja-hiragana$/, () => a.keyboard.press("4"));
+  assert.equal(new URL(rated.url()).searchParams.get("view"), "review");
+  const delta = await rated.json();
+  assert.equal(delta.view, "review");
+  assert.equal(delta.card.front, "あ");
+  assert.equal(delta.card.stage, "review");
+  assert.equal(delta.revision, 1);
+  assert(!Object.hasOwn(delta, "cards"), "Review should not transfer the entire deck");
   await a.waitForFunction(() => document.querySelector(".fc-review-front")?.textContent === "い");
   await a.reload({ waitUntil: "domcontentloaded" });
   const hiraganaDeck = a.locator(".fc-deck-main").filter({ hasText: "Hiragana" });
