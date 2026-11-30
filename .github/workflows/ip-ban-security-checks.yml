@@ -155,6 +155,10 @@ jobs:
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
         run: node --test server/tests/privateDataAuthorization.test.js
+      - name: Verify authoritative visit streak day schedules and account isolation
+        env:
+          STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
+        run: node --test server/tests/visitStreakSchedule.test.js
       - name: Verify flashcard summaries and compact reviews
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci

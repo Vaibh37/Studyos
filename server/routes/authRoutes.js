@@ -1,4 +1,5 @@
 const { logError } = require("../utils/safeLogger");
+const { createVisitStreakDay } = require("../utils/visitStreakDay");
 
 const express = require("express");
 
@@ -31,20 +32,6 @@ function getTimeZone(value) {
   }
 }
 
-function dateKeyInTimeZone(timeZone) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-
-  const get = (type) =>
-    parts.find((part) => part.type === type)?.value;
-
-  return `${get("year")}-${get("month")}-${get("day")}`;
-}
-
 function ordinalDay(key) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(key || "")) {
     return NaN;
@@ -61,13 +48,14 @@ function ordinalDay(key) {
   ) / DAY_MS;
 }
 
-function resultBody(document, updated) {
+function resultBody(document, updated, day) {
   return {
     count: document.count,
     best: document.best,
     lastDate: document.lastDate,
     totalDays: document.totalDays,
     updated,
+    checkInAfterMs: day.nextCheckInDelay(),
   };
 }
 
@@ -122,14 +110,14 @@ router.post(
         const timeZone =
           existing?.timeZone || requestedZone;
 
-        const today =
-          dateKeyInTimeZone(timeZone);
+        const day = createVisitStreakDay(timeZone);
+        const today = day.today;
 
         // Already checked in today.
 
         if (existing?.lastDate === today) {
           return res.json(
-            resultBody(existing, false)
+            resultBody(existing, false, day)
           );
         }
 
@@ -148,7 +136,7 @@ router.post(
               });
 
             return res.json(
-              resultBody(created, true)
+              resultBody(created, true, day)
             );
           } catch (error) {
             // Another tab created the record first.
@@ -199,7 +187,7 @@ router.post(
 
         if (updated) {
           return res.json(
-            resultBody(updated, true)
+            resultBody(updated, true, day)
           );
         }
       }
