@@ -1,4 +1,9 @@
-import { DAY, MINUTE } from "./flashcardCore.mjs";
+import { DAY, MINUTE, formatInterval } from "./flashcardCore.mjs";
+
+export function cardDisplayLabel(card, now) {
+  return card.stage === "new" ? "New"
+    : card.dueAt <= now ? "Due" : `In ${formatInterval(card.dueAt - now)}`;
+}
 
 // The displayed interval rounds up and switches units at 60 minutes / 24
 // hours. Find the next instant at which that label (or Due) actually changes.

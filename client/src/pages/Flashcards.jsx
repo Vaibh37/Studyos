@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import DialogSurface from "../components/DialogSurface";
 import { ArrowLeft, ArrowRight, Cards, CheckCircle2, Clock3, Pencil, Plus, RefreshCw, Search, Speaker, Trash2, Upload, X } from "../components/icons";
@@ -7,7 +7,7 @@ import { createLocalId } from "../services/localDb";
 import { JAPANESE_PACKS } from "../services/japaneseDecks";
 import { applyDeckAction, formatInterval, MAX_CARDS, RATINGS, reviewCard, reviewQueue, summarizeDeck } from "../services/flashcardCore.mjs";
 import { changeDeck, createDeck, deleteDeck, getDeck, listDecks, parseCardText } from "../services/flashcards";
-import { indexFlashcardSearch, searchFlashcards, nextDeckDisplayChange, nextLibraryDue, watchFlashcardClock, watchLibraryDue } from "../services/flashcardView";
+import { cardDisplayLabel, indexFlashcardSearch, searchFlashcards, nextDeckDisplayChange, nextLibraryDue, watchFlashcardClock, watchLibraryDue } from "../services/flashcardView";
 import "../styles/flashcards.css";
 
 const blankCard = { front: "", back: "", reading: "", example: "" };
@@ -30,6 +30,29 @@ function ProgressLine({ stats }) {
     <span>{stats.learned}/{stats.total}</span>
   </div>;
 }
+
+// Pass the displayed status, not the shared clock, to each memoized row.
+// A deck clock wake or search need only render rows whose visible data changes.
+const FlashcardRow = memo(function FlashcardRow({ card, language, status, disabled, onDialog }) {
+  return <div className="fc-card-row">
+    <div className="fc-card-front" lang={language || undefined}>{card.front}</div>
+    <div className="fc-card-answer">{card.reading && <small lang="ja">{card.reading}</small>}{card.back}</div>
+    <span className={`fc-state fc-state-${card.stage}`}>{status}</span>
+    <div className="fc-row-actions"><button className="fc-icon-button" type="button" aria-label={`Edit ${card.front}`} onClick={() => onDialog("card", card)} disabled={disabled}><Pencil size={17} /></button><button className="fc-icon-button" type="button" aria-label={`Delete ${card.front}`} onClick={() => onDialog("delete-card", card)} disabled={disabled}><Trash2 size={17} /></button></div>
+  </div>;
+});
+
+// Avoid reconciling a full deck while typing into unrelated dialog inputs.
+const FlashcardTable = memo(function FlashcardTable({ cards, total, language, hasSearch, now, disabled, onDialog }) {
+  return <section className="fc-section fc-cards-section">
+    <div className="fc-section-head"><h2>Cards</h2><span>{cards.length} of {total}</span></div>
+    {cards.length ? <div className="fc-card-table">
+      <div className="fc-table-head"><span>Front</span><span>Answer</span><span>Status</span><span /></div>
+      {cards.map(card => <FlashcardRow key={card.id} card={card} language={language}
+        status={cardDisplayLabel(card, now)} disabled={disabled} onDialog={onDialog} />)}
+    </div> : <div className="fc-empty"><Cards size={30} /><h3>{hasSearch ? "No matching cards" : "No cards yet"}</h3><p>{hasSearch ? "Try a different search." : "Add a card or import a list of words."}</p>{!hasSearch && <button className="fc-button" type="button" onClick={() => onDialog("card")} disabled={disabled}><Plus size={17} /> Add first card</button>}</div>}
+  </section>;
+});
 
 function FlashcardsWorkspace({ guest }) {
   const [decks, setDecks] = useState(null);
@@ -125,13 +148,14 @@ function FlashcardsWorkspace({ guest }) {
     if (session) { setSession(null); setRevealed(false); return; }
     void loadLibrary();
   }
-  function showDialog(type, card) {
+  const deckName = deck?.name;
+  const showDialog = useCallback((type, card) => {
     setError("");
     setDialog({ type, card });
     setForm(type === "deck" ? { name: "", japanese: false }
-      : type === "rename" ? { name: deck.name }
+      : type === "rename" ? { name: deckName }
       : type === "card" ? { ...blankCard, ...card } : {});
-  }
+  }, [deckName]);
   function closeDialog() { if (!locked.current) { setDialog(null); setError(""); } }
   function addStarter(pack) {
     void run(async () => {
@@ -303,18 +327,8 @@ function FlashcardsWorkspace({ guest }) {
           <button className="fc-button fc-icon-button" type="button" disabled={busy || stale} aria-label="Delete deck" title="Delete deck" onClick={() => showDialog("delete-deck")}><Trash2 size={18} /></button>
         </div>
       </div>
-      <section className="fc-section fc-cards-section">
-        <div className="fc-section-head"><h2>Cards</h2><span>{visibleCards.length} of {stats.total}</span></div>
-        {visibleCards.length ? <div className="fc-card-table">
-          <div className="fc-table-head"><span>Front</span><span>Answer</span><span>Status</span><span /></div>
-          {visibleCards.map(card => <div className="fc-card-row" key={card.id}>
-            <div className="fc-card-front" lang={deck.language || undefined}>{card.front}</div>
-            <div className="fc-card-answer">{card.reading && <small lang="ja">{card.reading}</small>}{card.back}</div>
-            <span className={`fc-state fc-state-${card.stage}`}>{card.stage === "new" ? "New" : card.dueAt <= now ? "Due" : `In ${nextTime(card.dueAt, now)}`}</span>
-            <div className="fc-row-actions"><button className="fc-icon-button" type="button" aria-label={`Edit ${card.front}`} onClick={() => showDialog("card", card)} disabled={busy || stale}><Pencil size={17} /></button><button className="fc-icon-button" type="button" aria-label={`Delete ${card.front}`} onClick={() => showDialog("delete-card", card)} disabled={busy || stale}><Trash2 size={17} /></button></div>
-          </div>)}
-        </div> : <div className="fc-empty"><Cards size={30} /><h3>{search ? "No matching cards" : "No cards yet"}</h3><p>{search ? "Try a different search." : "Add a card or import a list of words."}</p>{!search && <button className="fc-button" type="button" onClick={() => showDialog("card")} disabled={busy || stale}><Plus size={17} /> Add first card</button>}</div>}
-      </section>
+      <FlashcardTable cards={visibleCards} total={stats.total} language={deck.language}
+        hasSearch={Boolean(search)} now={now} disabled={busy || stale} onDialog={showDialog} />
     </>}
 
     {session && <section className="fc-review">
