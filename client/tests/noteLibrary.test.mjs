@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterAndSortNotes } from "../src/services/noteLibrary.js";
+import { buildNoteLibrary } from "../src/services/noteLibrary.js";
 
 const id = value => value && typeof value === "object" ? String(value._id || value.id || "") : String(value || "");
 const words = value => String(value || "").trim().split(/\s+/).filter(Boolean).length;
@@ -37,11 +37,12 @@ const notes = [
 
 test("note sort and search preserve existing order, literal matching, subject links and pinning", () => {
   const original = notes.slice();
+  const library = buildNoteLibrary(notes, subjectsById);
   for (const search of ["", "  A  ", "chemistry", "beta", ".*", "no result"])
     for (const subjectFilter of ["all", "none", "math", "chem", "missing"])
       for (const sortBy of ["updated", "created", "title", "words"]) {
         const options = {search, subjectFilter, sortBy, subjectsById};
-        const actual = filterAndSortNotes(notes, options);
+        const actual = library.filterAndSort(options);
         const expected = previous(notes, options);
         assert.deepEqual(actual, expected, JSON.stringify({search, subjectFilter, sortBy}));
         assert(actual.every(note => original.includes(note)), "Keep the original note records for editing");
@@ -60,15 +61,97 @@ test("word sort reads every candidate's long content only once", () => {
   const expected = previous(library, opts).map(note => note._id);
   const before = scans;
   scans = 0;
-  const actual = filterAndSortNotes(library, opts).map(note => note._id);
+  const indexed = buildNoteLibrary(library, subjectsById);
+  const actual = indexed.filterAndSort(opts).map(note => note._id);
   assert.deepEqual(actual, expected);
   console.info(`Word sort (250 long notes): ${before} -> ${scans} note-content scans`);
   assert.equal(scans, library.length);
   assert(scans < before / 5, "Require at least 80% fewer content scans on the fixture");
   scans = 0;
-  filterAndSortNotes(library, {...opts, subjectFilter: "math"});
+  indexed.filterAndSort({...opts, subjectFilter: "math"});
+  assert.equal(scans, 0, "Reuse counts after a filter change");
+  buildNoteLibrary(library, subjectsById).filterAndSort({...opts, subjectFilter: "math"});
   assert.equal(scans, 125, "Do not count filtered-out note content");
   scans = 0;
-  filterAndSortNotes(library, {...opts, sortBy: "created"});
+  buildNoteLibrary(library, subjectsById).filterAndSort({...opts, sortBy: "created"});
   assert.equal(scans, 0, "Other sorts should never scan note bodies");
+});
+
+// Immediately preceding implementation, which computed a key once per match
+// but repeated all text normalization and key extraction on every interaction.
+function priorInteraction(notes, { search, subjectFilter, sortBy, subjectsById }) {
+  const query = search.trim().toLowerCase();
+  const keyFor = sortBy === "words" ? note => words(note.content)
+    : sortBy === "title" ? note => String(note.title || "")
+    : sortBy === "created" ? note => date(note.createdAt)
+    : note => date(note.updatedAt || note.createdAt);
+  return notes.filter(note => {
+    const sid = id(note.subjectId);
+    if (subjectFilter === "none" && sid) return false;
+    if (subjectFilter !== "all" && subjectFilter !== "none" && sid !== subjectFilter) return false;
+    if (!query) return true;
+    return [note.title, note.content, subjectsById.get(sid)?.name, note.subjectName]
+      .some(value => String(value || "").toLowerCase().includes(query));
+  }).map(note => ({ note, key: keyFor(note) })).sort((a, b) => {
+    if (a.note.pinned !== b.note.pinned) return Number(b.note.pinned) - Number(a.note.pinned);
+    return sortBy === "title" ? a.key.localeCompare(b.key) : b.key - a.key;
+  }).map(({ note }) => note);
+}
+
+test("successive long-note searches and word sorts normalize/read each body at most twice", () => {
+  let reads = 0;
+  const rows = Array.from({ length: 200 }, (_, i) => {
+    const text = "MOLECULE Sodium Potassium ".repeat(400 + (i * 29) % 100);
+    return { _id: String(i), title: `Unit ${i}`, pinned: i % 17 === 0, subjectId: i % 2 ? "chem" : "math",
+      get content() { reads++; return text; } };
+  });
+  const library = buildNoteLibrary(rows, subjectsById);
+  assert.equal(reads, 0, "Construction does not read a single note body");
+  const queries = ["m", "mo", "mol", "mole", "molec", "molecu", "molecul", "molecule"];
+  const opts = { sortBy: "words", subjectFilter: "all", subjectsById };
+  const expected = queries.map(search => priorInteraction(rows, { ...opts, search }));
+  const before = reads;
+  reads = 0;
+  assert.deepEqual(queries.map(search => library.filterAndSort({ ...opts, search })), expected);
+  console.info(`Long-note keystrokes (${rows.length} notes, ${queries.length} queries): ${before} -> ${reads} body reads`);
+  assert.equal(before, 3200);
+  assert.equal(reads, 400, "One normalized body and one word count per matched note");
+  reads = 0;
+  library.filterAndSort({ ...opts, search: "molecule", subjectFilter: "chem" });
+  assert.equal(reads, 0, "Changing a subject filter reuses the already computed fields");
+});
+
+test("case normalization is lazy and bounded; uncached bodies still search exactly", () => {
+  let reads = [0, 0, 0];
+  const rows = ["ABCDEF", "HIJKLM", "İ😃"].map((body, i) => ({
+    _id: String(i), title: "Title", pinned: false, subjectId: i === 2 ? "math" : "chem",
+    get content() { reads[i]++; return body; },
+  }));
+  const library = buildNoteLibrary(rows, subjectsById, { maxCachedBodyChars: 6 });
+  const opts = { sortBy: "updated", subjectFilter: "all" };
+  assert.deepEqual(library.filterAndSort({ ...opts, search: "" }), rows);
+  assert.deepEqual(library.filterAndSort({ ...opts, search: "title" }), rows);
+  assert.deepEqual(reads, [0, 0, 0], "Do not read bodies for empty and title-only matches");
+  assert.deepEqual(library.filterAndSort({ ...opts, search: "abc" }), [rows[0]]);
+  assert.deepEqual(library.filterAndSort({ ...opts, search: "HIJ" }), [rows[1]]);
+  assert.deepEqual(library.filterAndSort({ ...opts, search: "i\u0307😃" }), [rows[2]]);
+  assert.deepEqual(reads, [1, 3, 3], "Only the first six code units were retained");
+  assert.deepEqual(library.filterAndSort({ ...opts, search: "titleabc" }), [], "Never match across field boundaries");
+});
+
+test("new note or subject snapshots cannot inherit stale text or sort keys", () => {
+  const oldRows = [{ _id: "1", title: "Old", content: "former", pinned: false, subjectId: "chem" },
+    { _id: "2", title: "Second", content: "two words", pinned: false }];
+  const opts = { sortBy: "words", subjectFilter: "all" };
+  const oldLibrary = buildNoteLibrary(oldRows, subjectsById);
+  assert.deepEqual(oldLibrary.filterAndSort({ ...opts, search: "former" }), [oldRows[0]]);
+  assert.deepEqual(oldLibrary.filterAndSort({ ...opts, search: "chemistry" }), [oldRows[0]]);
+  assert.deepEqual(oldLibrary.filterAndSort({ ...opts, search: "" }), [oldRows[1], oldRows[0]]);
+  const newRows = [{ ...oldRows[0], title: "New", content: "three updated words" }, oldRows[1]];
+  const newLibrary = buildNoteLibrary(newRows, new Map([["chem", { name: "Biology" }]]));
+  assert.deepEqual(newLibrary.filterAndSort({ ...opts, search: "former" }), []);
+  assert.deepEqual(newLibrary.filterAndSort({ ...opts, search: "chemistry" }), []);
+  assert.deepEqual(newLibrary.filterAndSort({ ...opts, search: "biology" }), [newRows[0]]);
+  assert.deepEqual(newLibrary.filterAndSort({ ...opts, search: "updated" }), [newRows[0]]);
+  assert.deepEqual(newLibrary.filterAndSort({ ...opts, search: "" }), newRows);
 });

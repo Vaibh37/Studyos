@@ -554,6 +554,14 @@ async function journeys() {
   const firstTile = a.locator(".n3-tile").filter({ hasText: changedNote });
   const secondTile = a.locator(".n3-tile").filter({ hasText: secondNote });
   const noteEditor = a.locator('[contenteditable="true"][aria-label="Note content"]');
+  const noteSearch = exact(a, "searchbox", "Search notes");
+  await noteSearch.fill(secondBody.toUpperCase());
+  await visible(secondTile);
+  await absent(firstTile);
+  await noteSearch.fill("saved during switch");
+  await absent(firstTile);
+  await absent(secondTile);
+  await noteSearch.fill("");
   await firstTile.click();
   await visible(noteEditor.getByText(body + " revised", { exact: true }));
   const switchBody = body + " saved during switch";
@@ -563,6 +571,11 @@ async function journeys() {
   });
   assert.equal((await savedOnSwitch.json()).content.trim(), switchBody);
   await visible(noteEditor.getByText(secondBody, { exact: true }));
+  // The library must invalidate derived search text after the server save.
+  await noteSearch.fill(switchBody.toUpperCase());
+  await visible(firstTile);
+  await absent(secondTile);
+  await noteSearch.fill("");
   await firstTile.click();
   await visible(noteEditor.getByText(switchBody, { exact: true }));
   await secondTile.click();
