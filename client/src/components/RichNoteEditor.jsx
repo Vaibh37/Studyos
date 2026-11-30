@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useEditor, EditorContent } from "@tiptap/react";
+import { memo, useEffect, useRef, useState } from "react";
+import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
 import { TaskList, TaskItem } from "@tiptap/extension-list";
@@ -7,6 +7,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { Bold, Italic, Strikethrough, List, ListOrdered, ListChecks, Heading1, Heading2, Code, Quote, Link2, Undo2, Redo2, X } from "./icons";
 import { WorkspaceSkeleton } from "./WorkspaceStates";
 import { isSafeNoteLink } from "../services/noteLinkSafety";
+import { selectNoteEditorControls } from "../services/noteEditorControls";
 
 function EditorButton({
   children,
@@ -35,12 +36,6 @@ function EditorButton({
 function VisualNoteEditor({ value, onChange }) {
   const lastValue = useRef(value);
 
-  const linkDialogRef = useRef(null);
-  const linkInputRef = useRef(null);
-  const linkSelection = useRef(null);
-
-  const [linkUrl, setLinkUrl] = useState("");
-  const [linkError, setLinkError] = useState("");
   const changeRef = useRef(onChange);
 
   changeRef.current = onChange;
@@ -84,7 +79,7 @@ function VisualNoteEditor({ value, onChange }) {
 
     immediatelyRender: false,
 
-    shouldRerenderOnTransaction: true,
+    shouldRerenderOnTransaction: false,
 
     editorProps: {
       attributes: {
@@ -121,6 +116,20 @@ function VisualNoteEditor({ value, onChange }) {
       <WorkspaceSkeleton kind="rows" count={3} label="note editor" />
     );
   }
+
+  return <NoteEditorSurface editor={editor} />;
+}
+
+// ProseMirror updates the document DOM itself. Only render the React controls
+// for changes to their visible state, not cursor movements or draft updates.
+const NoteEditorSurface = memo(function NoteEditorSurface({ editor }) {
+  const controls = useEditorState({ editor, selector: selectNoteEditorControls });
+  const linkDialogRef = useRef(null);
+  const linkInputRef = useRef(null);
+  const linkSelection = useRef(null);
+
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkError, setLinkError] = useState("");
 
   const addLink = () => {
     const dialog = linkDialogRef.current;
@@ -243,7 +252,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Paragraph"
-          active={editor.isActive("paragraph")}
+          active={controls.paragraph}
           onClick={() =>
             editor.chain().focus().setParagraph().run()
           }
@@ -253,7 +262,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Heading 1"
-          active={editor.isActive("heading", { level: 1 })}
+          active={controls.heading1}
           onClick={() =>
             editor.chain().focus().toggleHeading({ level: 1 }).run()
           }
@@ -263,7 +272,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Heading 2"
-          active={editor.isActive("heading", { level: 2 })}
+          active={controls.heading2}
           onClick={() =>
             editor.chain().focus().toggleHeading({ level: 2 }).run()
           }
@@ -275,7 +284,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Bold (Ctrl+B)"
-          active={editor.isActive("bold")}
+          active={controls.bold}
           onClick={() =>
             editor.chain().focus().toggleBold().run()
           }
@@ -285,7 +294,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Italic (Ctrl+I)"
-          active={editor.isActive("italic")}
+          active={controls.italic}
           onClick={() =>
             editor.chain().focus().toggleItalic().run()
           }
@@ -295,7 +304,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Strikethrough"
-          active={editor.isActive("strike")}
+          active={controls.strike}
           onClick={() =>
             editor.chain().focus().toggleStrike().run()
           }
@@ -307,7 +316,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Bullet list"
-          active={editor.isActive("bulletList")}
+          active={controls.bulletList}
           onClick={() =>
             editor.chain().focus().toggleBulletList().run()
           }
@@ -317,7 +326,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Numbered list"
-          active={editor.isActive("orderedList")}
+          active={controls.orderedList}
           onClick={() =>
             editor.chain().focus().toggleOrderedList().run()
           }
@@ -327,7 +336,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Checklist"
-          active={editor.isActive("taskList")}
+          active={controls.taskList}
           onClick={() =>
             editor.chain().focus().toggleTaskList().run()
           }
@@ -339,7 +348,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Inline code"
-          active={editor.isActive("code")}
+          active={controls.code}
           onClick={() =>
             editor.chain().focus().toggleCode().run()
           }
@@ -349,7 +358,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Code block"
-          active={editor.isActive("codeBlock")}
+          active={controls.codeBlock}
           onClick={() =>
             editor.chain().focus().toggleCodeBlock().run()
           }
@@ -359,7 +368,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Blockquote"
-          active={editor.isActive("blockquote")}
+          active={controls.blockquote}
           onClick={() =>
             editor.chain().focus().toggleBlockquote().run()
           }
@@ -369,7 +378,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Insert or edit link"
-          active={editor.isActive("link")}
+          active={controls.link}
           onClick={addLink}
         >
           <Link2 size={17} />
@@ -379,7 +388,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Undo"
-          disabled={!editor.can().undo()}
+          disabled={!controls.canUndo}
           onClick={() =>
             editor.chain().focus().undo().run()
           }
@@ -389,7 +398,7 @@ function VisualNoteEditor({ value, onChange }) {
 
         <EditorButton
           label="Redo"
-          disabled={!editor.can().redo()}
+          disabled={!controls.canRedo}
           onClick={() =>
             editor.chain().focus().redo().run()
           }
@@ -437,7 +446,7 @@ function VisualNoteEditor({ value, onChange }) {
           </header>
 
           <h2 id="nr-link-heading">
-            {editor.isActive("link")
+            {controls.link
               ? "Edit link"
               : "Insert link"}
           </h2>
@@ -494,7 +503,7 @@ function VisualNoteEditor({ value, onChange }) {
 
           <footer className="nr-dialog-actions">
 
-            {editor.isActive("link") && (
+            {controls.link && (
               <button
                 type="button"
                 className="nr-remove-link"
@@ -519,7 +528,7 @@ function VisualNoteEditor({ value, onChange }) {
                 className="nr-apply"
                 disabled={!linkUrl.trim()}
               >
-                {editor.isActive("link")
+                {controls.link
                   ? "Save link"
                   : "Insert link"}
               </button>
@@ -533,7 +542,7 @@ function VisualNoteEditor({ value, onChange }) {
       </dialog>
     </>
   );
-}
+});
 
 
 export default function RichNoteEditor({ value, onChange }) {

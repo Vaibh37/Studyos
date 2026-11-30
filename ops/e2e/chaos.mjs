@@ -133,6 +133,56 @@ export async function chaosJourneys({
   assert.equal(await editor.locator('a[href="https://example.test/"]').count(),1);
   console.log("PASS stored Markdown/HTML XSS regression and safe HTTPS link rendering");
 
+  // The rich editor no longer renders React on every ProseMirror transaction.
+  // Cursor-based button states, history, link UI and Markdown must still sync
+  // with the live editor, including after a source-mode remount.
+  const formattingTitle = label("Formatting regression note");
+  const formattingNote = await api(original.idToken, "/api/notes", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: formattingTitle, content: "Plain text\n\n**Bold words**\n\n[Safe link](https://example.test/)" }),
+  });
+  assert.equal(formattingNote.status, 201);
+  const formattingId = (await formattingNote.json())._id;
+  await go(a, "/app/notes", "Notes");
+  await a.getByRole("button", { name: new RegExp(formattingTitle) }).click();
+  await visible(editor.getByText("Plain text", { exact: true }));
+  const pressed = (name, value) => visible(button(a, name).and(a.locator(`[aria-pressed="${value}"]`)));
+  await editor.getByText("Bold words", { exact: true }).click();
+  await pressed("Bold (Ctrl+B)", "true");
+  await editor.getByText("Safe link", { exact: true }).click();
+  await pressed("Insert or edit link", "true");
+  await button(a, "Insert or edit link").click();
+  const linkDialog = a.getByRole("dialog", { name: "Edit link" });
+  await visible(linkDialog);
+  assert.equal(await linkDialog.getByLabel("URL", { exact: true }).inputValue(), "https://example.test/");
+  await visible(button(linkDialog, "Remove link"));
+  await button(linkDialog, "Cancel").click();
+  await linkDialog.waitFor({ state: "hidden" });
+  await editor.getByText("Plain text", { exact: true }).click();
+  await a.keyboard.press("Home");
+  await pressed("Paragraph", "true");
+  await pressed("Bold (Ctrl+B)", "false");
+  await a.keyboard.press("Shift+End");
+  await button(a, "Bold (Ctrl+B)").click();
+  const formattedText = editor.locator("strong").filter({ hasText: "Plain text" });
+  await visible(formattedText);
+  await pressed("Bold (Ctrl+B)", "true");
+  await button(a, "Undo").click();
+  await formattedText.waitFor({ state: "hidden" });
+  await button(a, "Redo").click();
+  await visible(formattedText);
+  await button(a, "Markdown").click();
+  const source = a.getByRole("textbox", { name: "Markdown source" });
+  await visible(source);
+  assert((await source.inputValue()).includes("**Plain text**"));
+  await button(a, "Visual").click();
+  await visible(formattedText);
+  await visible(a.locator(".n3-save-status.is-saved"));
+  const savedFormatting = await api(original.idToken, "/api/notes/" + formattingId);
+  assert.equal(savedFormatting.status, 200);
+  assert((await savedFormatting.json()).content.includes("**Plain text**"));
+  console.log("PASS selective rich editor toolbar, cursor marks, link dialog, undo/redo, Markdown and autosave");
+
   const task = label("مهمة دراسة 🧠");
   await go(a, "/app/tasks", "Tasks");
   await responseFor(a, "POST", /^\/api\/tasks$/, async () => {
