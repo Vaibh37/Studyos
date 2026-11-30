@@ -4,6 +4,7 @@ const http = require("node:http");
 const Module = require("node:module");
 const { Server } = require("socket.io");
 const { io: connect } = require("../../client/node_modules/socket.io-client");
+const { BSON } = require("mongoose").mongo;
 
 const { socialDB } = require("../config/socialDb");
 const Group = require("../models/social/Group");
@@ -60,12 +61,12 @@ test("inbound event limits block database floods across tabs, not other accounts
 
   const clients = [];
   const originalMemberLookup = GroupMember.findOne;
-  const originalHeartbeatUpdate = LiveSession.findOneAndUpdate;
+  const originalHeartbeatUpdate = LiveSession.updateOne;
   let memberQueries = 0;
   let heartbeatWrites = 0;
   let opened = false;
   try {
-    await socialDB.openUri(uri);
+    await socialDB.openUri(uri, { monitorCommands: true });
     opened = true;
     const group = await Group.create({
       name: "Isolated socket flood group",
@@ -80,11 +81,58 @@ test("inbound event limits block database floods across tabs, not other accounts
       { groupId, userId: otherUid, role: "member" },
     ]);
 
+    // Give both test accounts an active live session. Capturing BSON reply
+    // sizes from Mongo command monitoring demonstrates the avoided document
+    // transfer on the same fixture (re-encoded payload, not network framing).
+    const oldSeenAt = new Date("2026-01-01T00:00:00Z");
+    const sessions = await LiveSession.create([mainUid, otherUid].map(userId => ({
+      userId, groupId, displayName: "CI heartbeat " + userId,
+      picture: "https://example.invalid/avatar.png", subjectId: "fixture-subject",
+      subjectName: "Mathematics", startedAt: oldSeenAt, lastSeenAt: oldSeenAt,
+    })));
+    const pendingCommands = new Map();
+    const heartbeatReplies = [];
+    const onCommandStarted = event => {
+      if (event.databaseName !== socialDB.name) return;
+      const command = event.command;
+      if (event.commandName === "findAndModify" && command.findAndModify === LiveSession.collection.name) {
+        pendingCommands.set(event.requestId, { kind: "findAndModify", filter: command.query });
+      } else if (event.commandName === "update" && command.update === LiveSession.collection.name) {
+        const [update] = command.updates;
+        pendingCommands.set(event.requestId, { kind: "update", filter: update.q, upsert: update.upsert });
+      }
+    };
+    const onCommandSucceeded = event => {
+      const command = pendingCommands.get(event.requestId);
+      if (!command) return;
+      pendingCommands.delete(event.requestId);
+      heartbeatReplies.push({
+        ...command, bytes: BSON.calculateObjectSize(event.reply),
+        returnsDocument: Boolean(event.reply.value), matched: event.reply.n ?? event.reply.lastErrorObject?.n,
+      });
+    };
+    const dbClient = socialDB.getClient();
+    dbClient.on("commandStarted", onCommandStarted);
+    dbClient.on("commandSucceeded", onCommandSucceeded);
+    // Model the old production command using the same active session.
+    await LiveSession.findOneAndUpdate({ userId: mainUid }, { lastSeenAt: oldSeenAt });
+    assert.equal(heartbeatReplies.length, 1);
+    const baseline = heartbeatReplies[0];
+    assert.equal(baseline.kind, "findAndModify");
+    assert.equal(baseline.returnsDocument, true);
+    const awaitReplies = async count => {
+      const deadline = Date.now() + 3000;
+      while (heartbeatReplies.length < count && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      assert.equal(heartbeatReplies.length, count);
+    };
+
     GroupMember.findOne = function(...args) {
       memberQueries++;
       return originalMemberLookup.apply(this, args);
     };
-    LiveSession.findOneAndUpdate = function(...args) {
+    LiveSession.updateOne = function(...args) {
       heartbeatWrites++;
       return originalHeartbeatUpdate.apply(this, args);
     };
@@ -147,14 +195,39 @@ test("inbound event limits block database floods across tabs, not other accounts
 
     // The normal Focus heartbeat interval is 30s; a malicious 6-event
     // burst must result in at most 5 MongoDB update operations.
-    for (let index = 0; index < 6; index++) {
-      actorTabOne.emit("focus:heartbeat");
-    }
+    for (let index = 0; index < 4; index++) actorTabOne.emit("focus:heartbeat");
     // The acknowledgment is a packet-order barrier for the prior heartbeats.
     assert.equal((await actorTabOne.timeout(3000).emitWithAck(
       "group:typing:stop", { groupId }
     )).ok, true);
+    for (let index = 0; index < 2; index++) actorTabTwo.emit("focus:heartbeat");
+    assert.equal((await actorTabTwo.timeout(3000).emitWithAck(
+      "group:typing:stop", { groupId }
+    )).ok, true);
     assert.equal(heartbeatWrites, 5);
+    // The packet barrier only proves handler invocation. Also wait for all
+    // MongoDB commands to complete before inspecting durable state and replies.
+    await awaitReplies(6);
+    const writes = heartbeatReplies.slice(1);
+    for (const reply of writes) {
+      assert.equal(reply.kind, "update");
+      assert.deepEqual(reply.filter, { userId: mainUid });
+      assert.notEqual(reply.upsert, true);
+      assert.equal(reply.returnsDocument, false);
+      assert.equal(reply.matched, 1);
+      assert(reply.bytes < baseline.bytes / 2, "a heartbeat must not return the session document");
+    }
+    console.info("Focus heartbeat Mongo reply: " + baseline.bytes + " -> " + writes[0].bytes +
+      " BSON bytes; 1 discarded session document -> 0");
+    const actorSession = await LiveSession.findById(sessions[0]._id).lean();
+    const otherBefore = await LiveSession.findById(sessions[1]._id).lean();
+    assert(actorSession.lastSeenAt > oldSeenAt);
+    assert(actorSession.updatedAt >= actorSession.lastSeenAt);
+    assert.equal(String(actorSession.groupId), groupId);
+    assert.equal(actorSession.userId, mainUid);
+    assert.equal(actorSession.subjectName, "Mathematics");
+    assert.deepEqual(actorSession.startedAt, oldSeenAt);
+    assert.deepEqual(otherBefore.lastSeenAt, oldSeenAt, "another account's presence must remain untouched");
 
     // The other user is still free to send normal heartbeats and reactions.
     other.emit("focus:heartbeat");
@@ -162,6 +235,24 @@ test("inbound event limits block database floods across tabs, not other accounts
       "group:typing:stop", { groupId }
     )).ok, true);
     assert.equal(heartbeatWrites, 6);
+    await awaitReplies(7);
+    assert.deepEqual(heartbeatReplies[6].filter, { userId: otherUid });
+    assert.equal(heartbeatReplies[6].matched, 1);
+    assert((await LiveSession.findById(sessions[1]._id).lean()).lastSeenAt > oldSeenAt);
+
+    // A heartbeat without a current session must not upsert a live presence.
+    await LiveSession.deleteOne({ _id: sessions[1]._id });
+    other.emit("focus:heartbeat");
+    assert.equal((await other.timeout(3000).emitWithAck(
+      "group:typing:stop", { groupId }
+    )).ok, true);
+    assert.equal(heartbeatWrites, 7);
+    await awaitReplies(8);
+    assert.equal(heartbeatReplies[7].matched, 0);
+    assert.equal(heartbeatReplies[7].returnsDocument, false);
+    assert.equal(await LiveSession.countDocuments({ userId: otherUid }), 0);
+    dbClient.off("commandStarted", onCommandStarted);
+    dbClient.off("commandSucceeded", onCommandSucceeded);
 
     // A malicious selector must never reach the membership or live-session
     // query, even for an authenticated user with a valid membership.
@@ -175,7 +266,7 @@ test("inbound event limits block database floods across tabs, not other accounts
     assert.equal((await join(other)).ok, true, "legitimate group traffic still works");
   } finally {
     GroupMember.findOne = originalMemberLookup;
-    LiveSession.findOneAndUpdate = originalHeartbeatUpdate;
+    LiveSession.updateOne = originalHeartbeatUpdate;
     for (const socket of clients) socket.disconnect();
     await new Promise(resolve => io.close(resolve));
     if (opened) {
