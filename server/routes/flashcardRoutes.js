@@ -2,7 +2,9 @@ const express = require("express");
 const firebaseAuth = require("../middleware/firebaseAuth");
 const FlashcardDeck = require("../models/FlashcardDeck");
 const { logError } = require("../utils/safeLogger");
-const { makeDeck, summarizeDeck, applyDeckAction, validateId, MAX_DECKS } = require("../utils/flashcardCore.mjs");
+const { makeDeck, applyDeckAction, validateId, MAX_DECKS } = require("../utils/flashcardCore.mjs");
+
+const { flashcardLibraryPipeline } = require("../utils/flashcardLibrarySummary");
 
 const router = express.Router();
 router.use(firebaseAuth);
@@ -22,11 +24,8 @@ const wrap = fn => async (req, res) => {
 };
 
 router.get("/", wrap(async (req, res) => {
-  // Return only metadata and scheduling fields, not all card text on the overview.
-  const docs = await FlashcardDeck.find({ userId: req.user.uid })
-    .select("deckId name language revision createdAt updatedAt cards.stage cards.dueAt")
-    .sort({ createdAt: 1 }).lean();
-  res.json(docs.map(doc => summarizeDeck(present(doc))));
+  // Only deck metadata and computed stats leave MongoDB.
+  res.json(await FlashcardDeck.aggregate(flashcardLibraryPipeline(req.user.uid)));
 }));
 
 router.post("/", wrap(async (req, res) => {
