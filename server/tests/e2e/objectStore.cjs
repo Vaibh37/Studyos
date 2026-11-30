@@ -6,6 +6,7 @@ const { createHash } = require("node:crypto");
 const ORIGIN = "http://127.0.0.1:5174";
 const BUCKET = "studyos-e2e";
 const MAX = 64 * 1024;
+const FIXTURE_MIME_TYPES = new Set(["text/plain", "image/png"]);
 function startStore() {
   const objects = new Map();
   const server = http.createServer(async (req, res) => {
@@ -25,7 +26,7 @@ function startStore() {
       const headers = new Set((url.searchParams.get("X-Amz-SignedHeaders") || "").split(";"));
       const length = Number(req.headers["content-length"]);
       if (!signed || !headers.has("content-type") || !headers.has("content-length") ||
-          req.headers["content-type"] !== "text/plain" || !Number.isSafeInteger(length) || length < 1 || length > MAX) {
+          !FIXTURE_MIME_TYPES.has(req.headers["content-type"]) || !Number.isSafeInteger(length) || length < 1 || length > MAX) {
         return res.writeHead(403).end();
       }
       let size = 0; const chunks = [];
@@ -51,7 +52,8 @@ function startStore() {
     res.setHeader("Content-Length", stored.bytes.length);
     res.setHeader("ETag", stored.etag);
     res.setHeader("Last-Modified", new Date().toUTCString());
-    if (req.method === "GET") res.setHeader("Content-Disposition", 'attachment; filename="studyos-e2e.txt"');
+    if (req.method === "GET") res.setHeader("Content-Disposition",
+      stored.type === "image/png" ? 'attachment; filename="studyos-e2e-image.png"' : 'attachment; filename="studyos-e2e.txt"');
     return res.writeHead(200).end(req.method === "GET" ? stored.bytes : undefined);
   });
   return new Promise((resolve, reject) => {

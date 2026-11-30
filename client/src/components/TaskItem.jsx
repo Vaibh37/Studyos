@@ -1,5 +1,6 @@
 import DialogSurface from "./DialogSurface";
 import {
+  memo,
   useEffect,
   useState,
 } from "react";
@@ -33,36 +34,8 @@ import {
 // HELPERS
 // =========================================================
 
-const getTodayKey =
-  () => {
-    const now =
-      new Date();
-
-    const year =
-      now.getFullYear();
-
-    const month =
-      String(
-        now.getMonth() +
-          1
-      ).padStart(
-        2,
-        "0"
-      );
-
-    const day =
-      String(
-        now.getDate()
-      ).padStart(
-        2,
-        "0"
-      );
-
-    return `${year}-${month}-${day}`;
-  };
-
 const formatDueDate = (
-  value
+  value, { locale, timeZone }
 ) => {
   if (!value) {
     return "";
@@ -82,8 +55,9 @@ const formatDueDate = (
   }
 
   return date.toLocaleDateString(
-    undefined,
+    locale,
     {
+      timeZone,
       day:
         "numeric",
 
@@ -94,7 +68,7 @@ const formatDueDate = (
 };
 
 const formatDueTime = (
-  value
+  value, { locale, timeZone }
 ) => {
   if (!value) {
     return "";
@@ -133,8 +107,9 @@ const formatDueTime = (
   );
 
   return date.toLocaleTimeString(
-    undefined,
+    locale,
     {
+      timeZone,
       hour:
         "numeric",
 
@@ -338,6 +313,7 @@ function TaskItem({
   task,
   subjectsById,
   subjectOptions,
+  dateContext,
   onToggle,
   togglePending: toggling = false,
   onUpdate,
@@ -372,80 +348,15 @@ function TaskItem({
     setError,
   ] = useState("");
 
-  const [
-    editForm,
-    setEditForm,
-  ] = useState({
-    title:
-      task.title ||
-      "",
-
-    subjectId:
-      getSubjectId(
-        task.subjectId
-      ),
-
-    priority:
-      normalizePriority(
-        task.priority
-      ),
-
-    dueDate:
-      getDateKey(
-        task.dueDate
-      ),
-
-    dueTime:
-      task.dueTime ||
-      "",
-  });
-
-  // =======================================================
-  // SYNC FORM
-  // =======================================================
-
-  useEffect(() => {
-    if (
-      isEditing
-    ) {
-      return;
-    }
-
-    setEditForm({
-      title:
-        task.title ||
-        "",
-
-      subjectId:
-        getSubjectId(
-          task.subjectId
-        ),
-
-      priority:
-        normalizePriority(
-          task.priority
-        ),
-
-      dueDate:
-        getDateKey(
-          task.dueDate
-        ),
-
-      dueTime:
-        task.dueTime ||
-        "",
-    });
-  }, [
-    task,
-    isEditing,
-  ]);
+  // A closed row does not need a draft. startEditing always initializes
+  // from the latest task, so no mount/prop-sync render is necessary.
+  const [editForm, setEditForm] = useState(null);
 
   // =======================================================
   // DERIVED
   // =======================================================
 
-  const todayKey =
-    getTodayKey();
+  const { todayKey } = dateContext;
 
   const dueDateKey =
     getDateKey(
@@ -1133,7 +1044,7 @@ function TaskItem({
                     : ""}
 
                 {formatDueDate(
-                  task.dueDate
+                  task.dueDate, dateContext
                 )}
 
               </span>
@@ -1147,7 +1058,7 @@ function TaskItem({
                 />
 
                 {formatDueTime(
-                  task.dueTime
+                  task.dueTime, dateContext
                 )}
 
               </span>
@@ -1238,4 +1149,4 @@ function TaskItem({
   );
 }
 
-export default TaskItem;
+export default memo(TaskItem);

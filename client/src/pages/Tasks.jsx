@@ -1,6 +1,7 @@
 import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock } from "../components/WorkspaceStates";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import {
 import AddTask from "../components/AddTask";
 import TaskItem from "../components/TaskItem";
 import StudySelect from "../components/StudySelect";
+import { getTaskDateContext, sameTaskDateContext, watchTaskDateContext } from "../services/taskDateContext";
 
 import apiRequest, { readStudyData } from "../services/api";
 
@@ -64,34 +66,6 @@ const PRIORITY_FILTER_OPTIONS = [
     label: "Low priority",
   },
 ];
-
-
-const getTodayKey =
-  () => {
-    const now =
-      new Date();
-
-    const year =
-      now.getFullYear();
-
-    const month =
-      String(
-        now.getMonth() + 1
-      ).padStart(
-        2,
-        "0"
-      );
-
-    const day =
-      String(
-        now.getDate()
-      ).padStart(
-        2,
-        "0"
-      );
-
-    return `${year}-${month}-${day}`;
-  };
 
 
 const normalizeTaskPayload = (
@@ -826,12 +800,30 @@ function Tasks() {
     };
 
 
+  // Rows keep stable action props, while each invocation uses the latest
+  // committed page handlers (including current tasks, subjects and account).
+  const rowActionsRef = useRef(null);
+  useLayoutEffect(() => {
+    rowActionsRef.current = { toggleTask, updateTask, deleteTask };
+  });
+  const rowActions = useMemo(() => ({
+    onToggle: (...args) => rowActionsRef.current.toggleTask(...args),
+    onUpdate: (...args) => rowActionsRef.current.updateTask(...args),
+    onDelete: (...args) => rowActionsRef.current.deleteTask(...args),
+  }), []);
+
   // =======================================================
   // STATS
   // =======================================================
 
-  const todayKey =
-    getTodayKey();
+  // Keep date-dependent labels reactive even when every row is memoized.
+  // Sample on each page render, and wake once at midnight or on resume.
+  const { todayKey, locale, timeZone } = getTaskDateContext();
+  const dateContext = useMemo(() => ({ todayKey, locale, timeZone }), [todayKey, locale, timeZone]);
+  const [, setDateSample] = useState(getTaskDateContext);
+  useEffect(() => watchTaskDateContext(next => {
+    setDateSample(previous => sameTaskDateContext(previous, next) ? previous : next);
+  }), []);
 
 
   const taskLibrary = useMemo(() => buildTaskLibrary(tasks), [tasks]);
@@ -1284,14 +1276,9 @@ function Tasks() {
                   }
                   subjectsById={subjectsById}
                   subjectOptions={subjectOptions}
-                  onToggle={toggleTask}
+                  dateContext={dateContext}
                   togglePending={pendingToggles.has(String(task._id))}
-                  onUpdate={
-                    updateTask
-                  }
-                  onDelete={
-                    deleteTask
-                  }
+                  {...rowActions}
                 />
               )
             )

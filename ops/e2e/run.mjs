@@ -534,10 +534,32 @@ async function journeys() {
     await button(a, "Save").click();
   });
   await visible(button(a, "Mark " + changedTask + " as complete"));
+  // An unrelated row update must not reset an active draft or leave a
+  // memoized row using task data from a previous render.
+  const peerTask = label("E2E unrelated task");
+  await responseFor(a, "POST", /^\/api\/tasks$/, async () => {
+    await a.getByRole("textbox", { name: "Task title" }).fill(peerTask);
+    await button(a, "Add task").click();
+  });
+  await visible(button(a, "Mark " + peerTask + " as complete"));
+  await button(a, "Edit " + changedTask).click();
+  const taskDraft = a.getByRole("textbox", { name: "Task", exact: true });
+  await taskDraft.fill("Unsaved task draft");
+  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + peerTask + " as complete").click());
+  await visible(button(a, "Mark " + peerTask + " as incomplete"));
+  assert.equal(await taskDraft.inputValue(), "Unsaved task draft");
+  await button(a, "Cancel").click();
+  await button(a, "Edit " + changedTask).click();
+  assert.equal(await taskDraft.inputValue(), changedTask);
+  await button(a, "Cancel").click();
   await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as complete").click());
+  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as incomplete").click());
+  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as complete").click());
+  await button(a, "Delete " + peerTask).click();
+  await responseFor(a, "DELETE", /^\/api\/tasks\/[^/]+$/, () => button(a.getByRole("dialog"), "Delete task").click());
   await a.reload({ waitUntil: "domcontentloaded" });
   await visible(button(a, "Mark " + changedTask + " as incomplete"));
-  console.log("PASS task create, edit, completion and persistence");
+  console.log("PASS task create, edit draft isolation, repeated completion, deletion and persistence");
   // The portal's own scrolling must not remeasure its trigger. External
   // events still move the menu, and keyboard navigation remains available.
   const prioritySelect = exact(a, "combobox", "Filter by priority");
