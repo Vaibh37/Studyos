@@ -59,6 +59,9 @@ const studySessionSchema =
 
 // Owner-scoped list order; avoids a blocking sort on large study histories.
 studySessionSchema.index({ userId: 1, endedAt: -1 });
+// Ranking uses startedAt, not endedAt. Bound the scan to the seven-day window
+// for each eligible account, including the legacy verification branch.
+studySessionSchema.index({ userId: 1, startedAt: 1 }, { name: "leaderboard_sessions_by_user_start" });
 
 module.exports =
   mongoose.model(
