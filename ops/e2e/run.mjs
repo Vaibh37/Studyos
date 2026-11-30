@@ -705,6 +705,26 @@ async function journeys() {
   await b.getByRole("dialog").getByLabel("Your invite code").fill(created.inviteCode);
   await responseFor(b, "POST", /^\/api\/groups\/join$/, () => button(b.getByRole("dialog"), "Join group").click());
   await visible(exact(b, "link", "Open chat"));
+  // Exercise the real group live clock without mocking the socket or API.
+  await go(b, "/app/focus", "Focus");
+  await b.getByRole("combobox", { name: "Choose live sharing group" }).click();
+  await b.getByRole("option", { name: new RegExp(group) }).click();
+  await responseFor(b, "POST", /^\/api\/study-sessions\/start$/, () => button(b, "Start focus").click());
+  const bobLive = a.locator(".v2g-live-user").filter({ hasText: bob.name });
+  const elapsed = bobLive.locator(".v2g-live-time");
+  await visible(elapsed);
+  const firstElapsed = await elapsed.textContent();
+  assert.match(firstElapsed, /^\d+s$/);
+  await a.waitForFunction(previous => {
+    const clock = document.querySelector(".v2g-live-user .v2g-live-time");
+    return clock && clock.textContent !== previous;
+  }, firstElapsed, { timeout: 10_000 });
+  await responseFor(b, "POST", /^\/api\/study-sessions$/, () => button(b, "Finish").click());
+  await absent(bobLive);
+  await visible(a.getByText("Nobody is studying right now", { exact: true }));
+  await go(b, "/app/groups", "Study Groups");
+  await visible(exact(b, "link", "Open chat"));
+  console.log("PASS group live-sharing clock advances and clears on finish");
   await Promise.all([exact(a, "link", "Open chat").click(), exact(b, "link", "Open chat").click()]);
   const composer = page => page.getByRole("textbox", { name: "Message " + group });
   await Promise.all([visible(composer(a)), visible(composer(b))]);

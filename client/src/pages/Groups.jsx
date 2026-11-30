@@ -39,12 +39,14 @@ import {
 
 import apiRequest from "../services/api";
 import { getTurnstileToken } from "../services/turnstile";
+import { getInitial } from "../services/groupPresentation";
 
 import {
   connectSocket,
 } from "../socket";
 
 import GroupActions from "../components/groups/GroupActions";
+import GroupLiveStudyList, { CommunityAvatar } from "../components/groups/GroupLiveStudyList";
 import MobileGroupActions from "../components/groups/MobileGroupActions";
 import "../styles/groups-v2.css";
 import "../styles/groups-polish.css";
@@ -55,67 +57,6 @@ import "../styles/group-management.css";
 // =========================================================
 // HELPERS
 // =========================================================
-
-const formatElapsed =
-  (
-    startedAt,
-    now
-  ) => {
-    const start =
-      new Date(
-        startedAt
-      ).getTime();
-
-    if (
-      !Number.isFinite(
-        start
-      )
-    ) {
-      return "0m";
-    }
-
-    const totalSeconds =
-      Math.max(
-        0,
-        Math.floor(
-          (
-            now -
-            start
-          ) /
-            1000
-        )
-      );
-
-    const hours =
-      Math.floor(
-        totalSeconds /
-          3600
-      );
-
-    const minutes =
-      Math.floor(
-        (
-          totalSeconds %
-          3600
-        ) /
-          60
-      );
-
-    const seconds =
-      totalSeconds %
-      60;
-
-    if (hours > 0) {
-      return `${hours}h ${minutes}m`;
-    }
-
-    if (minutes > 0) {
-      return `${minutes}m ${seconds}s`;
-    }
-
-    return `${seconds}s`;
-  };
-
 
 const formatLeaderboardTime =
   (
@@ -165,51 +106,6 @@ const formatLeaderboardTime =
     return `${secs}s`;
   };
 
-
-const getInitial =
-  (
-    value
-  ) => {
-    const text =
-      String(
-        value ||
-        "S"
-      ).trim();
-
-    return text
-      .charAt(0)
-      .toUpperCase() ||
-      "S";
-  };
-
-
-// =========================================================
-// GROUPS
-// =========================================================
-
-function CommunityAvatar({ src, name }) {
-  const [failed, setFailed] = useState(false);
-
-  if (!src || failed) {
-    return (
-      <span
-        className="v2g-member-avatar"
-        aria-hidden="true"
-      >
-        {getInitial(name)}
-      </span>
-    );
-  }
-
-  return (
-    <img
-      src={src}
-      alt=""
-      className="v2g-member-picture"
-      onError={() => setFailed(true)}
-    />
-  );
-}
 
 function Groups() {
   const {
@@ -276,13 +172,6 @@ function Groups() {
     loadingGroup,
     setLoadingGroup,
   ] = useState(false);
-
-  const [
-    now,
-    setNow,
-  ] = useState(
-    Date.now()
-  );
 
 
   // =======================================================
@@ -995,45 +884,6 @@ function Groups() {
     [
       isGuest,
       selectedGroupId,
-    ]
-  );
-
-
-  // =======================================================
-  // LIVE ELAPSED CLOCK
-  // =======================================================
-
-  useEffect(
-    () => {
-      if (
-        liveUsers.length ===
-        0
-      ) {
-        return undefined;
-      }
-
-      setNow(
-        Date.now()
-      );
-
-      const interval =
-        window.setInterval(
-          () => {
-            setNow(
-              Date.now()
-            );
-          },
-          1000
-        );
-
-      return () => {
-        window.clearInterval(
-          interval
-        );
-      };
-    },
-    [
-      liveUsers.length,
     ]
   );
 
@@ -1897,71 +1747,7 @@ function Groups() {
 
               ) : (
 
-                <div className="v2g-live-list">
-
-                  {sortedLiveUsers.map(
-                    (
-                      liveUser
-                    ) => {
-                      const isYou =
-                        String(
-                          liveUser.userId
-                        ) ===
-                        String(
-                          firebaseUser?.uid
-                        );
-
-                      const name =
-                        isYou
-                          ? "You"
-                          : liveUser.displayName ||
-                            "Student";
-
-                      return (
-                        <div
-                          className="v2g-live-user"
-                          key={
-                            liveUser._id ||
-                            liveUser.userId
-                          }
-                        >
-
-                          <CommunityAvatar key={liveUser.picture || "fallback"} src={liveUser.picture} name={name} />
-
-
-                          <div className="v2g-live-copy">
-
-                            <div>
-
-                              <strong>
-                                {name}
-                              </strong>
-
-                              <span className="v2g-live-dot" />
-
-                            </div>
-
-                            <span>
-                              {liveUser.subjectName ||
-                                "General Study"}
-                            </span>
-
-                          </div>
-
-
-                          <strong className="v2g-live-time">
-                            {formatElapsed(
-                              liveUser.startedAt,
-                              now
-                            )}
-                          </strong>
-
-                        </div>
-                      );
-                    }
-                  )}
-
-                </div>
+                <GroupLiveStudyList liveUsers={sortedLiveUsers} currentUserId={firebaseUser?.uid} />
 
               )}
 
