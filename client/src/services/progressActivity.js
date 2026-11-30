@@ -60,9 +60,17 @@ export function getRecentActivity(validSessions, completedTimestamped, formatStu
       }
 
       let index = newest.length;
-      while (index > 0 && timestamp > newest[index - 1].timestamp) index--;
-      newest.splice(index, 0, { item, type, timestamp });
-      if (newest.length > RECENT_LIMIT) newest.pop();
+      // Reuse the displaced slot when the list is full. Even an oldest-first
+      // history, where every record is eligible, allocates at most eight slots.
+      const slot = index === RECENT_LIMIT ? newest[--index] : {};
+      while (index > 0 && timestamp > newest[index - 1].timestamp) {
+        newest[index] = newest[index - 1];
+        index--;
+      }
+      slot.item = item;
+      slot.type = type;
+      slot.timestamp = timestamp;
+      newest[index] = slot;
     }
   };
 
