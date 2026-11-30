@@ -66,6 +66,7 @@ jobs:
           node --check server/tests/leaderboardIntegrity.test.js
           node --check server/utils/leaderboardActivityFilters.js
           node --check server/tests/leaderboardQueryPlans.test.js
+          node --check server/tests/deskProgressQueryPlans.test.js
           node --check server/models/Task.js
           node --check server/routes/taskRoutes.js
           node --check server/utils/leaderboardScore.js
@@ -138,6 +139,10 @@ jobs:
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
         run: node --test server/tests/leaderboardQueryPlans.test.js
+      - name: Guard desk unlock progress query scan budgets
+        env:
+          STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
+        run: node --test server/tests/deskProgressQueryPlans.test.js
       - name: Verify task completion XP integrity and anti-farming rules
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci

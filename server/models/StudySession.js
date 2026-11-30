@@ -62,6 +62,16 @@ studySessionSchema.index({ userId: 1, endedAt: -1 });
 // Ranking uses startedAt, not endedAt. Bound the scan to the seven-day window
 // for each eligible account, including the legacy verification branch.
 studySessionSchema.index({ userId: 1, startedAt: 1 }, { name: "leaderboard_sessions_by_user_start" });
+// Room joins/desk refreshes count at most ten verified sessions of >=20 min.
+// Index only eligible sessions, with all predicate fields covered. Short,
+// manual and legacy unverified rows do not consume index entries.
+studySessionSchema.index(
+  { userId: 1, verified: 1, durationSeconds: 1 },
+  {
+    name: "desk_verified_long_sessions_by_user",
+    partialFilterExpression: { verified: true, durationSeconds: { $gte: 20 * 60 } },
+  }
+);
 
 module.exports =
   mongoose.model(
