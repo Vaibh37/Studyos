@@ -986,9 +986,33 @@ async function journeys() {
   await go(b, "/app/groups", "Study Groups");
   await visible(exact(b, "link", "Open chat"));
   console.log("PASS group live-sharing clock advances and clears on finish");
-  await Promise.all([exact(a, "link", "Open chat").click(), exact(b, "link", "Open chat").click()]);
   const composer = page => page.getByRole("textbox", { name: "Message " + group });
-  await Promise.all([visible(composer(a)), visible(composer(b))]);
+  async function openBundledChat(page) {
+    const reads = [];
+    const messagesPath = "/api/groups/" + created._id + "/messages";
+    const membersPath = "/api/groups/" + created._id + "/members";
+    const record = request => {
+      const url = new URL(request.url());
+      if (url.origin === API && request.method() === "GET" &&
+          [messagesPath, membersPath].includes(url.pathname)) {
+        reads.push(url.pathname + url.search);
+      }
+    };
+    page.on("request", record);
+    try {
+      const response = await responseFor(page, "GET", /^\/api\/groups\/[^/]+\/messages$/,
+        () => exact(page, "link", "Open chat").click());
+      const data = await response.json();
+      assert(Array.isArray(data.messages) && Array.isArray(data.receiptMembers));
+      await visible(composer(page));
+      await visible(page.locator(".chats-message-viewport").getByText("No messages yet", { exact: true }));
+      assert.deepEqual(reads, [messagesPath + "?include=receipts"]);
+    } finally {
+      page.off("request", record);
+    }
+  }
+  await Promise.all([openBundledChat(a), openBundledChat(b)]);
+  console.log("PASS chat opening bundles history and receipt reads on both authenticated browsers");
   // Bob sends first; Alice receiving proves she has joined the socket room.
   const first = label("Bob live message");
   await composer(b).fill(first);

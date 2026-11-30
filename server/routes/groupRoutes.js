@@ -581,25 +581,31 @@ router.get(
       // Older messages without deletedFor still work.
       // -----------------------------------------------------
 
-      const newestMessages =
-        await GroupMessage.find({
-          groupId,
+      const messageQuery = GroupMessage.find({
+        groupId,
+        deletedFor: { $ne: req.user.uid },
+      })
+        .select("-deletedFor")
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean();
 
-          deletedFor: {
-            $ne:
-              req.user.uid,
-          },
-        })
-          .select(
-            "-deletedFor"
-          )
-          .sort({
-            createdAt:
-              -1,
-          })
-          .limit(50)
-          .lean();
-
+      // Opening a chat also needs read receipts. Bundle the optional narrow
+      // projection behind the same membership check, not a second request.
+      // A failed receipt read must not prevent valid history from loading.
+      const includeReceipts = req.query.include === "receipts";
+      const receiptQuery = includeReceipts
+        ? GroupMember.find({ groupId, lastReadMessageId: { $ne: null } })
+            .sort({ joinedAt: 1 })
+            .select("-_id userId displayName picture lastReadMessageId lastReadAt")
+            .lean()
+            .exec()
+            .catch(error => {
+              logError("GET GROUP READ RECEIPTS ERROR:", error);
+              return undefined;
+            })
+        : undefined;
+      const [newestMessages, receiptMembers] = await Promise.all([messageQuery, receiptQuery]);
 
       // -----------------------------------------------------
       // API should return chronological order.
@@ -619,6 +625,9 @@ router.get(
         },
 
         messages,
+        // Omit on legacy/default reads or partial failure; an empty array
+        // explicitly means a successful read with no receipts.
+        ...(receiptMembers !== undefined ? { receiptMembers } : {}),
       });
     } catch (error) {
       logError("GET GROUP MESSAGES ERROR:", error);
