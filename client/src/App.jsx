@@ -30,12 +30,16 @@ import { parseRoomId, roomDestination } from "./services/studyRoomLinks";
 
 const lazyPage = loader => lazy(() => loadModuleWithDeadline(loader));
 
-const Landing = lazyPage(
-  () =>
-    import(
-      "./pages/Landing"
-    )
-);
+const loadLanding = () => import("./pages/Landing");
+const Landing = lazyPage(loadLanding);
+// Load the landing assets while Firebase restores the session. The real
+// route still waits for auth before rendering or redirecting returning users.
+if (window.location.pathname === "/" && navigator.onLine !== false &&
+    !navigator.connection?.saveData) {
+  let guest = false;
+  try { guest = localStorage.getItem("studyos_guest_mode") === "true"; } catch { /* Storage disabled. */ }
+  if (!guest) void loadLanding().catch(() => {});
+}
 
 const GetStarted = lazyPage(
   () =>

@@ -6,7 +6,7 @@ const loaders = {
   notes: () => import("../pages/Notes"),
   flashcards: () => import("../pages/Flashcards"),
   calendar: () => import("../pages/Calendar"),
-  focus: () => import("../pages/Focus"),
+  focus: () => import("../pages/StudyRooms"),
   progress: () => import("../pages/Progress"),
   leaderboard: () => import("../pages/Leaderboard"),
   "study-rooms": () => import("../pages/StudyRooms"),
@@ -22,6 +22,7 @@ export function getStartupPage() {
 const flights = new Map();
 export function loadWorkspacePage(page) {
   if (!Object.hasOwn(loaders, page)) return Promise.reject(new Error("Unknown workspace route"));
+  if (page === "focus") page = "study-rooms";
   if (!flights.has(page)) {
     flights.set(page, loadModuleWithDeadline(loaders[page]).catch(error => {
       flights.delete(page);
@@ -40,20 +41,23 @@ export function preloadWorkspacePath(path) {
   const page = path.split("/")[2];
   if (Object.hasOwn(loaders, page)) void loadWorkspacePage(page).catch(() => {});
 }
-// Warm only two high-frequency destinations after the current page settles.
-// No speculative API calls; never load the heavy editor or community transport.
+// On phones, save bandwidth/CPU for the requested page. Hover/focus/tap
+// intent still preloads the actual destination through preloadWorkspacePath.
 export function scheduleWorkspaceWarmup(pathname) {
-  if (!canSpeculate()) return () => {};
-  const candidates = ["/app/dashboard", "/app/tasks", "/app/focus"].filter(path => path !== pathname).slice(0, 2);
+  if (!canSpeculate() || window.matchMedia("(pointer: coarse)").matches ||
+      (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
+      (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)) return () => {};
+  // Warm at most one lightweight destination. Focus includes the room
+  // controller and should only load on navigation intent or restored presence.
+  const candidate = ["/app/dashboard", "/app/tasks"].find(path =>
+    path !== pathname && !flights.has(path.split("/")[2]));
+  if (!candidate) return () => {};
   const run = () => {
-    if (document.visibilityState !== "visible" || !canSpeculate()) return;
-    for (const path of candidates) preloadWorkspacePath(path);
+    if (document.visibilityState === "visible" && canSpeculate()) preloadWorkspacePath(candidate);
   };
-  // Give the current route's rendering and requests priority.
   let idle = null;
   const timer = setTimeout(() => {
-    if ("requestIdleCallback" in window) idle = window.requestIdleCallback(run, { timeout: 1800 });
-    else run();
-  }, 1000);
+    if ("requestIdleCallback" in window) idle = window.requestIdleCallback(run);
+  }, 2500);
   return () => { clearTimeout(timer); if (idle !== null) window.cancelIdleCallback(idle); };
 }

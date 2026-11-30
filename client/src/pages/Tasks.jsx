@@ -29,6 +29,7 @@ import {
   useAuth,
 } from "../context/AuthContext";
 
+import "../styles/mobile/mobile-tasks.css";
 import "../styles/tasks-v2.css";
 
 

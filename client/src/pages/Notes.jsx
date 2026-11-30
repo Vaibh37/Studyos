@@ -26,6 +26,7 @@ import apiRequest, { readStudyData } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { useAuth } from "../context/AuthContext";
 import StudySelect from "../components/StudySelect";
+import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
 
 const RichNoteEditor = lazy(() => loadModuleWithDeadline(() => import("../components/RichNoteEditor")));

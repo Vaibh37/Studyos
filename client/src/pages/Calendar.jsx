@@ -36,6 +36,7 @@ import {
 import StudyDatePicker from "../components/StudyDatePicker";
 import StudySelect from "../components/StudySelect";
 
+import "../styles/mobile/mobile-calendar.css";
 import "../styles/calendar-v2.css";
 
 

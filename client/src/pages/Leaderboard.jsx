@@ -24,6 +24,7 @@ import {
 
 import apiRequest from "../services/api";
 
+import "../styles/mobile/mobile-leaderboard.css";
 import "../styles/leaderboard-v2.css";
 
 

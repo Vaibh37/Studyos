@@ -1,3 +1,4 @@
+import { writeFocusTimerStorage, removeFocusTimerStorage } from "../services/focusTimerTitle";
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
@@ -1067,7 +1068,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
               // On reload, the paused state requires an explicit Finish instead
               // of replaying a possibly committed request.
               try {
-                localStorage.setItem(timerStorageKey, JSON.stringify({
+                writeFocusTimerStorage(timerStorageKey, JSON.stringify({
                   ...saved, runId: restoredRunId, status: "paused", remainingSeconds: 0, targetEndAt: null,
                 }));
               } catch { /* The current timer remains available in memory. */ }
@@ -1201,7 +1202,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                   );
                 }
 
-                try { localStorage.removeItem(timerStorageKey); } catch {}
+                try { removeFocusTimerStorage(timerStorageKey); } catch {}
                 return;
               } catch (
                 restoreError
@@ -1290,9 +1291,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
           restoreError
         );
 
-        localStorage.removeItem(
-          timerStorageKey
-        );
+        removeFocusTimerStorage(timerStorageKey);
       }
     };
 
@@ -1383,7 +1382,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
       status ===
       "idle"
     ) {
-      try { localStorage.removeItem(timerStorageKey); } catch {}
+      try { removeFocusTimerStorage(timerStorageKey); } catch {}
       return;
     }
 
@@ -1414,7 +1413,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
         activeGroupName,
     };
 
-    try { localStorage.setItem(timerStorageKey, JSON.stringify(snapshot)); } catch {
+    try { writeFocusTimerStorage(timerStorageKey, JSON.stringify(snapshot)); } catch {
       // Keep the running timer usable even when browser storage is unavailable.
     }
   }, [
@@ -2054,7 +2053,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
 
       finishInFlightRef.current = true;
       try {
-        localStorage.setItem(timerStorageKey, JSON.stringify({
+        writeFocusTimerStorage(timerStorageKey, JSON.stringify({
           version: 2, status: "paused", plannedMinutes, remainingSeconds: finalRemaining,
           targetEndAt: null, startedAt: startDate.toISOString(), runId: activeRunId,
           activeSubjectId, activeSubjectName, shareGroupId: activeGroupId, shareGroupName: activeGroupName,
@@ -2171,7 +2170,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
           null
         );
 
-        try { localStorage.removeItem(timerStorageKey); } catch { /* Storage unavailable; session is already saved. */ }
+        try { removeFocusTimerStorage(timerStorageKey); } catch { /* Storage unavailable; session is already saved. */ }
 
         window.dispatchEvent(
           new Event(

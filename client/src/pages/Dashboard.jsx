@@ -25,6 +25,7 @@ import { getCalendarEvents } from "../services/calendarData";
 import { getStudySessions } from "../services/studySessionData";
 import { getDashboardWeek } from "../services/dashboardWeek";
 import { calculateGamification } from "../services/gamification";
+import "../styles/mobile/mobile-dashboard.css";
 import "../styles/dashboard-clean.css";
 
 const dateKey = (input) => {

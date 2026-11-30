@@ -1,7 +1,8 @@
 import { applyTheme, readTheme, THEME_EVENT } from "../services/theme";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import DialogSurface from "../components/DialogSurface";
-import WorkspaceOnboarding from "../components/WorkspaceOnboarding";
+import { loadModuleWithDeadline } from "../services/deadline";
+import { watchFocusTimerTitle } from "../services/focusTimerTitle";
 import { onboardingKey, shouldOfferOnboarding, writeOnboarding } from "../services/onboarding";
 import {
   Suspense,
@@ -43,6 +44,7 @@ import {
 } from "../services/guestMigration";
 
 const PersistentFocus = lazy(() => loadWorkspacePage("study-rooms"));
+const WorkspaceOnboarding = lazy(() => loadModuleWithDeadline(() => import("../components/WorkspaceOnboarding")));
 
 // A separate lifetime from the route error boundary: room presence and audio
 // survive navigation, but inactive users never load or fetch Focus off-route.
@@ -351,45 +353,7 @@ function StudyApp() {
         ? "studyos_active_focus_timer:account:" + firebaseUser.uid
         : null;
     if (!key) return;
-    const originalTitle = document.title;
-    let ownedTitle = null;
-    const restore = () => {
-      if (ownedTitle !== null && document.title === ownedTitle) document.title = originalTitle;
-      ownedTitle = null;
-    };
-    const tick = () => {
-      try {
-        const timer = JSON.parse(localStorage.getItem(key) || "null");
-        if (!timer || !["running", "paused"].includes(timer.status)) {
-          restore();
-          return;
-        }
-        const seconds = timer.status === "running"
-          ? Math.ceil((Number(timer.targetEndAt) - Date.now()) / 1000)
-          : Number(timer.remainingSeconds);
-        if (!Number.isFinite(seconds)) { restore(); return; }
-        const safe = Math.max(0, Math.floor(seconds));
-        const hours = Math.floor(safe / 3600);
-        const minutes = String(Math.floor(safe % 3600 / 60)).padStart(2, "0");
-        const secs = String(safe % 60).padStart(2, "0");
-        const time = (hours ? hours + ":" : "") + minutes + ":" + secs;
-        ownedTitle = safe === 0 ? "Focus complete — StudyOS"
-          : time + (timer.status === "paused" ? " · Paused" : "") + " — StudyOS";
-        if (document.title !== ownedTitle) document.title = ownedTitle;
-      } catch {
-        restore();
-      }
-    };
-    tick();
-    const interval = window.setInterval(tick, 250);
-    window.addEventListener("storage", tick);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("storage", tick);
-      document.removeEventListener("visibilitychange", tick);
-      restore();
-    };
+    return watchFocusTimerTitle(key);
   }, [isGuest, firebaseUser?.uid]);
 
   // =======================================================
@@ -887,9 +851,13 @@ function StudyApp() {
       </div>
 
       {tourOpen && !showGuestMigration && (
-        <WorkspaceOnboarding isGuest={isGuest}
-          onDismiss={() => closeOnboarding("dismissed")}
-          onComplete={() => closeOnboarding("completed")} />
+        <RecoveryBoundary scope="route">
+          <Suspense fallback={null}>
+            <WorkspaceOnboarding isGuest={isGuest}
+              onDismiss={() => closeOnboarding("dismissed")}
+              onComplete={() => closeOnboarding("completed")} />
+          </Suspense>
+        </RecoveryBoundary>
       )}
 
       {showGuestMigration && (
