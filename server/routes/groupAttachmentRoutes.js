@@ -1,5 +1,6 @@
 const { logError } = require("../utils/safeLogger");
 const { publicGroupMessage } = require("../utils/publicGroupMessage");
+const { attachmentMetadataBatches } = require("../utils/attachmentMetadataBatches");
 const express =
   require("express");
 
@@ -843,26 +844,13 @@ router.post(
         [];
 
 
-      for (
-        let index = 0;
-        index <
-        normalizedAttachments.length;
-        index += 1
-      ) {
-        const requested =
-          normalizedAttachments[
-            index
-          ];
-
-
+      for await (const { requested, result } of attachmentMetadataBatches(normalizedAttachments, getStoredObjectMetadata)) {
         let storedObject;
 
 
         try {
-          storedObject =
-            await getStoredObjectMetadata(
-              requested.storageKey
-            );
+          if (result.status === "rejected") throw result.reason;
+          storedObject = result.value;
         } catch (
           storageError
         ) {

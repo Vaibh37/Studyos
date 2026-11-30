@@ -10,6 +10,34 @@ const Group = require("../models/social/Group");
 const GroupMember = require("../models/social/GroupMember");
 const GroupMessage = require("../models/social/GroupMessage");
 const GroupAttachmentUpload = require("../models/social/GroupAttachmentUpload");
+const { attachmentMetadataBatches } = require("../utils/attachmentMetadataBatches");
+
+test("attachment metadata requests overlap in bounded waves, retaining input order and stopping after rejection", async () => {
+  const files = Array.from({ length: 10 }, (_, i) => ({ storageKey: `file-${i}` }));
+  const requests = [];
+  const load = key => new Promise((resolve, reject) => requests.push({ key, resolve, reject }));
+  const iterator = attachmentMetadataBatches(files, load);
+  const first = iterator.next();
+  assert.deepEqual(requests.map(r => r.key), ["file-0", "file-1", "file-2"]);
+  requests[2].resolve("third");
+  requests[1].resolve("second");
+  requests[0].resolve("first");
+  assert.deepEqual((await first).value, { requested: files[0], result: { status: "fulfilled", value: "first" } });
+  assert.equal((await iterator.next()).value.result.value, "second");
+  assert.equal((await iterator.next()).value.result.value, "third");
+  assert.equal(requests.length, 3);
+  const next = iterator.next();
+  assert.deepEqual(requests.map(r => r.key), files.slice(0, 6).map(f => f.storageKey));
+  const failure = new Error("storage unavailable");
+  requests[4].reject(new Error("later input"));
+  requests[5].resolve("sixth");
+  requests[3].reject(failure);
+  assert.deepEqual((await next).value, { requested: files[3], result: { status: "rejected", reason: failure } });
+  await iterator.return();
+  assert.equal(requests.length, 6, "no subsequent waves after the caller stops");
+  const empty = attachmentMetadataBatches([], () => assert.fail("empty list must not request metadata"));
+  assert.equal((await empty.next()).done, true);
+});
 
 // Must only run with GitHub Actions' isolated local MongoDB service.
 // Never use any real Cloudflare R2 credentials or customer records here.
@@ -23,6 +51,8 @@ test("group attachments enforce original uploader, single-use finalization and p
   const member = "ci-attachment-member";
   const outsider = "ci-attachment-outsider";
   const stored = new Map();
+  const headKeys = [];
+  let activeHeads = 0, peakHeads = 0;
   const fakeR2 = {
     sanitizeFileName: (name) => String(name).trim(),
     createGroupStorageKey: (groupId, name) =>
@@ -32,12 +62,20 @@ test("group attachments enforce original uploader, single-use finalization and p
       expiresIn: 300,
     }),
     getStoredObjectMetadata: async (key) => {
-      if (!stored.has(key)) {
-        const error = new Error("Object not found");
-        error.name = "NoSuchKey";
-        throw error;
+      headKeys.push(key);
+      peakHeads = Math.max(peakHeads, ++activeHeads);
+      try {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        if (!stored.has(key)) {
+          const error = new Error("Object not found");
+          error.name = "NoSuchKey";
+          throw error;
+        }
+        if (stored.get(key) instanceof Error) throw stored.get(key);
+        return stored.get(key);
+      } finally {
+        activeHeads--;
       }
-      return stored.get(key);
     },
     createDownloadUrl: async ({ storageKey }) => ({
       downloadUrl: "https://r2-test.invalid/signed-get/" + encodeURIComponent(storageKey),
@@ -133,6 +171,7 @@ test("group attachments enforce original uploader, single-use finalization and p
       message: "Attempted impersonation",
     });
     assert.equal(stolen.status, 403);
+    assert.equal(headKeys.length, 0, "unauthorized requests must not access storage");
     assert.equal(await GroupMessage.countDocuments({ groupId }), 0);
 
     // Even the original uploader cannot change signed file metadata.
@@ -180,6 +219,53 @@ test("group attachments enforce original uploader, single-use finalization and p
     assert.equal((await call(owner,
       `/messages/${messageId}/attachments/download-url?storageKey=${wrongKey}`
     )).status, 404);
+
+    // Multiple files retain input order, and no grant is claimed or message
+    // published until every R2 HEAD result passes validation.
+    const multiple = [];
+    for (let i = 0; i < 5; i++) {
+      const issued = await issue(owner, `batch-${i}.pdf`);
+      assert.equal(issued.status, 200);
+      multiple.push(issued.body.attachment);
+    }
+    const keys = multiple.map(file => file.storageKey);
+    for (const k of keys.slice(1)) stored.set(k, { size: 112, mimeType: "application/pdf" });
+    stored.set(keys[1], { size: 111, mimeType: "application/pdf" });
+    const resetHeads = () => { headKeys.length = 0; peakHeads = 0; };
+    const verifyUnclaimed = async () => {
+      assert.equal(await GroupAttachmentUpload.countDocuments({ storageKey: { $in: keys }, consumedAt: null, claimId: null }), 5);
+      assert.equal(await GroupMessage.countDocuments({ groupId }), 1);
+    };
+    resetHeads();
+    const firstBad = await call(owner, "/attachments/finalize", "POST", { attachments: multiple });
+    assert.equal(firstBad.status, 400);
+    assert.equal(firstBad.body.message, "batch-0.pdf was not found in storage");
+    assert.deepEqual(headKeys, keys.slice(0, 3));
+    assert.equal(peakHeads, 3);
+    await verifyUnclaimed();
+
+    for (const k of keys) stored.set(k, { size: 112, mimeType: "application/pdf" });
+    stored.set(keys[4], new Error("Fixture storage outage"));
+    resetHeads();
+    const laterBad = await call(owner, "/attachments/finalize", "POST", { attachments: multiple });
+    assert.equal(laterBad.status, 500);
+    assert.deepEqual(headKeys, keys);
+    assert.equal(peakHeads, 3);
+    await verifyUnclaimed();
+
+    stored.set(keys[4], { size: 112, mimeType: "application/pdf" });
+    resetHeads();
+    const multiSuccess = await call(owner, "/attachments/finalize", "POST", { attachments: multiple });
+    assert.equal(multiSuccess.status, 201, JSON.stringify(multiSuccess.body));
+    assert.deepEqual(headKeys, keys);
+    assert.equal(peakHeads, 3);
+    assert.deepEqual(multiSuccess.body.message.attachments.map(file => file.storageKey), keys);
+    assert.equal(await GroupMessage.countDocuments({ groupId }), 2);
+    assert.equal(await GroupAttachmentUpload.countDocuments({ storageKey: { $in: keys }, consumedAt: { $ne: null }, claimId: null }), 5);
+    resetHeads();
+    const multiReuse = await call(owner, "/attachments/finalize", "POST", { attachments: multiple });
+    assert.ok([403, 409].includes(multiReuse.status));
+    assert.equal(headKeys.length, 0);
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise((resolve) => server.close(resolve));
