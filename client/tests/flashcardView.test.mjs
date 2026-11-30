@@ -1,10 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DAY, MINUTE, formatInterval } from "../src/services/flashcardCore.mjs";
-import { indexFlashcardSearch, searchFlashcards, nextCardDisplayChange, nextDeckDisplayChange, nextLibraryDue, watchFlashcardClock, watchLibraryDue } from "../src/services/flashcardView.js";
+import { DAY, MINUTE } from "../src/services/flashcardCore.mjs";
+import { cardDisplayLabel, indexFlashcardSearch, searchFlashcards, nextCardDisplayChange, nextDeckDisplayChange, nextLibraryDue, watchFlashcardClock, watchLibraryDue } from "../src/services/flashcardView.js";
 
 const card = (dueAt, stage = "learning") => ({ dueAt, stage });
-const label = (c, now) => c.stage === "new" ? "New" : c.dueAt <= now ? "Due" : formatInterval(c.dueAt - now);
+const label = (c, now) => cardDisplayLabel(c, now);
+
+test("row status uses the exact existing New, Due and rounded interval labels", () => {
+  const now = 1_800_000_000_000;
+  assert.equal(cardDisplayLabel(card(now + DAY, "new"), now), "New");
+  assert.equal(cardDisplayLabel(card(now, "review"), now), "Due");
+  assert.equal(cardDisplayLabel(card(now + 1), now), "In 1m");
+  assert.equal(cardDisplayLabel(card(now + MINUTE + 1), now), "In 2m");
+  assert.equal(cardDisplayLabel(card(now + DAY), now), "In 1d");
+});
 
 test("display wakeups occur at exact rounded minute/hour/day and due boundaries", () => {
   const now = 1_800_000_000_000;
@@ -61,21 +70,21 @@ test("resume catches up after suspended timers, handles clock rollback, and clea
   const c = clock(), seen = [];
   const cards = [card(71_000)];
   const stop = watchFlashcardClock(time => nextDeckDisplayChange(cards, time), time => seen.push(label(cards[0], time)), c.options);
-  assert.deepEqual(seen, ["2m"]);
+  assert.deepEqual(seen, ["In 2m"]);
   c.advance(10_000);
-  assert.deepEqual(seen, ["2m", "1m"]);
+  assert.deepEqual(seen, ["In 2m", "In 1m"]);
   c.jump(100_000);
   c.doc.dispatchEvent(new Event("visibilitychange"));
   assert.equal(seen.at(-1), "Due");
   assert.equal(c.timers.size, 0);
   c.jump(-100_000);
   c.win.dispatchEvent(new Event("pageshow"));
-  assert.equal(seen.at(-1), "1m");
+  assert.equal(seen.at(-1), "In 1m");
   assert.equal(c.timers.size, 1);
   stop();
   c.advance(200_000);
   c.win.dispatchEvent(new Event("focus"));
-  assert.equal(seen.at(-1), "1m");
+  assert.equal(seen.at(-1), "In 1m");
   assert.equal(c.timers.size, 0);
 });
 

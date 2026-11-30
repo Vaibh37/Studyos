@@ -422,9 +422,23 @@ async function flashcardClockJourney() {
     assert.equal(await page.locator(".fc-card-row").count(), 1);
     await visible(page.locator(".fc-card-row").getByText("First", { exact: true }));
     await page.getByRole("searchbox", { name: "Search cards" }).fill("");
+    // A clock-driven status change must preserve an active edit draft.
+    await button(page, "Edit Second").click();
+    const answer = page.getByRole("textbox", { name: "Answer", exact: true });
+    await answer.fill("Unsaved answer");
     await page.clock.fastForward(31_000);
     await visible(page.locator(".fc-card-row").filter({ hasText: "Second" }).getByText("Due", { exact: true }));
     await visible(page.getByRole("heading", { name: "2 cards ready", exact: true }));
+    assert.equal(await answer.inputValue(), "Unsaved answer");
+    await button(page, "Cancel").click();
+    await button(page, "Edit Second").click();
+    assert.equal(await answer.inputValue(), "Another");
+    await answer.fill("Edited answer");
+    await button(page, "Save").click();
+    await visible(page.locator(".fc-card-row").filter({ hasText: "Second" }).getByText("Edited answer", { exact: true }));
+    await button(page, "Edit Second").click();
+    assert.equal(await answer.inputValue(), "Edited answer");
+    await button(page, "Cancel").click();
     await button(page, "Start review").click();
     await visible(page.locator(".fc-review-front"));
     assert.equal(await page.locator(".fc-review-front").textContent(), "First");
