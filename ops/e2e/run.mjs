@@ -480,7 +480,29 @@ async function journeys() {
   await a.getByRole("button", { name: new RegExp(note) }).click();
   await visible(a.locator('[contenteditable="true"][aria-label="Note content"]').getByText(body, { exact: true }));
   await saveNote(a, changedNote, body + " revised");
-  console.log("PASS rich note creation, editing and reload");
+  // A memoized library click must still see the most recent unsaved draft.
+  const secondNote = label("E2E scratch note"), secondBody = label("Temporary note content");
+  await responseFor(a, "POST", /^\/api\/notes$/, () => button(a, "New note").click());
+  await saveNote(a, secondNote, secondBody);
+  const firstTile = a.locator(".n3-tile").filter({ hasText: changedNote });
+  const secondTile = a.locator(".n3-tile").filter({ hasText: secondNote });
+  const noteEditor = a.locator('[contenteditable="true"][aria-label="Note content"]');
+  await firstTile.click();
+  await visible(noteEditor.getByText(body + " revised", { exact: true }));
+  const switchBody = body + " saved during switch";
+  const savedOnSwitch = await responseFor(a, "PUT", /^\/api\/notes\/[^/]+$/, async () => {
+    await noteEditor.fill(switchBody);
+    await secondTile.click();
+  });
+  assert.equal((await savedOnSwitch.json()).content.trim(), switchBody);
+  await visible(noteEditor.getByText(secondBody, { exact: true }));
+  await firstTile.click();
+  await visible(noteEditor.getByText(switchBody, { exact: true }));
+  await secondTile.click();
+  await button(a, "Delete note").click();
+  await responseFor(a, "DELETE", /^\/api\/notes\/[^/]+$/, () => button(a.getByRole("alertdialog", { name: "Delete this note?" }), "Delete note").click());
+  await absent(secondTile);
+  console.log("PASS rich note creation, editing, reload and save-before-switch");
 
   await signOut(a);
   await a.goto(WEB + "/app/tasks", { waitUntil: "domcontentloaded" });
