@@ -1305,8 +1305,10 @@ const registerLiveStudySocket =
       "focus:heartbeat",
       async () => {
         try {
+          // Heartbeats need only a write acknowledgment. Do not fetch or
+          // hydrate the previous live-session document on every tick.
           await LiveSession
-            .findOneAndUpdate(
+            .updateOne(
               {
                 userId:
                   socket.user.uid,

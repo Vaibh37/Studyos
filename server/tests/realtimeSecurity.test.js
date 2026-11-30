@@ -210,3 +210,45 @@ test("authenticated API budget applies across IPs without blocking other account
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test("live Focus heartbeat is an authenticated write-only update without upsert", async () => {
+  // Exercise the actual registered event without requiring MongoDB or R2
+  // credentials. The real database command/reply is tested separately in CI.
+  const LiveSession = require("../models/social/LiveSession");
+  const originalLoad = Module._load;
+  Module._load = function(request, parent, isMain) {
+    if (request === "../services/r2Storage" && parent?.filename?.endsWith("liveStudySocket.js")) {
+      return { deleteStoredObject: async () => {} };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  let register;
+  try { register = require("../socket/liveStudySocket"); }
+  finally { Module._load = originalLoad; }
+
+  const originalUpdate = LiveSession.updateOne;
+  const originalReadUpdate = LiveSession.findOneAndUpdate;
+  const commands = [];
+  LiveSession.updateOne = async (...args) => {
+    commands.push(args);
+    return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+  };
+  LiveSession.findOneAndUpdate = async () => assert.fail("heartbeat must not fetch a document");
+  try {
+    const handlers = new Map();
+    const socket = { user: { uid: "authenticated-heartbeat-owner" }, on: (event, handler) => handlers.set(event, handler) };
+    register({}, socket);
+    const start = Date.now();
+    await handlers.get("focus:heartbeat")();
+    assert.equal(commands.length, 1);
+    const [filter, update, options] = commands[0];
+    assert.deepEqual(filter, { userId: socket.user.uid });
+    assert.deepEqual(Object.keys(update), ["lastSeenAt"]);
+    assert(update.lastSeenAt instanceof Date);
+    assert(update.lastSeenAt.getTime() >= start && update.lastSeenAt.getTime() <= Date.now());
+    assert.notEqual(options?.upsert, true);
+  } finally {
+    LiveSession.updateOne = originalUpdate;
+    LiveSession.findOneAndUpdate = originalReadUpdate;
+  }
+});
