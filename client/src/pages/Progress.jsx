@@ -40,6 +40,15 @@ import {
   getStudySessions,
 } from "../services/studySessionData";
 
+import {
+  addDays,
+  dateKey,
+  getCurrentStreak,
+  getProgressPeriods,
+  getRecentActivity,
+  startOfDay,
+} from "../services/progressActivity";
+
 import "../styles/progress-v2.css";
 
 
@@ -66,67 +75,6 @@ const safeDate = (
   }
 
   return date;
-};
-
-
-const startOfDay = (
-  value = new Date()
-) => {
-  const date =
-    new Date(value);
-
-  date.setHours(
-    0,
-    0,
-    0,
-    0
-  );
-
-  return date;
-};
-
-
-const addDays = (
-  value,
-  amount
-) => {
-  const date =
-    new Date(value);
-
-  date.setDate(
-    date.getDate() +
-      amount
-  );
-
-  return startOfDay(
-    date
-  );
-};
-
-
-const dateKey = (
-  value
-) => {
-  const date =
-    startOfDay(value);
-
-  return [
-    date.getFullYear(),
-
-    String(
-      date.getMonth() + 1
-    ).padStart(
-      2,
-      "0"
-    ),
-
-    String(
-      date.getDate()
-    ).padStart(
-      2,
-      "0"
-    ),
-  ].join("-");
 };
 
 
@@ -666,38 +614,15 @@ function Progress() {
   // PERIODS
   // =======================================================
 
-  const today =
-    startOfDay(
-      new Date()
-    );
+  const todayTimestamp = startOfDay().getTime();
 
-
-  const currentWeekStart =
-    addDays(
-      today,
-      -6
-    );
-
-
-  const previousWeekStart =
-    addDays(
-      today,
-      -13
-    );
-
-
-  const previousWeekEnd =
-    addDays(
-      today,
-      -7
-    );
-
-
-  const thirtyDayStart =
-    addDays(
-      today,
-      -29
-    );
+  const {
+    today,
+    currentWeekStart,
+    previousWeekStart,
+    previousWeekEnd,
+    thirtyDayStart,
+  } = useMemo(() => getProgressPeriods(todayTimestamp), [todayTimestamp]);
 
 
   // =======================================================
@@ -1074,68 +999,10 @@ function Progress() {
   // STREAK
   // =======================================================
 
-  const currentStreak =
-    useMemo(() => {
-      const activeDays =
-        new Set(
-          validSessions.map(
-            (
-              session
-            ) =>
-              dateKey(
-                session._date
-              )
-          )
-        );
-
-      if (
-        activeDays.size ===
-        0
-      ) {
-        return 0;
-      }
-
-      let cursor =
-        today;
-
-      if (
-        !activeDays.has(
-          dateKey(
-            cursor
-          )
-        )
-      ) {
-        cursor =
-          addDays(
-            cursor,
-            -1
-          );
-      }
-
-      let streak =
-        0;
-
-      while (
-        activeDays.has(
-          dateKey(
-            cursor
-          )
-        )
-      ) {
-        streak += 1;
-
-        cursor =
-          addDays(
-            cursor,
-            -1
-          );
-      }
-
-      return streak;
-    }, [
-      validSessions,
-      today,
-    ]);
+  const currentStreak = useMemo(
+    () => getCurrentStreak(focusByDay, today),
+    [focusByDay, today]
+  );
 
 
   // =======================================================
@@ -1323,18 +1190,7 @@ function Progress() {
   // COMPLETED TODAY
   // =======================================================
 
-  const completedToday =
-    completedTimestamped.filter(
-      (
-        task
-      ) =>
-        dateKey(
-          task._date
-        ) ===
-        dateKey(
-          today
-        )
-    ).length;
+  const completedToday = tasksByDay.get(dateKey(today)) || 0;
 
 
   // =======================================================
@@ -1683,85 +1539,10 @@ function Progress() {
   // RECENT
   // =======================================================
 
-  const recentActivity =
-    useMemo(() => {
-      const sessionItems =
-        validSessions.map(
-          (
-            session
-          ) => ({
-            id:
-              `session-${
-                session._id ||
-                session.id ||
-                session._date.getTime()
-              }`,
-
-            type:
-              "session",
-
-            date:
-              session._date,
-
-            title:
-              session.subjectName ||
-              "Focus session",
-
-            meta:
-              formatStudyTime(
-                session._duration
-              ),
-          })
-        );
-
-
-      const taskItems =
-        completedTimestamped.map(
-          (
-            task
-          ) => ({
-            id:
-              `task-${
-                task._id ||
-                task.id
-              }`,
-
-            type:
-              "task",
-
-            date:
-              task._date,
-
-            title:
-              task.title ||
-              "Completed task",
-
-            meta:
-              "Completed",
-          })
-        );
-
-
-      return [
-        ...sessionItems,
-        ...taskItems,
-      ]
-        .sort(
-          (
-            first,
-            second
-          ) =>
-            second.date -
-            first.date
-        )
-        .slice(
-          0,
-          8
-        );
-    }, [
-      validSessions,
-      completedTimestamped,
-    ]);
+  const recentActivity = useMemo(
+    () => getRecentActivity(validSessions, completedTimestamped, formatStudyTime),
+    [validSessions, completedTimestamped]
+  );
 
 
   // =======================================================
