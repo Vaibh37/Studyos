@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_DESK, normalizeDesk, readDesk, writeDesk } from "../src/services/studyDesk.js";
+import { DEFAULT_DESK, DESK_CHOICES, normalizeDesk, readDesk, writeDesk, sameDeskVisualProps } from "../src/services/studyDesk.js";
 
 test("desk preferences reject unrecognized fields and locked accessories", () => {
   assert.deepEqual(normalizeDesk({ activity: "<script>", accessory: "bonsai", encouragement: "yes", progress: 10 }, 3), DEFAULT_DESK);
@@ -17,4 +17,26 @@ test("desk preferences are scoped by account, recover from invalid storage, and 
   assert.deepEqual(readDesk(storage, "bob"), DEFAULT_DESK);
   values.set("studyos_desk:alice", "broken");
   assert.deepEqual(readDesk(storage, "alice"), DEFAULT_DESK);
+});
+
+test("desk art stays memoized across ticks and equivalent presence snapshots", () => {
+  const previous = { status: "running", appearance: DEFAULT_DESK };
+  assert.equal(sameDeskVisualProps(previous, { ...previous }), true);
+  assert.equal(sameDeskVisualProps(previous, { ...previous, appearance: { ...DEFAULT_DESK } }), true);
+  assert.equal(sameDeskVisualProps(previous, { ...previous, appearance: { ...DEFAULT_DESK, encouragement: true } }), true);
+  assert.equal(sameDeskVisualProps({ status: "idle" }, { status: "idle", appearance: {} }), true);
+});
+
+test("desk art redraws when any visual choice or focus status changes", () => {
+  const previous = { status: "running", appearance: DEFAULT_DESK };
+  for (const [field, choices] of Object.entries(DESK_CHOICES)) {
+    for (const { value } of choices) {
+      if (value === DEFAULT_DESK[field]) continue;
+      assert.equal(sameDeskVisualProps(previous, { ...previous, appearance: { ...DEFAULT_DESK, [field]: value } }), false, `${field}: ${value}`);
+    }
+  }
+  for (const status of ["paused", "idle", undefined]) {
+    assert.equal(sameDeskVisualProps(previous, { ...previous, status }), false);
+  }
+  assert.equal(sameDeskVisualProps(previous, { status: "running" }), false);
 });

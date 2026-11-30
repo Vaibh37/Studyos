@@ -826,6 +826,11 @@ async function journeys() {
   await b.getByRole("option", { name: "Typing", exact: true }).click();
   await studio.getByRole("combobox", { name: "Desk lamp" }).click();
   await b.getByRole("option", { name: "Round", exact: true }).click();
+  await visible(studio.locator('.room-desk--running[data-activity=typing][data-lamp=round]'));
+  await button(studio, "Break").click();
+  await visible(studio.locator('.room-desk--paused[data-activity=typing][data-lamp=round] .room-desk-steam'));
+  await button(studio, "Study").click();
+  await visible(studio.locator('.room-desk--running .room-desk-typing'));
   await studio.getByRole("combobox", { name: "Desk accessory" }).click();
   assert.equal(await b.getByRole("option", { name: "Plant · Locked", exact: true }).getAttribute("aria-disabled"), "true");
   await b.keyboard.press("Escape");
@@ -903,8 +908,10 @@ async function journeys() {
   await visible(button(sharedZen, "Mute sound"));
   await button(sharedZen, "Pause").click();
   await visible(b.locator(".room-participant.is-paused").filter({ hasText: alice.name }));
+  await visible(b.locator(".room-participant.is-paused").filter({ hasText: alice.name }).locator(".room-desk--paused .room-desk-steam"));
   await button(sharedZen, "Resume").click();
   await visible(b.locator(".room-participant.is-running").filter({ hasText: alice.name }));
+  await visible(b.locator(".room-participant.is-running").filter({ hasText: alice.name }).locator(".room-desk--running .room-desk-light"));
   await button(b, "Leave").click();
   await visible(sharedZen.getByText("1 left", { exact: true }));
   await directoryGroup(b).click();
