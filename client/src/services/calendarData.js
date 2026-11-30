@@ -1,53 +1,10 @@
 import apiRequest, { readStudyData } from "./api";
+import { sortCalendarEvents, sortCalendarGuestSessions } from "./historyOrder";
 
 import {
   createLocalId,
   localDb,
 } from "./localDb";
-
-// =========================================================
-// HELPERS
-// =========================================================
-
-const sortEvents = (
-  events
-) => {
-  return [
-    ...events,
-  ].sort(
-    (a, b) => {
-      const dateA =
-        new Date(
-          a.date
-        );
-
-      const dateB =
-        new Date(
-          b.date
-        );
-
-      return (
-        dateA - dateB
-      );
-    }
-  );
-};
-
-const sortSessions = (
-  sessions
-) => {
-  return [
-    ...sessions,
-  ].sort(
-    (a, b) =>
-      new Date(
-        b.startedAt
-      ) -
-      new Date(
-        a.startedAt
-      )
-  );
-};
 
 // =========================================================
 // TASK → CALENDAR ITEM
@@ -150,7 +107,7 @@ export const getCalendarEvents =
     // MERGE WITHOUT DUPLICATING DATABASE RECORDS
     // =====================================================
 
-    return sortEvents([
+    return sortCalendarEvents([
       ...safeEvents,
       ...taskEvents,
     ]);
@@ -367,9 +324,7 @@ export const getCalendarStudySessions =
           "studySessions"
         );
 
-      return sortSessions(
-        sessions
-      );
+      return sortCalendarGuestSessions(sessions);
     }
 
     const sessions = await (cache

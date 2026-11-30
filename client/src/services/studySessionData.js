@@ -1,35 +1,10 @@
 import apiRequest, { readStudyData } from "./api";
+import { sortGuestStudySessions } from "./historyOrder";
 
 import {
   createLocalId,
   localDb,
 } from "./localDb";
-
-// =========================================================
-// SORT
-// =========================================================
-
-const sortSessions = (
-  sessions
-) => {
-  return [
-    ...sessions,
-  ].sort(
-    (a, b) =>
-      new Date(
-        b.startedAt ||
-          b.endedAt ||
-          b.createdAt ||
-          0
-      ) -
-      new Date(
-        a.startedAt ||
-          a.endedAt ||
-          a.createdAt ||
-          0
-      )
-  );
-};
 
 // =========================================================
 // GET ALL STUDY SESSIONS
@@ -43,9 +18,7 @@ export const getStudySessions =
           "studySessions"
         );
 
-      return sortSessions(
-        sessions
-      );
+      return sortGuestStudySessions(sessions);
     }
 
     const sessions = await (cache
