@@ -504,6 +504,20 @@ async function journeys() {
   await absent(secondTile);
   console.log("PASS rich note creation, editing, reload and save-before-switch");
 
+  // Both analytics pages need note counts/links, never the rich note content.
+  for (const [path, heading] of [["/app/progress", "Progress"], ["/app/subjects", "Subjects"]]) {
+    const summary = await responseFor(a, "GET", /^\/api\/notes$/, () => go(a, path, heading));
+    assert.equal(new URL(summary.url()).searchParams.get("view"), "summary");
+    const rows = await summary.json();
+    assert.equal(rows.length, 1);
+    assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
+    if (heading === "Progress") {
+      const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
+      await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
+    }
+  }
+  console.log("PASS Progress and Subjects request only note metadata");
+
   await signOut(a);
   await a.goto(WEB + "/app/tasks", { waitUntil: "domcontentloaded" });
   await visible(button(a, "Continue with Email"));

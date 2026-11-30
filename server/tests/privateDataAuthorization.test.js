@@ -257,6 +257,38 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal((await Event.findById(eventId)).title, "Alice private event");
     assert.equal((await Task.findById(taskId)).title, "literal .* task");
     assert.equal((await StudySession.countDocuments({ userId: bob })), 0);
+
+    // Analytics reads keep only the metadata used by Subjects and Progress.
+    // Include old records with missing default fields and large private bodies.
+    const bodyText = "Long private note content with literal .* text. ".repeat(600);
+    await Note.collection.insertMany(Array.from({length: 100}, (_, i) => ({
+      userId: alice, title: `Synthetic note ${i}`, content: bodyText,
+      ...(i === 0 ? {} : { pinned: i % 2 === 0, subjectId: i % 3 ? new mongoose.Types.ObjectId(subjectId) : null,
+        subjectName: i % 3 ? "Alice private subject" : "" }),
+      createdAt: new Date(2026, 10, 1, 0, i), updatedAt: new Date(2026, 10, 2, 0, i),
+    })));
+    const full = await call(alice, "/api/notes");
+    const summaryPath = "/api/notes?view=summary";
+    const summary = await call(alice, summaryPath + "&userId=" + bob);
+    const fields = new Set(["_id", "subjectId", "subjectName", "pinned", "createdAt", "updatedAt"]);
+    const project = rows => rows.map(row => Object.fromEntries(Object.entries(row).filter(([field]) => fields.has(field))));
+    assert.equal(summary.status, 200);
+    assert.equal(summary.body.length, 101);
+    assert.deepEqual(summary.body, project(full.body));
+    assert(summary.body.every(row => Object.keys(row).every(field => fields.has(field))));
+    assert.equal((await call("guest", summaryPath)).status, 401);
+    assert.deepEqual((await call(bob, summaryPath + "&userId=" + alice)).body, project(bobList.body));
+    assert.deepEqual((await call(bob, summaryPath + "&subjectId=" + subjectId)).body, []);
+    const filteredQuery = "&subjectId=" + subjectId + "&pinned=true&q=" + encodeURIComponent(".*");
+    const filteredFull = await call(alice, "/api/notes?" + filteredQuery.slice(1));
+    assert.deepEqual((await call(alice, summaryPath + filteredQuery)).body, project(filteredFull.body));
+    assert.equal((await fetch(base + summaryPath, {headers: {Authorization: "Bearer " + alice}})).headers.get("Cache-Control"), "no-store");
+    const before = Buffer.byteLength(JSON.stringify(full.body));
+    const after = Buffer.byteLength(JSON.stringify(summary.body));
+    console.info(`Analytics notes (101 records): ${before} -> ${after} uncompressed JSON bytes`);
+    assert(after < before / 100, "Metadata view must reduce fixture response size by at least 99%");
+    assert.equal((await call(alice, "/api/notes/" + noteId)).body.content, "Alice confidential content");
+
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise(resolve => server.close(resolve));
