@@ -46,8 +46,8 @@ import {
 
 import ChatAttachmentButton from "../components/chat/ChatAttachmentButton";
 
-import ChatMessageRow from "../components/chat/ChatMessageRow";
-import { getInitial, getReplyPreviewText, REACTION_OPTIONS } from "../services/chatMessagePresentation";
+import ChatMessageList from "../components/chat/ChatMessageList";
+import { getInitial, getReplyPreviewText, getSeenMessageIds, getSeenReaders, REACTION_OPTIONS } from "../services/chatMessagePresentation";
 
 import {
   connectSocket,
@@ -469,106 +469,19 @@ function Chats() {
     );
 
 
-  const seenReaders =
-    useMemo(
-      () => {
-        if (
-          !selectedGroupId ||
-          !latestOwnMessageId
-        ) {
-          return [];
-        }
-
-        const messageIndexById =
-          new Map();
-
-        messages.forEach(
-          (
-            message,
-            index
-          ) => {
-            if (
-              message?._id
-            ) {
-              messageIndexById.set(
-                String(
-                  message._id
-                ),
-                index
-              );
-            }
-          }
-        );
-
-        const ownMessageIndex =
-          messageIndexById.get(
-            latestOwnMessageId
-          );
-
-        if (
-          ownMessageIndex ===
-          undefined
-        ) {
-          return [];
-        }
-
-        const receipts =
-          Object.values(
-            readReceiptsByGroup[
-              String(
-                selectedGroupId
-              )
-            ] ||
-              {}
-          );
-
-        return receipts.filter(
-          (
-            receipt
-          ) => {
-            if (
-              !receipt?.userId ||
-              !receipt?.messageId
-            ) {
-              return false;
-            }
-
-            if (
-              String(
-                receipt.userId
-              ) ===
-              String(
-                firebaseUser?.uid
-              )
-            ) {
-              return false;
-            }
-
-            const readIndex =
-              messageIndexById.get(
-                String(
-                  receipt.messageId
-                )
-              );
-
-            return (
-              readIndex !==
-                undefined &&
-              readIndex >=
-                ownMessageIndex
-            );
-          }
-        );
-      },
-      [
-        messages,
-        selectedGroupId,
-        latestOwnMessageId,
-        readReceiptsByGroup,
-        firebaseUser?.uid,
-      ]
-    );
-
+  // Only the loaded suffix at or after our latest sent message can count
+  // as seen. Reuse it across receipts and ignore updates to other groups.
+  const seenMessageIds = useMemo(
+    () => getSeenMessageIds(messages, latestOwnMessageId),
+    [messages, latestOwnMessageId]
+  );
+  const currentGroupReceipts = selectedGroupId
+    ? readReceiptsByGroup[String(selectedGroupId)]
+    : undefined;
+  const seenReaders = useMemo(
+    () => getSeenReaders(currentGroupReceipts, seenMessageIds, firebaseUser?.uid),
+    [currentGroupReceipts, seenMessageIds, firebaseUser?.uid]
+  );
 
   const seenLabel =
     useMemo(
@@ -4744,34 +4657,20 @@ function Chats() {
                       description={`Start the conversation in ${selectedGroup.name}.`} />
                   ) : (
 
-                    <div
-                      ref={
-                        messageListRef
-                      }
-                      className="chats-message-list"
-                    >
-
-                      {messages.map((chatMessage, index) => {
-                        const messageId = String(chatMessage._id);
-                        return (
-                          <ChatMessageRow
-                            key={chatMessage._id}
-                            chatMessage={chatMessage}
-                            previous={index > 0 ? messages[index - 1] : null}
-                            currentUserId={firebaseUser?.uid}
-                            selectedGroupId={selectedGroupId}
-                            todayStart={messageTodayStart}
-                            actioning={actioningMessageId === messageId}
-                            menuOpen={openMenuMessageId === messageId}
-                            seenLabel={messageId === latestOwnMessageId ? seenLabel : ""}
-                            onJumpToReply={jumpToReplySource}
-                            onReactionToggle={handleReactionToggle}
-                            onOpenMenu={openMessageMenu}
-                          />
-                        );
-                      })}
-
-                    </div>
+                    <ChatMessageList
+                      listRef={messageListRef}
+                      messages={messages}
+                      currentUserId={firebaseUser?.uid}
+                      selectedGroupId={selectedGroupId}
+                      todayStart={messageTodayStart}
+                      actioningMessageId={actioningMessageId}
+                      openMenuMessageId={openMenuMessageId}
+                      latestOwnMessageId={latestOwnMessageId}
+                      seenLabel={seenLabel}
+                      onJumpToReply={jumpToReplySource}
+                      onReactionToggle={handleReactionToggle}
+                      onOpenMenu={openMessageMenu}
+                    />
 
                   )}
 

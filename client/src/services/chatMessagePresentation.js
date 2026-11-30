@@ -410,3 +410,30 @@ export const getReplyPreviewText =
 
     return "Message";
   };
+
+// The old ID-to-index map used the final occurrence of each ID. Walking
+// backwards until the latest own message preserves that behavior even if
+// duplicate IDs slip into the history. Receipts outside the loaded suffix
+// remain unknown, rather than being treated as read.
+export const getSeenMessageIds = (messages, latestOwnMessageId) => {
+  const ids = new Set();
+  if (!latestOwnMessageId) return ids;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const value = messages[index]?._id;
+    if (!value) continue;
+    const id = String(value);
+    ids.add(id);
+    if (id === latestOwnMessageId) return ids;
+  }
+  return new Set();
+};
+
+export const getSeenReaders = (receipts, seenMessageIds, currentUserId) => {
+  if (!seenMessageIds.size || !receipts) return [];
+  return Object.values(receipts).filter(receipt =>
+    receipt?.userId &&
+    receipt?.messageId &&
+    String(receipt.userId) !== String(currentUserId) &&
+    seenMessageIds.has(String(receipt.messageId))
+  );
+};
