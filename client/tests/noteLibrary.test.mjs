@@ -155,3 +155,68 @@ test("new note or subject snapshots cannot inherit stale text or sort keys", () 
   assert.deepEqual(newLibrary.filterAndSort({ ...opts, search: "updated" }), [newRows[0]]);
   assert.deepEqual(newLibrary.filterAndSort({ ...opts, search: "" }), newRows);
 });
+
+test("successive note searches and subject filters reuse each sorted mode without comparisons", () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => ({
+    _id: String(i), title: `Study note ${String((i * 337) % 1000).padStart(4, "0")}`,
+    pinned: i % 13 === 0, subjectId: i % 2 ? "math" : "chem", content: "chapter",
+  }));
+  const options = { search: "", subjectFilter: "all", sortBy: "title", subjectsById };
+  const queries = ["", "s", "st", "stu", "study", "study note", "study note 0", "study note", ""];
+  const states = queries.map(search => ({ ...options, search }));
+  states.push({ ...options, subjectFilter: "chem" }, { ...options, subjectFilter: "math" });
+  let comparisons = 0;
+  const original = String.prototype.localeCompare;
+  String.prototype.localeCompare = function (...args) {
+    if (String(this).startsWith("Study note ")) comparisons++;
+    return original.apply(this, args);
+  };
+  try {
+    const expected = states.map(state => previous(rows, state));
+    const before = comparisons;
+    comparisons = 0;
+    const view = buildNoteLibrary(rows, subjectsById);
+    assert.deepEqual(view.filterAndSort(states[0]), expected[0]);
+    const initial = comparisons;
+    assert.deepEqual(states.slice(1).map(state => view.filterAndSort(state)), expected.slice(1));
+    assert.equal(comparisons, initial, "No title comparisons after the initial sort");
+    console.info(`Note library (1,000 notes, ${states.length} views): ${before} -> ${comparisons} comparisons`);
+    assert(comparisons < before / 5);
+    // Returned arrays are not the cached internal order.
+    view.filterAndSort(options).reverse();
+    assert.deepEqual(view.filterAndSort(options), expected[0]);
+  } finally { String.prototype.localeCompare = original; }
+});
+
+test("partial word order is lazy, widens correctly, and remains separate from other modes", () => {
+  let reads = [0, 0, 0];
+  const rows = ["three words here", "one", "two words"].map((body, i) => ({
+    _id: String(i), title: `Note ${i}`, pinned: false, subjectId: i === 1 ? "math" : "chem",
+    get content() { reads[i]++; return body; },
+  }));
+  const view = buildNoteLibrary(rows, subjectsById);
+  const opts = { search: "note", subjectFilter: "chem", sortBy: "words" };
+  assert.deepEqual(view.filterAndSort(opts), [rows[0], rows[2]]);
+  assert.deepEqual(reads, [1, 0, 1], "Do not read filtered-out words");
+  assert.deepEqual(view.filterAndSort({ ...opts, search: "note 2" }), [rows[2]]);
+  assert.deepEqual(reads, [2, 0, 1], "Only the nonmatching title needs a body search; word counts are reused");
+  assert.deepEqual(view.filterAndSort({ ...opts, subjectFilter: "all" }), [rows[0], rows[2], rows[1]]);
+  assert.deepEqual(reads, [2, 1, 1]);
+  assert.deepEqual(view.filterAndSort({ ...opts, subjectFilter: "all", sortBy: "title" }), rows);
+  assert.deepEqual(view.filterAndSort({ ...opts, subjectFilter: "all", search: "" }), [rows[0], rows[2], rows[1]]);
+  assert.deepEqual(reads, [2, 1, 1]);
+});
+
+test("legacy mixed pin values retain filter-before-sort semantics", () => {
+  const legacy = [...notes, { _id: "legacy", title: "First", content: "one two", subjectId: "math" },
+    { _id: "numeric", title: "Z", pinned: 1, subjectId: "chem" },
+    { _id: "null", title: "B", pinned: null, subjectId: "math" }];
+  for (const sortBy of ["updated", "created", "title", "words"]) {
+    const view = buildNoteLibrary(legacy, subjectsById);
+    for (const subjectFilter of ["all", "math", "none", "chem"])
+      for (const search of ["", "a", "one", "first", "", "missing"]) {
+        const options = { sortBy, search, subjectFilter, subjectsById };
+        assert.deepEqual(view.filterAndSort(options), previous(legacy, options));
+      }
+  }
+});
