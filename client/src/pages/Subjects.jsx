@@ -1,6 +1,8 @@
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock, WorkspaceDisclosure } from "../components/WorkspaceStates";
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -40,6 +42,7 @@ import {
 
 import StudySelect from "../components/StudySelect";
 import { buildSubjectMetrics } from "../services/subjectMetrics";
+import { buildSubjectList } from "../services/subjectList";
 
 import "../styles/mobile/mobile-subjects.css";
 import "../styles/subjects-v2.css";
@@ -144,7 +147,8 @@ const formatStudyTime = (
 
 
 const formatRelativeDate = (
-  value
+  value,
+  today
 ) => {
   const date =
     safeDate(value);
@@ -152,16 +156,6 @@ const formatRelativeDate = (
   if (!date) {
     return "Never";
   }
-
-  const now =
-    new Date();
-
-  const today =
-    new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate()
-    );
 
   const target =
     new Date(
@@ -506,7 +500,7 @@ function Subjects() {
     };
 
 
-  const openEditForm =
+  const openEditForm = useCallback(
     (
       subject
     ) => {
@@ -541,7 +535,7 @@ function Subjects() {
         top: 0,
         behavior: "smooth",
       });
-    };
+    }, []);
 
 
   const saveSubject =
@@ -849,137 +843,23 @@ function Subjects() {
   // FILTER / SORT
   // =======================================================
 
-  const visibleSubjects =
-    useMemo(() => {
-      const query =
-        search
-          .trim()
-          .toLowerCase();
-
-      const filtered =
-        subjects.filter(
-          (
-            subject
-          ) => {
-            if (!query) {
-              return true;
-            }
-
-            return [
-              subject.name,
-              subject.code,
-              subject.description,
-            ]
-              .filter(Boolean)
-              .some(
-                (
-                  value
-                ) =>
-                  String(value)
-                    .toLowerCase()
-                    .includes(
-                      query
-                    )
-              );
-          }
-        );
-
-      return [
-        ...filtered,
-      ].sort(
-        (
-          first,
-          second
-        ) => {
-          const firstMetrics =
-            subjectMetrics.get(
-              String(
-                first._id
-              )
-            );
-
-          const secondMetrics =
-            subjectMetrics.get(
-              String(
-                second._id
-              )
-            );
-
-          if (
-            sortBy === "name"
-          ) {
-            return first.name.localeCompare(
-              second.name
-            );
-          }
-
-          if (
-            sortBy === "focus"
-          ) {
-            return (
-              (
-                secondMetrics?.totalFocusSeconds ||
-                0
-              ) -
-              (
-                firstMetrics?.totalFocusSeconds ||
-                0
-              )
-            );
-          }
-
-          if (
-            sortBy === "tasks"
-          ) {
-            return (
-              (
-                secondMetrics?.pendingTasks ||
-                0
-              ) -
-              (
-                firstMetrics?.pendingTasks ||
-                0
-              )
-            );
-          }
-
-          const firstActivity =
-            firstMetrics
-              ?.lastStudiedAt
-              ?.getTime?.() ||
-            safeDate(
-              first.createdAt
-            )?.getTime() ||
-            0;
-
-          const secondActivity =
-            secondMetrics
-              ?.lastStudiedAt
-              ?.getTime?.() ||
-            safeDate(
-              second.createdAt
-            )?.getTime() ||
-            0;
-
-          return (
-            secondActivity -
-            firstActivity
-          );
-        }
-      );
-    }, [
-      subjects,
-      subjectMetrics,
-      search,
-      sortBy,
-    ]);
-
+  const subjectList = useMemo(
+    () => buildSubjectList(subjects, subjectMetrics, sortBy),
+    [subjects, subjectMetrics, sortBy]
+  );
+  const visibleSubjects = useMemo(() => subjectList.filter(search), [subjectList, search]);
 
   // =======================================================
   // UI
   // =======================================================
 
   const [expandedSubjectId, setExpandedSubjectId] = useState(null);
+  const toggleSubject = useCallback(id => {
+    setExpandedSubjectId(current => current === id ? null : id);
+  }, []);
+  // Invalidate relative dates if a later parent render falls on a new day.
+  const today = new Date().setHours(0, 0, 0, 0);
+
 
   useEffect(() => {
     if (showForm) {
@@ -1503,243 +1383,15 @@ function Subjects() {
           description="Try another search term."
         />
       ) : (
-        <section className="sl-list" aria-label="Subjects">
-
-          <div
-            className="sl-list-heading"
-            aria-hidden="true"
-          >
-            <span>Subject</span>
-            <span>Total focus</span>
-            <span>This week</span>
-            <span>Tasks</span>
-            <span>Actions</span>
-          </div>
-
-          {visibleSubjects.map(
-            (
-              subject
-            ) => {
-              const metrics =
-                subjectMetrics.get(
-                  String(
-                    subject._id
-                  )
-                ) || {
-                  taskCount: 0,
-                  completedTasks: 0,
-                  pendingTasks: 0,
-                  completionRate: 0,
-                  sessionCount: 0,
-                  noteCount: 0,
-                  totalFocusSeconds: 0,
-                  weekFocusSeconds: 0,
-                  lastStudiedAt: null,
-                };
-
-              const id = String(subject._id);
-              const expanded = expandedSubjectId === id;
-              const detailId = `subject-details-${id}`;
-
-              return (
-                <article
-                  key={id}
-                  className={`sl-item${expanded ? " is-expanded" : ""}`}
-                  style={{
-                    "--sl-color": subject.color || "#475569",
-                  }}
-                >
-
-                  <div className="sl-row">
-
-                    <button
-                      type="button"
-                      className="sl-name-button"
-                      aria-expanded={expanded}
-                      aria-controls={detailId}
-                      onClick={() =>
-                        setExpandedSubjectId((current) =>
-                          current === id ? null : id
-                        )
-                      }
-                    >
-
-                      <ChevronRight
-                        size={15}
-                        className="sl-chevron"
-                        aria-hidden="true"
-                      />
-
-                      <span className="sl-subject-icon">
-                        <BookOpen
-                          size={17}
-                          aria-hidden="true"
-                        />
-                      </span>
-
-                      <span className="sl-name-copy">
-
-                        <strong>
-                          {subject.name}
-                        </strong>
-
-                        {subject.code && (
-                          <small>
-                            {subject.code}
-                          </small>
-                        )}
-
-                      </span>
-
-                    </button>
-
-
-                    <div className="sl-metric sl-total">
-
-                      <span className="sl-mobile-label">
-                        Total focus
-                      </span>
-
-                      <strong>
-                        {formatStudyTime(
-                          metrics.totalFocusSeconds
-                        )}
-                      </strong>
-
-                    </div>
-
-
-                    <div className="sl-metric sl-week">
-
-                      <span className="sl-mobile-label">
-                        This week
-                      </span>
-
-                      <strong>
-                        {formatStudyTime(
-                          metrics.weekFocusSeconds
-                        )}
-                      </strong>
-
-                    </div>
-
-
-                    <div className="sl-completion">
-
-                      <div className="sl-completion-copy">
-
-                        <span>
-                          {metrics.taskCount
-                            ? `${metrics.completedTasks}/${metrics.taskCount} tasks`
-                            : "No tasks"}
-                        </span>
-
-                        {metrics.taskCount > 0 && (
-                          <strong>
-                            {metrics.completionRate}%
-                          </strong>
-                        )}
-
-                      </div>
-
-                      {metrics.taskCount > 0 && (
-                        <div
-                          className="sl-track"
-                          role="progressbar"
-                          aria-label={`Task completion for ${subject.name}`}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={metrics.completionRate}
-                        >
-
-                          <div
-                            style={{
-                              width: `${metrics.completionRate}%`,
-                            }}
-                          />
-
-                        </div>
-                      )}
-
-                    </div>
-
-
-                    <div className="sl-actions">
-
-                      <button
-                        type="button"
-                        title="Edit subject"
-                        aria-label={`Edit ${subject.name}`}
-                        onClick={() => openEditForm(subject)}
-                      >
-                        <Pencil size={15} />
-                      </button>
-
-                      <button
-                        type="button"
-                        className="is-danger"
-                        title="Delete subject"
-                        aria-label={`Delete ${subject.name}`}
-                        onClick={() => setDeleteTarget(subject)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-
-                    </div>
-
-                  </div>
-
-
-                  <WorkspaceDisclosure id={detailId} open={expanded}>
-                    <div className="sl-details">
-
-                    <p>
-                      {subject.description ||
-                        "No description added yet."}
-                    </p>
-
-                    <dl className="sl-detail-stats">
-
-                      <div>
-                        <dt>Pending</dt>
-                        <dd>{metrics.pendingTasks}</dd>
-                      </div>
-
-                      <div>
-                        <dt>Completed</dt>
-                        <dd>{metrics.completedTasks}</dd>
-                      </div>
-
-                      <div>
-                        <dt>Sessions</dt>
-                        <dd>{metrics.sessionCount}</dd>
-                      </div>
-
-                      <div>
-                        <dt>Notes</dt>
-                        <dd>{metrics.noteCount}</dd>
-                      </div>
-
-                      <div>
-                        <dt>Last studied</dt>
-                        <dd>
-                          {formatRelativeDate(
-                            metrics.lastStudiedAt
-                          )}
-                        </dd>
-                      </div>
-
-                    </dl>
-
-                    </div>
-                  </WorkspaceDisclosure>
-
-                </article>
-              );
-            }
-          )}
-
-        </section>
+        <SubjectList
+          subjects={visibleSubjects}
+          subjectMetrics={subjectMetrics}
+          expandedSubjectId={expandedSubjectId}
+          today={today}
+          onToggle={toggleSubject}
+          onEdit={openEditForm}
+          onDelete={setDeleteTarget}
+        />
       )}
 
 
@@ -1834,6 +1486,240 @@ function Subjects() {
   );
 }
 
+
+const EMPTY_SUBJECT_METRICS = {
+  taskCount: 0,
+  completedTasks: 0,
+  pendingTasks: 0,
+  completionRate: 0,
+  sessionCount: 0,
+  noteCount: 0,
+  totalFocusSeconds: 0,
+  weekFocusSeconds: 0,
+  lastStudiedAt: null,
+};
+
+// Form state never reaches the list or its rows. Stable data/callback props
+// also let unchanged rows survive search refinements and disclosure toggles.
+const SubjectList = memo(function SubjectList({
+  subjects, subjectMetrics, expandedSubjectId, today, onToggle, onEdit, onDelete,
+}) {
+  return (
+    <section className="sl-list" aria-label="Subjects">
+      <div className="sl-list-heading" aria-hidden="true">
+        <span>Subject</span>
+        <span>Total focus</span>
+        <span>This week</span>
+        <span>Tasks</span>
+        <span>Actions</span>
+      </div>
+      {subjects.map(subject => {
+        const id = String(subject._id);
+        return <SubjectRow key={id} subject={subject}
+          metrics={subjectMetrics.get(id) || EMPTY_SUBJECT_METRICS}
+          expanded={expandedSubjectId === id} today={today}
+          onToggle={onToggle} onEdit={onEdit} onDelete={onDelete} />;
+      })}
+    </section>
+  );
+});
+
+const SubjectRow = memo(function SubjectRow({
+  subject, metrics, expanded, today, onToggle, onEdit, onDelete,
+}) {
+  const id = String(subject._id);
+  const detailId = `subject-details-${id}`;
+  return (
+    <article
+      className={`sl-item${expanded ? " is-expanded" : ""}`}
+      style={{
+        "--sl-color": subject.color || "#475569",
+      }}
+    >
+
+      <div className="sl-row">
+
+        <button
+          type="button"
+          className="sl-name-button"
+          aria-expanded={expanded}
+          aria-controls={detailId}
+          onClick={() => onToggle(id)}
+        >
+
+          <ChevronRight
+            size={15}
+            className="sl-chevron"
+            aria-hidden="true"
+          />
+
+          <span className="sl-subject-icon">
+            <BookOpen
+              size={17}
+              aria-hidden="true"
+            />
+          </span>
+
+          <span className="sl-name-copy">
+
+            <strong>
+              {subject.name}
+            </strong>
+
+            {subject.code && (
+              <small>
+                {subject.code}
+              </small>
+            )}
+
+          </span>
+
+        </button>
+
+
+        <div className="sl-metric sl-total">
+
+          <span className="sl-mobile-label">
+            Total focus
+          </span>
+
+          <strong>
+            {formatStudyTime(
+              metrics.totalFocusSeconds
+            )}
+          </strong>
+
+        </div>
+
+
+        <div className="sl-metric sl-week">
+
+          <span className="sl-mobile-label">
+            This week
+          </span>
+
+          <strong>
+            {formatStudyTime(
+              metrics.weekFocusSeconds
+            )}
+          </strong>
+
+        </div>
+
+
+        <div className="sl-completion">
+
+          <div className="sl-completion-copy">
+
+            <span>
+              {metrics.taskCount
+                ? `${metrics.completedTasks}/${metrics.taskCount} tasks`
+                : "No tasks"}
+            </span>
+
+            {metrics.taskCount > 0 && (
+              <strong>
+                {metrics.completionRate}%
+              </strong>
+            )}
+
+          </div>
+
+          {metrics.taskCount > 0 && (
+            <div
+              className="sl-track"
+              role="progressbar"
+              aria-label={`Task completion for ${subject.name}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={metrics.completionRate}
+            >
+
+              <div
+                style={{
+                  width: `${metrics.completionRate}%`,
+                }}
+              />
+
+            </div>
+          )}
+
+        </div>
+
+
+        <div className="sl-actions">
+
+          <button
+            type="button"
+            title="Edit subject"
+            aria-label={`Edit ${subject.name}`}
+            onClick={() => onEdit(subject)}
+          >
+            <Pencil size={15} />
+          </button>
+
+          <button
+            type="button"
+            className="is-danger"
+            title="Delete subject"
+            aria-label={`Delete ${subject.name}`}
+            onClick={() => onDelete(subject)}
+          >
+            <Trash2 size={15} />
+          </button>
+
+        </div>
+
+      </div>
+
+
+      <WorkspaceDisclosure id={detailId} open={expanded}>
+        <div className="sl-details">
+
+        <p>
+          {subject.description ||
+            "No description added yet."}
+        </p>
+
+        <dl className="sl-detail-stats">
+
+          <div>
+            <dt>Pending</dt>
+            <dd>{metrics.pendingTasks}</dd>
+          </div>
+
+          <div>
+            <dt>Completed</dt>
+            <dd>{metrics.completedTasks}</dd>
+          </div>
+
+          <div>
+            <dt>Sessions</dt>
+            <dd>{metrics.sessionCount}</dd>
+          </div>
+
+          <div>
+            <dt>Notes</dt>
+            <dd>{metrics.noteCount}</dd>
+          </div>
+
+          <div>
+            <dt>Last studied</dt>
+            <dd>
+              {formatRelativeDate(
+                metrics.lastStudiedAt, today
+              )}
+            </dd>
+          </div>
+
+        </dl>
+
+        </div>
+      </WorkspaceDisclosure>
+
+    </article>
+  );
+});
 
 // =========================================================
 // STAT

@@ -633,6 +633,138 @@ async function calendarGridJourney() {
   } finally { await context.close(); }
 }
 
+async function subjectListJourney() {
+  const { context, page } = await newPage(false, { timezoneId: "UTC" });
+  try {
+    await page.clock.install({ time: new Date("2026-11-30T12:00:00Z") });
+    await page.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      window.__subjectDateFormats = 0;
+      window.__subjectNameCompares = 0;
+      const originalDate = Date.prototype.toLocaleDateString;
+      Date.prototype.toLocaleDateString = function (locale, options) {
+        if (locale === "en-IN" && options?.day === "numeric" && options?.month === "short" &&
+            !options?.year && !options?.weekday) window.__subjectDateFormats++;
+        return originalDate.call(this, locale, options);
+      };
+      const originalCompare = String.prototype.localeCompare;
+      String.prototype.localeCompare = function (other, ...args) {
+        if (String(this).startsWith("Fixture subject ") && String(other).startsWith("Fixture subject ")) {
+          window.__subjectNameCompares++;
+        }
+        return originalCompare.call(this, other, ...args);
+      };
+    });
+    await go(page, "/app/subjects", "Subjects");
+    await visible(page.getByText("No subjects yet", { exact: true }));
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db", 2);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(["subjects", "studySessions", "tasks", "notes"], "readwrite");
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          for (let i = 0; i < 48; i++) {
+            const id = "subject-" + String(i).padStart(2, "0");
+            const name = "Fixture subject " + String(47 - i).padStart(2, "0");
+            tx.objectStore("subjects").put({
+              _id: id, name, code: "CODE" + String(i).padStart(2, "0"), description: "Study topic " + i,
+              color: "#2563eb", createdAt: "2026-11-01T12:00:00Z",
+            });
+            tx.objectStore("studySessions").put({
+              _id: "session-" + id, subjectId: id, subjectName: name, plannedMinutes: 25, durationSeconds: 1200,
+              startedAt: "2026-11-10T12:00:00Z", endedAt: "2026-11-10T12:20:00Z",
+            });
+            tx.objectStore("tasks").put({ _id: "task-" + id, subjectId: id, title: "Task " + i, completed: i % 2 === 0 });
+            tx.objectStore("notes").put({ _id: "note-" + id, subjectId: id, title: "Note " + i, content: "Fixture" });
+          }
+        });
+      } finally { db.close(); }
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const rows = page.locator(".sl-item");
+    await visible(rows.last());
+    assert.equal(await rows.count(), 48);
+    assert(await page.evaluate(() => window.__subjectDateFormats >= 48), "Date probe missed initial rows");
+    await button(page, "Add subject").click();
+    const name = page.getByPlaceholder("e.g. Mathematics");
+    await visible(name);
+    await page.evaluate(() => { window.__subjectDateFormats = 0; });
+    for (let i = 1; i <= 12; i++) await name.fill("Computer science".slice(0, i));
+    assert.equal(await page.evaluate(() => window.__subjectDateFormats), 0, "Subject form rerendered unchanged rows");
+    await button(page, "Close subject form").click();
+
+    await exact(page, "combobox", "Sort subjects").click();
+    await exact(page, "option", "Name").click();
+    await visible(rows.first().getByText("Fixture subject 00", { exact: true }));
+    assert.equal(await rows.last().locator(".sl-name-copy strong").textContent(), "Fixture subject 47");
+    assert(await page.evaluate(() => window.__subjectNameCompares > 0), "Name comparison probe missed initial sort");
+    const search = exact(page, "textbox", "Search subjects");
+    await page.evaluate(() => { window.__subjectDateFormats = 0; window.__subjectNameCompares = 0; });
+    for (let i = 1; i <= 12; i++) await search.fill("Fixture subject".slice(0, i));
+    assert.deepEqual(await page.evaluate(() => [window.__subjectDateFormats, window.__subjectNameCompares]), [0, 0],
+      "Search refinements re-sorted or formatted unchanged subject rows");
+    await search.fill("CODE47");
+    await visible(rows.first().getByText("Fixture subject 00", { exact: true }));
+    assert.equal(await rows.count(), 1);
+    await search.fill("no matching subjects");
+    await visible(page.getByText("No matching subjects", { exact: true }));
+    await button(page, "Clear search").click();
+    await visible(rows.last());
+    assert.equal(await rows.count(), 48);
+
+    const first = rows.first();
+    const second = rows.nth(1);
+    await first.locator(".sl-name-button").click();
+    assert.equal(await first.locator(".sl-name-button").getAttribute("aria-expanded"), "true");
+    await visible(first.getByText("10 Nov", { exact: true }));
+    await visible(first.getByText("0/1 tasks", { exact: true }));
+    await page.evaluate(() => { window.__subjectDateFormats = 0; });
+    await second.locator(".sl-name-button").click();
+    assert.equal(await first.locator(".sl-name-button").getAttribute("aria-expanded"), "false");
+    assert.equal(await second.locator(".sl-name-button").getAttribute("aria-expanded"), "true");
+    assert(await page.evaluate(() => window.__subjectDateFormats <= 2), "Disclosure toggle rerendered unrelated rows");
+
+    await button(first, "Edit Fixture subject 00").click();
+    assert.equal(await name.inputValue(), "Fixture subject 00");
+    await name.fill("A revised subject");
+    await button(page, "Save changes").click();
+    await visible(rows.first().getByText("A revised subject", { exact: true }));
+    assert.equal(await rows.count(), 48);
+    await rows.first().locator(".sl-name-button").click();
+    await visible(rows.first().getByText("10 Nov", { exact: true }));
+    await visible(rows.first().getByText("0/1 tasks", { exact: true }));
+
+    await button(page, "Add subject").click();
+    await name.fill("Z new subject");
+    await button(page, "Create subject").click();
+    await visible(rows.last().getByText("Z new subject", { exact: true }));
+    assert.equal(await rows.count(), 49);
+    await button(rows.last(), "Delete Z new subject").click();
+    await visible(exact(page, "dialog", "Delete subject?"));
+    await button(page, "Cancel").click();
+    assert.equal(await rows.count(), 49);
+    await button(rows.last(), "Delete Z new subject").click();
+    await button(page, "Delete subject").click();
+    await absent(rows.filter({ has: page.getByText("Z new subject", { exact: true }) }));
+    assert.equal(await rows.count(), 48);
+    // Simulate a system-clock correction while the view is still mounted.
+    await page.clock.setSystemTime(new Date("2026-11-10T12:00:00Z"));
+    await button(page, "Add subject").click();
+    await visible(rows.first().getByText("Today", { exact: true }));
+    await page.clock.setSystemTime(new Date("2026-11-11T12:00:00Z"));
+    await name.fill("Draft");
+    await visible(rows.first().getByText("Yesterday", { exact: true }));
+    await button(page, "Close subject form").click();
+    console.log("PASS Subjects reuse sorted search view and unchanged rows, preserve metrics, disclosures, add/edit/delete");
+  } finally { await context.close(); }
+}
+
 async function journeys() {
   await privacyJourney();
   const alice = credentials("Alice"), bob = credentials("Bob");
@@ -1467,6 +1599,7 @@ try {
   await flashcardClockJourney();
   await focusHistoryJourney();
   await calendarGridJourney();
+  await subjectListJourney();
   await journeys();
   // Release the happy-path clients and their sockets before running the
   // adversarial cases (all clients share a loopback IP rate-limit bucket).
