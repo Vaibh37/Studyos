@@ -33,6 +33,15 @@ import {
   updateCalendarEvent,
 } from "../services/calendarData";
 
+import {
+  calendarMonthKey,
+  emptyCalendarDay,
+  getDateKey,
+  indexCalendarEvents,
+  indexCalendarSessions,
+  parseEventDate,
+} from "../services/calendarIndex";
+
 import StudyDatePicker from "../components/StudyDatePicker";
 import StudySelect from "../components/StudySelect";
 
@@ -76,84 +85,6 @@ const EVENT_TYPES = [
 // =========================================================
 // DATE HELPERS
 // =========================================================
-
-const getDateKey = (
-  date
-) => {
-  const year =
-    date.getFullYear();
-
-  const month =
-    String(
-      date.getMonth() + 1
-    ).padStart(
-      2,
-      "0"
-    );
-
-  const day =
-    String(
-      date.getDate()
-    ).padStart(
-      2,
-      "0"
-    );
-
-  return `${year}-${month}-${day}`;
-};
-
-
-const parseEventDate = (
-  value
-) => {
-  if (!value) {
-    return null;
-  }
-
-  if (
-    typeof value ===
-    "string"
-  ) {
-    const match =
-      value.match(
-        /^(\d{4})-(\d{2})-(\d{2})/
-      );
-
-    if (match) {
-      return new Date(
-        Number(
-          match[1]
-        ),
-        Number(
-          match[2]
-        ) - 1,
-        Number(
-          match[3]
-        )
-      );
-    }
-  }
-
-  const date =
-    new Date(
-      value
-    );
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return null;
-  }
-
-  return new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate()
-  );
-};
-
 
 const parseDateInput = (
   value
@@ -216,34 +147,6 @@ const formatSelectedDate = (
 // =========================================================
 // STUDY HELPERS
 // =========================================================
-
-const getSessionDate = (
-  session
-) => {
-  const value =
-    session.startedAt ||
-    session.endedAt;
-
-  if (!value) {
-    return null;
-  }
-
-  const date =
-    new Date(
-      value
-    );
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return null;
-  }
-
-  return date;
-};
-
 
 const formatStudyTime = (
   seconds
@@ -712,56 +615,11 @@ function Calendar() {
 
 
   // =======================================================
-  // SORTED EVENTS
+  // INDEXED CALENDAR HISTORY
   // =======================================================
 
-  const sortedEvents =
-    useMemo(() => {
-      return [
-        ...events,
-      ].sort(
-        (
-          first,
-          second
-        ) => {
-          const firstDate =
-            parseEventDate(
-              first.date
-            );
-
-          const secondDate =
-            parseEventDate(
-              second.date
-            );
-
-          if (
-            !firstDate &&
-            !secondDate
-          ) {
-            return 0;
-          }
-
-          if (
-            !firstDate
-          ) {
-            return 1;
-          }
-
-          if (
-            !secondDate
-          ) {
-            return -1;
-          }
-
-          return (
-            firstDate -
-            secondDate
-          );
-        }
-      );
-    }, [
-      events,
-    ]);
+  const eventIndex = useMemo(() => indexCalendarEvents(events), [events]);
+  const sessionIndex = useMemo(() => indexCalendarSessions(sessions), [sessions]);
 
 
   // =======================================================
@@ -871,71 +729,6 @@ function Calendar() {
   // DAY DATA
   // =======================================================
 
-  const getEventsForDate =
-    (
-      date
-    ) => {
-      return sortedEvents.filter(
-        (
-          calendarEvent
-        ) => {
-          const eventDate =
-            parseEventDate(
-              calendarEvent.date
-            );
-
-          return (
-            eventDate &&
-            isSameDay(
-              eventDate,
-              date
-            )
-          );
-        }
-      );
-    };
-
-
-  const getSessionsForDate =
-    (
-      date
-    ) => {
-      return sessions
-        .filter(
-          (
-            session
-          ) => {
-            const sessionDate =
-              getSessionDate(
-                session
-              );
-
-            return (
-              sessionDate &&
-              isSameDay(
-                sessionDate,
-                date
-              )
-            );
-          }
-        )
-        .sort(
-          (
-            first,
-            second
-          ) =>
-            new Date(
-              second.startedAt ||
-                second.endedAt
-            ) -
-            new Date(
-              first.startedAt ||
-                first.endedAt
-            )
-        );
-    };
-
-
   const focusDate = (
     calendarDays.find(({ date }) => getDateKey(date) === keyboardDate) ||
     calendarDays.find(({ date }) => isSameDay(date, selectedDate)) ||
@@ -952,104 +745,16 @@ function Calendar() {
     days[Math.max(0, Math.min(days.length - 1, next))]?.focus();
   }
 
-  const selectedDateEvents =
-    getEventsForDate(
-      selectedDate
-    );
+  const selectedKey = getDateKey(selectedDate);
+  const selectedDateEvents = eventIndex.days.get(selectedKey) ?? emptyCalendarDay.events;
+  const {
+    sessions: selectedDateSessions,
+    seconds: selectedStudySeconds,
+  } = sessionIndex.days.get(selectedKey) ?? emptyCalendarDay;
 
-
-  const selectedDateSessions =
-    getSessionsForDate(
-      selectedDate
-    );
-
-
-  const selectedStudySeconds =
-    selectedDateSessions.reduce(
-      (
-        total,
-        session
-      ) =>
-        total +
-        Number(
-          session.durationSeconds ||
-            0
-        ),
-      0
-    );
-
-
-  // =======================================================
-  // MONTH STATS
-  // =======================================================
-
-  const monthStudySeconds =
-    useMemo(() => {
-      return sessions.reduce(
-        (
-          total,
-          session
-        ) => {
-          const date =
-            getSessionDate(
-              session
-            );
-
-          if (
-            !date
-          ) {
-            return total;
-          }
-
-          if (
-            date.getMonth() !==
-              currentDate.getMonth() ||
-            date.getFullYear() !==
-              currentDate.getFullYear()
-          ) {
-            return total;
-          }
-
-          return (
-            total +
-            Number(
-              session.durationSeconds ||
-                0
-            )
-          );
-        },
-        0
-      );
-    }, [
-      sessions,
-      currentDate,
-    ]);
-
-
-  const monthEventCount =
-    useMemo(() => {
-      return events.filter(
-        (
-          calendarEvent
-        ) => {
-          const date =
-            parseEventDate(
-              calendarEvent.date
-            );
-
-          return (
-            date &&
-            date.getMonth() ===
-              currentDate.getMonth() &&
-            date.getFullYear() ===
-              currentDate.getFullYear()
-          );
-        }
-      ).length;
-    }, [
-      events,
-      currentDate,
-    ]);
+  const monthKey = calendarMonthKey(currentDate);
+  const monthStudySeconds = sessionIndex.months.get(monthKey) ?? 0;
+  const monthEventCount = eventIndex.months.get(monthKey) ?? 0;
 
 
   const monthName =
@@ -1988,29 +1693,12 @@ function Calendar() {
                 },
                 index
               ) => {
-                const dayEvents =
-                  getEventsForDate(
-                    date
-                  );
-
-                const daySessions =
-                  getSessionsForDate(
-                    date
-                  );
-
-                const dayStudySeconds =
-                  daySessions.reduce(
-                    (
-                      total,
-                      session
-                    ) =>
-                      total +
-                      Number(
-                        session.durationSeconds ||
-                          0
-                      ),
-                    0
-                  );
+                const dayKey = getDateKey(date);
+                const dayEvents = eventIndex.days.get(dayKey) ?? emptyCalendarDay.events;
+                const {
+                  sessions: daySessions,
+                  seconds: dayStudySeconds,
+                } = sessionIndex.days.get(dayKey) ?? emptyCalendarDay;
 
                 const today =
                   isSameDay(
