@@ -11,6 +11,7 @@ import { useStudyRoom } from "../hooks/useStudyRoom";
 import { useStudyRoomDirectory } from "../hooks/useStudyRoomDirectory";
 import { AMBIENT_SOUNDS, readRoomScenery, writeRoomScenery, readRoomSelection, writeRoomSelection } from "../services/roomAmbience";
 import { ROOM_SCENERY, resolveRoomScene } from "../services/roomScenery";
+import { watchRoomDisplayClock } from "../services/roomDisplayClock";
 import { useRoomMotion } from "../hooks/useRoomMotion";
 import { useRoomAudio } from "../hooks/useRoomAudio";
 import RoomAtmosphere from "./RoomAtmosphere";
@@ -220,12 +221,12 @@ export default function StudyRoomPanel({
     setDeskOpen(false);
   }
 
+  const movingDesks = useMemo(() => presence.participants.some(p => p.startedAt !== null), [presence.participants]);
+  const automaticScenery = environment === "auto";
   useEffect(() => {
     if (!room || !roomView) return;
-    setNow(Date.now());
-    const interval = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, [room, roomView]);
+    return watchRoomDisplayClock({ running: movingDesks, automatic: automaticScenery }, setNow);
+  }, [room, roomView, movingDesks, automaticScenery]);
 
   useEffect(() => { restoredRoomUid.current = null; setRoom(null); setShareSubject(false); setQuery(""); setSort("activity"); }, [uid]);
 
@@ -286,11 +287,13 @@ export default function StudyRoomPanel({
   const visibleParticipants = useMemo(() => filterRoomParticipants(participants, presence.participantId, search), [participants, presence.participantId, search]);
   const timerDisabled = !hydrated || loading || savingSession || startingSession;
   const timer = status === "idle" ? remainingSeconds : elapsedSeconds;
-  const privateRooms = groups.map(group => ({
-    id: `group:${String(group._id).toLowerCase()}`, name: group.name || "Study group", atmosphere: "none", icon: Lock,
-    description: "Only members of your study group can join.",
-  })).filter(group => /^group:[a-f0-9]{24}$/.test(group.id));
-  const privateRoomKey = privateRooms.map(group => group.id).sort().join(",");
+  const { privateRooms, privateRoomKey, privateGroupIds } = useMemo(() => {
+    const rooms = groups.map(group => ({
+      id: `group:${String(group._id).toLowerCase()}`, name: group.name || "Study group", atmosphere: "none", icon: Lock,
+      description: "Only members of your study group can join.",
+    })).filter(group => /^group:[a-f0-9]{24}$/.test(group.id));
+    return { privateRooms: rooms, privateRoomKey: rooms.map(group => group.id).sort().join(","), privateGroupIds: rooms.map(group => group.id.slice(6)) };
+  }, [groups]);
   const invitedRoom = allowedInvitedRoom(inviteId, PUBLIC_ROOMS, privateRooms);
   useEffect(() => {
     if (!uid || isGuest || !hydrated || loading || restoredRoomUid.current === uid) return;
@@ -307,7 +310,7 @@ export default function StudyRoomPanel({
       onRoomActive(false);
     }
   }, [uid, isGuest, hydrated, loading, privateRoomKey]);
-  const directory = useStudyRoomDirectory(uid, roomView && hydrated && !isGuest && !room, privateRooms.map(group => group.id.slice(6)));
+  const directory = useStudyRoomDirectory(uid, roomView && hydrated && !isGuest && !room, privateGroupIds);
   const publicStudying = PUBLIC_ROOMS.reduce((count, item) => count + (directory.rooms[item.id]?.studying || 0), 0);
 
   if (!roomView) return room ? <StudyRoomDock {...{ room, presence, status, timer, remainingSeconds, toggle, audio, leave: leaveRoom, busy: timerDisabled, sessionError: error }} /> : null;
