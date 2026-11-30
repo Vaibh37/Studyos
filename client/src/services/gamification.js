@@ -287,285 +287,97 @@ const getTaskCompletionDate =
 // FOCUS SESSION XP
 // =========================================================
 
-export const getSessionXp = (
-  session
-) => {
-  const durationSeconds =
-    Math.max(
-      0,
-      safeNumber(
-        session?.durationSeconds
-      )
-    );
-
-  const fullMinutes =
-    Math.floor(
-      durationSeconds /
-        60
-    );
-
-  const rawXp =
-    fullMinutes *
-    GAMIFICATION_CONFIG
-      .XP_PER_FOCUS_MINUTE;
-
+const getFocusXpForDuration = (durationSeconds) => {
+  const fullMinutes = Math.floor(durationSeconds / 60);
   return Math.min(
-    rawXp,
-    GAMIFICATION_CONFIG
-      .MAX_FOCUS_XP_PER_SESSION
+    fullMinutes * GAMIFICATION_CONFIG.XP_PER_FOCUS_MINUTE,
+    GAMIFICATION_CONFIG.MAX_FOCUS_XP_PER_SESSION
   );
 };
+
+export const getSessionXp = (session) =>
+  getFocusXpForDuration(Math.max(0, safeNumber(session?.durationSeconds)));
 
 
 // =========================================================
 // TASK XP
 // =========================================================
 
-export const getTaskXp = (
-  task
-) => {
-  if (
-    !task?.completed
-  ) {
-    return 0;
-  }
-
-  const priority =
-    normalizePriority(
-      task.priority
-    );
-
-  const priorityBonus =
-    GAMIFICATION_CONFIG
-      .TASK_PRIORITY_BONUS[
-        priority
-      ] || 0;
-
-  return (
-    GAMIFICATION_CONFIG
-      .TASK_COMPLETION_XP +
-    priorityBonus
-  );
+const getCompletedTaskXp = (task) => {
+  const priority = normalizePriority(task.priority);
+  const priorityBonus = GAMIFICATION_CONFIG.TASK_PRIORITY_BONUS[priority] || 0;
+  return GAMIFICATION_CONFIG.TASK_COMPLETION_XP + priorityBonus;
 };
 
-
-// =========================================================
-// STUDY STREAK
-// =========================================================
-
-export const calculateStudyStreak =
-  (
-    sessions = [],
-    referenceDate =
-      new Date()
-  ) => {
-    const activeDates =
-      new Set();
-
-    sessions.forEach(
-      (
-        session
-      ) => {
-        // Sessions shorter than one minute do not protect
-        // a streak.
-
-        const durationSeconds =
-          safeNumber(
-            session
-              ?.durationSeconds
-          );
-
-        if (
-          durationSeconds <
-          60
-        ) {
-          return;
-        }
-
-        const date =
-          getSessionDate(
-            session
-          );
-
-        if (!date) {
-          return;
-        }
-
-        const key =
-          getGamificationDateKey(
-            date
-          );
-
-        if (key) {
-          activeDates.add(
-            key
-          );
-        }
-      }
-    );
-
-    if (
-      activeDates.size ===
-      0
-    ) {
-      return 0;
-    }
-
-    let cursor =
-      startOfDay(
-        referenceDate
-      );
-
-    // A streak should not immediately reset during the
-    // current day before the student has studied.
-    //
-    // If today has no session, begin checking yesterday.
-
-    if (
-      !activeDates.has(
-        getGamificationDateKey(
-          cursor
-        )
-      )
-    ) {
-      cursor =
-        subtractDays(
-          cursor,
-          1
-        );
-    }
-
-    let streak =
-      0;
-
-    while (
-      activeDates.has(
-        getGamificationDateKey(
-          cursor
-        )
-      )
-    ) {
-      streak += 1;
-
-      cursor =
-        subtractDays(
-          cursor,
-          1
-        );
-    }
-
-    return streak;
-  };
+export const getTaskXp = (task) => task?.completed ? getCompletedTaskXp(task) : 0;
 
 
 // =========================================================
-// LONGEST STUDY STREAK
+// STUDY STREAKS
 // =========================================================
 
-export const calculateLongestStreak =
-  (
-    sessions = []
-  ) => {
-    const keys =
-      [
-        ...new Set(
-          sessions
-            .filter(
-              (
-                session
-              ) =>
-                safeNumber(
-                  session
-                    ?.durationSeconds
-                ) >= 60
-            )
-            .map(
-              (
-                session
-              ) =>
-                getSessionDate(
-                  session
-                )
-            )
-            .filter(
-              Boolean
-            )
-            .map(
-              (
-                date
-              ) =>
-                getGamificationDateKey(
-                  date
-                )
-            )
-            .filter(
-              Boolean
-            )
-        ),
-      ].sort();
+const addActiveDate = (activeDates, date, durationSeconds) => {
+  // Sessions shorter than one minute do not protect a streak.
+  if (durationSeconds < 60 || !date) return;
+  const key = getGamificationDateKey(date);
+  if (key) activeDates.add(key);
+};
 
-    if (
-      keys.length ===
-      0
-    ) {
-      return 0;
+const collectActiveDates = (sessions) => {
+  const activeDates = new Set();
+  sessions.forEach(session => {
+    const durationSeconds = safeNumber(session?.durationSeconds);
+    if (durationSeconds >= 60) {
+      addActiveDate(activeDates, getSessionDate(session), durationSeconds);
     }
+  });
+  return activeDates;
+};
 
-    let longest =
-      1;
+const streakFromDates = (activeDates, referenceDate) => {
+  if (!activeDates.size) return 0;
+  let cursor = startOfDay(referenceDate);
 
-    let current =
-      1;
+  // Today has a grace period: start from yesterday if no qualifying session.
+  if (!activeDates.has(getGamificationDateKey(cursor))) {
+    cursor = subtractDays(cursor, 1);
+  }
 
-    for (
-      let index = 1;
-      index <
-      keys.length;
-      index++
-    ) {
-      const previous =
-        new Date(
-          `${keys[index - 1]}T00:00:00`
-        );
+  let streak = 0;
+  while (activeDates.has(getGamificationDateKey(cursor))) {
+    streak++;
+    cursor = subtractDays(cursor, 1);
+  }
+  return streak;
+};
 
-      const currentDate =
-        new Date(
-          `${keys[index]}T00:00:00`
-        );
+const longestStreakFromDates = (activeDates) => {
+  const keys = [...activeDates].sort();
+  if (!keys.length) return 0;
 
-      const difference =
-        Math.round(
-          (
-            currentDate -
-            previous
-          ) /
-            (
-              1000 *
-              60 *
-              60 *
-              24
-            )
-        );
-
-      if (
-        difference ===
-        1
-      ) {
-        current += 1;
-
-        longest =
-          Math.max(
-            longest,
-            current
-          );
-      } else {
-        current =
-          1;
-      }
+  let longest = 1;
+  let current = 1;
+  let previous = new Date(`${keys[0]}T00:00:00`);
+  for (let index = 1; index < keys.length; index++) {
+    const date = new Date(`${keys[index]}T00:00:00`);
+    // Round across local daylight-saving transitions, as before.
+    const difference = Math.round((date - previous) / (1000 * 60 * 60 * 24));
+    if (difference === 1) {
+      current++;
+      longest = Math.max(longest, current);
+    } else {
+      current = 1;
     }
+    previous = date;
+  }
+  return longest;
+};
 
-    return longest;
-  };
+export const calculateStudyStreak = (sessions = [], referenceDate = new Date()) =>
+  streakFromDates(collectActiveDates(sessions), referenceDate);
+
+export const calculateLongestStreak = (sessions = []) =>
+  longestStreakFromDates(collectActiveDates(sessions));
 
 
 // =========================================================
@@ -750,338 +562,86 @@ export const getLevelTitle =
 
 
 // =========================================================
-// XP IN DATE RANGE
-// =========================================================
-
-const calculateXpInRange =
-  ({
-    sessions,
-    tasks,
-    startDate,
-    endDate,
-  }) => {
-    const start =
-      startOfDay(
-        startDate
-      );
-
-    const end =
-      new Date(
-        endDate
-      );
-
-    end.setHours(
-      23,
-      59,
-      59,
-      999
-    );
-
-    let focusXp =
-      0;
-
-    let taskXp =
-      0;
-
-    sessions.forEach(
-      (
-        session
-      ) => {
-        const date =
-          getSessionDate(
-            session
-          );
-
-        if (
-          !date ||
-          date < start ||
-          date > end
-        ) {
-          return;
-        }
-
-        focusXp +=
-          getSessionXp(
-            session
-          );
-      }
-    );
-
-    tasks.forEach(
-      (
-        task
-      ) => {
-        if (
-          !task.completed
-        ) {
-          return;
-        }
-
-        const date =
-          getTaskCompletionDate(
-            task
-          );
-
-        if (
-          !date ||
-          date < start ||
-          date > end
-        ) {
-          return;
-        }
-
-        taskXp +=
-          getTaskXp(
-            task
-          );
-      }
-    );
-
-    return {
-      focusXp,
-      taskXp,
-
-      totalXp:
-        focusXp +
-        taskXp,
-    };
-  };
-
-
-// =========================================================
 // MAIN GAMIFICATION SUMMARY
 // =========================================================
 
-export const calculateGamification =
-  ({
-    sessions = [],
-    tasks = [],
-    referenceDate =
-      new Date(),
-  } = {}) => {
-    const safeSessions =
-      Array.isArray(
-        sessions
-      )
-        ? sessions
-        : [];
+export const calculateGamification = ({
+  sessions = [],
+  tasks = [],
+  referenceDate = new Date(),
+} = {}) => {
+  const safeSessions = Array.isArray(sessions) ? sessions : [];
+  const safeTasks = Array.isArray(tasks) ? tasks : [];
 
-    const safeTasks =
-      Array.isArray(
-        tasks
-      )
-        ? tasks
-        : [];
+  const today = startOfDay(referenceDate);
+  const todayStart = startOfDay(today).getTime();
+  const weekStart = startOfDay(subtractDays(today, 6)).getTime();
+  const end = new Date(today).setHours(23, 59, 59, 999);
 
-    // =====================================================
-    // BASE XP — ALL TIME
-    // =====================================================
+  let focusXp = 0;
+  let taskXp = 0;
+  let todayFocusXp = 0;
+  let todayTaskXp = 0;
+  let weeklyFocusXp = 0;
+  let weeklyTaskXp = 0;
+  let totalFocusSeconds = 0;
+  let completedTasks = 0;
+  const activeDates = new Set();
 
-    const focusXp =
-      safeSessions.reduce(
-        (
-          total,
-          session
-        ) =>
-          total +
-          getSessionXp(
-            session
-          ),
-        0
-      );
+  // Read each duration/date once and share the qualifying day set between
+  // current and longest streaks. Undated sessions still earn all-time XP.
+  safeSessions.forEach(session => {
+    const duration = Math.max(0, safeNumber(session?.durationSeconds));
+    const xp = getFocusXpForDuration(duration);
+    focusXp += xp;
+    totalFocusSeconds += duration;
+    const date = getSessionDate(session);
+    addActiveDate(activeDates, date, duration);
+    if (!date) return;
+    const timestamp = date.getTime();
+    if (timestamp > end) return;
+    // Keep the previous inclusive local-day range comparisons.
+    if (!(timestamp < weekStart)) weeklyFocusXp += xp;
+    if (!(timestamp < todayStart)) todayFocusXp += xp;
+  });
 
-    const taskXp =
-      safeTasks.reduce(
-        (
-          total,
-          task
-        ) =>
-          total +
-          getTaskXp(
-            task
-          ),
-        0
-      );
+  // Completed tasks without a valid completion date earn all-time XP only.
+  safeTasks.forEach(task => {
+    if (!task.completed) return;
+    completedTasks++;
+    const xp = getCompletedTaskXp(task);
+    taskXp += xp;
+    const date = getTaskCompletionDate(task);
+    if (!date) return;
+    const timestamp = date.getTime();
+    if (timestamp > end) return;
+    if (!(timestamp < weekStart)) weeklyTaskXp += xp;
+    if (!(timestamp < todayStart)) todayTaskXp += xp;
+  });
 
-    // =====================================================
-    // STREAK
-    // =====================================================
+  const streak = streakFromDates(activeDates, referenceDate);
+  const longestStreak = longestStreakFromDates(activeDates);
+  const streakBonusDays = Math.min(streak, GAMIFICATION_CONFIG.MAX_STREAK_BONUS_DAYS);
+  const streakXp = streakBonusDays * GAMIFICATION_CONFIG.STREAK_XP_PER_DAY;
+  const levelInfo = calculateLevel(focusXp + taskXp + streakXp);
 
-    const streak =
-      calculateStudyStreak(
-        safeSessions,
-        referenceDate
-      );
-
-    const longestStreak =
-      calculateLongestStreak(
-        safeSessions
-      );
-
-    const streakBonusDays =
-      Math.min(
-        streak,
-        GAMIFICATION_CONFIG
-          .MAX_STREAK_BONUS_DAYS
-      );
-
-    const streakXp =
-      streakBonusDays *
-      GAMIFICATION_CONFIG
-        .STREAK_XP_PER_DAY;
-
-    // =====================================================
-    // TOTAL XP
-    // =====================================================
-
-    const totalXp =
-      focusXp +
-      taskXp +
-      streakXp;
-
-    const levelInfo =
-      calculateLevel(
-        totalXp
-      );
-
-    // =====================================================
-    // TODAY XP
-    // =====================================================
-
-    const today =
-      startOfDay(
-        referenceDate
-      );
-
-    const todayXp =
-      calculateXpInRange({
-        sessions:
-          safeSessions,
-
-        tasks:
-          safeTasks,
-
-        startDate:
-          today,
-
-        endDate:
-          today,
-      });
-
-    // =====================================================
-    // WEEK XP
-    // =====================================================
-
-    const weekStart =
-      subtractDays(
-        today,
-        6
-      );
-
-    const weekXp =
-      calculateXpInRange({
-        sessions:
-          safeSessions,
-
-        tasks:
-          safeTasks,
-
-        startDate:
-          weekStart,
-
-        endDate:
-          today,
-      });
-
-    // =====================================================
-    // TOTAL FOCUS TIME
-    // =====================================================
-
-    const totalFocusSeconds =
-      safeSessions.reduce(
-        (
-          total,
-          session
-        ) =>
-          total +
-          Math.max(
-            0,
-            safeNumber(
-              session
-                ?.durationSeconds
-            )
-          ),
-        0
-      );
-
-    // =====================================================
-    // COMPLETED TASKS
-    // =====================================================
-
-    const completedTasks =
-      safeTasks.filter(
-        (
-          task
-        ) =>
-          Boolean(
-            task.completed
-          )
-      ).length;
-
-    // =====================================================
-    // RETURN
-    // =====================================================
-
-    return {
-      ...levelInfo,
-
-      title:
-        getLevelTitle(
-          levelInfo.level
-        ),
-
-      xpBreakdown: {
-        focus:
-          focusXp,
-
-        tasks:
-          taskXp,
-
-        streak:
-          streakXp,
-      },
-
-      todayXp:
-        todayXp.totalXp,
-
-      todayFocusXp:
-        todayXp.focusXp,
-
-      todayTaskXp:
-        todayXp.taskXp,
-
-      weeklyXp:
-        weekXp.totalXp,
-
-      weeklyFocusXp:
-        weekXp.focusXp,
-
-      weeklyTaskXp:
-        weekXp.taskXp,
-
-      streak,
-
-      longestStreak,
-
-      totalFocusSeconds,
-
-      completedTasks,
-
-      sessionCount:
-        safeSessions.length,
-    };
+  return {
+    ...levelInfo,
+    title: getLevelTitle(levelInfo.level),
+    xpBreakdown: { focus: focusXp, tasks: taskXp, streak: streakXp },
+    todayXp: todayFocusXp + todayTaskXp,
+    todayFocusXp,
+    todayTaskXp,
+    weeklyXp: weeklyFocusXp + weeklyTaskXp,
+    weeklyFocusXp,
+    weeklyTaskXp,
+    streak,
+    longestStreak,
+    totalFocusSeconds,
+    completedTasks,
+    sessionCount: safeSessions.length,
   };
-
+};
 
 // =========================================================
 // OPTIONAL FORMATTING
