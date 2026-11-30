@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import DialogSurface from "../components/DialogSurface";
 import { ArrowLeft, ArrowRight, Cards, CheckCircle2, Clock3, Pencil, Plus, RefreshCw, Search, Speaker, Trash2, Upload, X } from "../components/icons";
@@ -7,6 +7,7 @@ import { createLocalId } from "../services/localDb";
 import { JAPANESE_PACKS } from "../services/japaneseDecks";
 import { applyDeckAction, formatInterval, MAX_CARDS, RATINGS, reviewCard, reviewQueue, summarizeDeck } from "../services/flashcardCore.mjs";
 import { changeDeck, createDeck, deleteDeck, getDeck, listDecks, parseCardText } from "../services/flashcards";
+import { indexFlashcardSearch, searchFlashcards, nextDeckDisplayChange, nextLibraryDue, watchFlashcardClock, watchLibraryDue } from "../services/flashcardView";
 import "../styles/flashcards.css";
 
 const blankCard = { front: "", back: "", reading: "", example: "" };
@@ -50,10 +51,8 @@ function FlashcardsWorkspace({ guest }) {
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
-    const interval = setInterval(() => setNow(Date.now()), 15_000);
     return () => {
       mounted.current = false;
-      clearInterval(interval);
       window.speechSynthesis?.cancel();
     };
   }, []);
@@ -80,15 +79,17 @@ function FlashcardsWorkspace({ guest }) {
   }), [guest, run]);
   useEffect(() => { void loadLibrary(); }, [loadLibrary]);
 
-  // Refresh summary counts when a scheduled card becomes due while browsing.
+  // Refresh summaries at the next scheduled due date, not every 15 seconds.
+  // Retain the existing retry throttle if the server clock is behind or a
+  // request fails. A single watcher cannot issue multiple refreshes.
+  const libraryDue = useMemo(() => nextLibraryDue(decks), [decks]);
   useEffect(() => {
-    if (!decks || deck || busy || stale) return;
-    const upcoming = decks.some(d => d.stats.nextDue != null && d.stats.nextDue <= now);
-    if (upcoming && now - lastAutoRefresh.current >= 15_000) {
-      lastAutoRefresh.current = now;
+    if (!decks || deck || busy || stale || libraryDue === null) return;
+    return watchLibraryDue(libraryDue, lastAutoRefresh.current, time => {
+      lastAutoRefresh.current = time;
       void loadLibrary();
-    }
-  }, [now, decks, deck, busy, stale, loadLibrary]);
+    });
+  }, [decks, deck, busy, stale, libraryDue, loadLibrary]);
 
   const remember = useCallback(value => {
     if (!mounted.current) return;
@@ -170,6 +171,13 @@ function FlashcardsWorkspace({ guest }) {
     });
   }
   const currentCard = deck && session?.ids.length ? deck.cards.find(c => c.id === session.ids[0]) : null;
+  // The live review card has no time-varying label (rating intervals depend
+  // only on its stage/history). Resume immediately on the deck or result view.
+  const showDeckClock = Boolean(deck && !currentCard);
+  useEffect(() => {
+    if (!showDeckClock) return;
+    return watchFlashcardClock(time => nextDeckDisplayChange(deck.cards, time), setNow);
+  }, [deck, showDeckClock]);
   const rate = useCallback(rating => {
     if (!currentCard || !revealed || busy || stale) return;
     void run(async () => {
@@ -217,8 +225,11 @@ function FlashcardsWorkspace({ guest }) {
   const metrics = (decks || []).reduce((sum, d) => ({
     due: sum.due + d.stats.due, new: sum.new + d.stats.new, learned: sum.learned + d.stats.learned,
   }), { due: 0, new: 0, learned: 0 });
-  const stats = deck ? summarizeDeck(deck, now).stats : null;
-  const visibleCards = deck?.cards.filter(c => [c.front, c.back, c.reading, c.example].some(v => v.toLowerCase().includes(search.toLowerCase().trim()))) || [];
+  const stats = useMemo(() => showDeckClock ? summarizeDeck(deck, now).stats : null, [deck, now, showDeckClock]);
+  const showCardList = Boolean(deck && !session);
+  const cards = deck?.cards;
+  const searchIndex = useMemo(() => showCardList ? indexFlashcardSearch(cards) : null, [cards, showCardList]);
+  const visibleCards = useMemo(() => searchIndex ? searchFlashcards(searchIndex, search) : [], [searchIndex, search]);
   const availablePacks = JAPANESE_PACKS.filter(p => !decks?.some(d => d._id === p.id));
   const dialogTitle = dialog && ({
     deck: "New deck", rename: "Rename deck", card: dialog.card ? "Edit card" : "Add card",
