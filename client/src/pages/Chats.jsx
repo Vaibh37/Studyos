@@ -1172,7 +1172,7 @@ function Chats() {
 
   const loadReadReceipts =
     async (
-      groupId
+      groupId, requestId
     ) => {
       if (
         isGuest ||
@@ -1194,10 +1194,9 @@ function Chats() {
             ? data.members
             : [];
 
-        hydrateReadReceipts(
-          groupId,
-          members
-        );
+        if (messageRequestRef.current === requestId) {
+          hydrateReadReceipts(groupId, members);
+        }
 
         return members;
       } catch (
@@ -1863,7 +1862,7 @@ function Chats() {
 
         const data =
           await apiRequest(
-            `/api/groups/${groupId}/messages`
+            `/api/groups/${groupId}/messages?include=receipts`
           );
 
         const nextMessages =
@@ -1917,6 +1916,14 @@ function Chats() {
 
         forceBottomRef.current =
           true;
+
+        // Older servers ignore include=receipts. Missing (rather than empty)
+        // receipt data also indicates an isolated receipt-query failure.
+        if (Array.isArray(data?.receiptMembers)) {
+          hydrateReadReceipts(groupId, data.receiptMembers);
+        } else {
+          void loadReadReceipts(groupId, requestId);
+        }
 
         return merged;
       } catch (
@@ -2092,56 +2099,10 @@ function Chats() {
         true
       );
 
-      if (
-        nextId ===
-        selectedGroupId
-      ) {
-        return;
-      }
-
-      setMessageMenu(
-        null
-      );
-
-      setConfirmAction(
-        null
-      );
-
-      setSelectedGroupId(
-        nextId
-      );
-
-      messagesRef.current =
-        [];
-
-      setMessages([]);
-
-      setInput("");
-      setError("");
-
-      setHasNewBelow(
-        false
-      );
-
-      stickToBottomRef.current =
-        true;
-
-      forceBottomRef.current =
-        true;
-
-      setUnreadByGroup(
-        (
-          current
-        ) => ({
-          ...current,
-
-          [
-            nextId
-          ]:
-            0,
-        })
-      );
-
+      // The location resolver commits the selected group after navigation.
+      // Setting selection independently here can briefly disagree with the
+      // previous URL during a router transition and load both rooms again.
+      // The selected-chat effect owns the corresponding state reset.
       navigate(
         `/app/chats?group=${encodeURIComponent(
           nextId
@@ -2164,10 +2125,12 @@ function Chats() {
         !selectedGroupId ||
         isGuest
       ) {
+        messageRequestRef.current += 1;
         messagesRef.current =
           [];
 
         setMessages([]);
+        setLoadingMessages(false);
 
         return;
       }
@@ -2214,10 +2177,6 @@ function Chats() {
       );
 
       loadMessages(
-        selectedGroupId
-      );
-
-      loadReadReceipts(
         selectedGroupId
       );
     },
@@ -4109,10 +4068,6 @@ function Chats() {
         )
       ) {
         await loadMessages(
-          currentId
-        );
-
-        await loadReadReceipts(
           currentId
         );
       }
