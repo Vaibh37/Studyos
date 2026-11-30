@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { FOCUS_TIMER_EVENT, watchFocusTimerTitle } from "../src/services/focusTimerTitle.js";
+
+function fixture(initial = null) {
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { title: "StudyOS" });
+  const queue = new Map();
+  const key = "studyos_active_focus_timer:guest";
+  let time = 1000, seq = 0, reads = 0;
+  let value = initial;
+  const storage = { getItem: () => { reads++; return JSON.stringify(value); } };
+  win.setTimeout = (fn, delay) => { queue.set(++seq, { fn, at: time + delay }); return seq; };
+  win.clearTimeout = id => queue.delete(id);
+  function advance(ms) {
+    const end = time + ms;
+    for (;;) {
+      const next = [...queue].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > end) break;
+      queue.delete(next[0]); time = next[1].at; next[1].fn();
+    }
+    time = end;
+  }
+  const set = (snapshot, eventKey = key, external = false) => {
+    value = snapshot;
+    const event = external ? new Event("storage") : new Event(FOCUS_TIMER_EVENT);
+    Object.defineProperty(event, external ? "key" : "detail", { value: eventKey });
+    win.dispatchEvent(event);
+  };
+  const cleanup = watchFocusTimerTitle(key, { win, doc, storage, now: () => time });
+  return { doc, queue, set, advance, cleanup, reads: () => reads, docEvent: () => doc.dispatchEvent(new Event("visibilitychange")) };
+}
+
+test("idle and paused timers do not repeatedly read storage or schedule work", () => {
+  const f = fixture();
+  f.advance(60_000);
+  assert.equal(f.reads(), 1);
+  assert.equal(f.queue.size, 0);
+  f.set({ status: "paused", remainingSeconds: 61 });
+  assert.equal(f.doc.title, "01:01 · Paused — StudyOS");
+  f.advance(60_000);
+  assert.equal(f.reads(), 2);
+  assert.equal(f.queue.size, 0);
+  f.set(null);
+  assert.equal(f.doc.title, "StudyOS");
+  f.cleanup();
+});
+
+test("running title uses the original clock target and stops scheduling at zero", () => {
+  const f = fixture({ status: "running", targetEndAt: 2500 });
+  assert.equal(f.doc.title, "00:02 — StudyOS");
+  f.advance(500);
+  assert.equal(f.doc.title, "00:01 — StudyOS");
+  f.advance(1000);
+  assert.equal(f.doc.title, "Focus complete — StudyOS");
+  assert.equal(f.queue.size, 0);
+  assert.equal(f.reads(), 1);
+  f.set(null);
+  assert.equal(f.doc.title, "StudyOS");
+  f.cleanup();
+});
+
+test("cross-tab changes, visibility and teardown are account scoped", () => {
+  const f = fixture();
+  f.set({ status: "paused", remainingSeconds: 15 }, "wrong-account", true);
+  assert.equal(f.reads(), 1);
+  f.set({ status: "running", targetEndAt: 10_000 }, "studyos_active_focus_timer:guest", true);
+  assert.equal(f.doc.title, "00:09 — StudyOS");
+  f.docEvent();
+  assert.equal(f.reads(), 3);
+  f.cleanup();
+  assert.equal(f.doc.title, "StudyOS");
+  assert.equal(f.queue.size, 0);
+  f.set({ status: "paused", remainingSeconds: 15 });
+  assert.equal(f.reads(), 3);
+});

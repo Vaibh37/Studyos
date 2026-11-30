@@ -49,6 +49,8 @@ jobs:
         run: |
           npm ci --prefix client
           npm ci --prefix server
+      - name: Check frontend cold-route bundle budgets
+        run: npm run build:budget --prefix client
       - name: Install pinned test-only tools
         run: |
           npm install --prefix "$RUNNER_TEMP/studyos-e2e-tools" --no-audit --no-fund --save-exact playwright@1.57.0 firebase-tools@15.37.0

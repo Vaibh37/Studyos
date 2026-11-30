@@ -62,17 +62,9 @@ function ProductStory() {
 
           <div id="study-workflow-preview" className="marketing-walkthrough-preview">
             <div className="marketing-product-frame marketing-walkthrough-frame">
-              {story.map((item, index) => (
-                <img
-                  key={item.key}
-                  className={activeIndex === index ? "is-active" : ""}
-                  src={item.image}
-                  alt={item.alt}
-                  aria-hidden={activeIndex !== index}
-                  loading="lazy"
-                  decoding="async"
-                />
-              ))}
+              <img key={active.key} className="is-active"
+                src={active.image} alt={active.alt}
+                fetchPriority={activeIndex === 0 ? "low" : "auto"} decoding="async" />
             </div>
             <p className="marketing-walkthrough-caption" aria-live="polite">{active.copy}</p>
           </div>

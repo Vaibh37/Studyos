@@ -1,16 +1,22 @@
-@import "./mobile-dashboard.css";
 @import "./mobile-focus.css";
-@import "./mobile-tasks.css";
-@import "./mobile-leaderboard.css";
-@import "./mobile-subjects.css";
-@import "./mobile-notes.css";
-@import "./mobile-calendar.css";
 @import "./mobile-progress.css";
 @import "./mobile-settings.css";
 @import "./mobile-polish.css";
 @import "./mobile-motion.css";
 @import "./mobile-sheets.css";
 
+
+@media (max-width: 600px) {
+  .app-shell-v2-main {
+    padding:
+      22px
+      18px
+      calc(
+        92px +
+        env(safe-area-inset-bottom)
+      ) !important;
+  }
+}
 
 .mobile-bottom-nav { display: none; }
 

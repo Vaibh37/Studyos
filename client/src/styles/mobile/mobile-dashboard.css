@@ -19,16 +19,6 @@
     gap: 0;
   }
 
-  .app-shell-v2-main {
-    padding:
-      22px
-      18px
-      calc(
-        92px +
-        env(safe-area-inset-bottom)
-      ) !important;
-  }
-
 
   /* =======================================================
      HEADER

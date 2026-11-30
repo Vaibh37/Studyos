@@ -93,6 +93,12 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
       if (disposed) return;
       const s = latest.current;
       const reduced = motion.matches;
+      // The atmospheric canvas is decorative. On compact touch-sized screens,
+      // draw at ~30 fps and leave the main thread available for interactions.
+      if (!immediate && !reduced && width < 760 && last && stamp - last < 30) {
+        if (!document.hidden) frame = requestAnimationFrame(draw);
+        return;
+      }
       const dt = reduced || immediate ? 0 : clamp((stamp - (last || stamp)) / 1000, 0, .045);
       last = stamp;
       time += dt;
@@ -163,9 +169,12 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
           const z = (t - .5) * 15 + depth + Math.cos(t * TAU) * 1.45;
           return project(x, y, z);
         };
+        // Adjacent strips share a cross section. Project each edge once
+        // instead of repeating the same trigonometry and object allocation.
+        const edges = Array.from({ length: N + 1 }, (_, i) => [verts(i / N, -1), verts(i / N, 1)]);
         for (let i = 0; i < N; i++) {
-          const a = i / N, b = (i + 1) / N;
-          const corners = [verts(a, -1), verts(a, 1), verts(b, 1), verts(b, -1)];
+          const a = i / N;
+          const corners = [edges[i][0], edges[i][1], edges[i + 1][1], edges[i + 1][0]];
           if (corners.some(v => !v)) continue;
           const avg = corners.reduce((sum, v) => sum + v.depth, 0) / 4;
           const gleam = Math.pow(Math.max(0, Math.sin(a * 7.9 + time * .28 + side + phase * .7)), 4);

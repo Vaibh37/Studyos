@@ -8,6 +8,7 @@
     "dev": "node ./node_modules/vite/bin/vite.js",
     "prebuild": "node scripts/sync-marketing-screenshots.mjs && node scripts/sync-fonts.mjs",
     "build": "node ./node_modules/vite/bin/vite.js build",
+    "build:budget": "npm run build -- --manifest && node scripts/check-bundle-budget.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },

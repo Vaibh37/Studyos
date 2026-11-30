@@ -40,6 +40,7 @@ import {
 
 import StudySelect from "../components/StudySelect";
 
+import "../styles/mobile/mobile-subjects.css";
 import "../styles/subjects-v2.css";
 
 

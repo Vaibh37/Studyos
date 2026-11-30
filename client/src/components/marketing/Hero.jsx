@@ -36,6 +36,8 @@ function Hero() {
             <img
               src="/studyos-screenshots/dashboard.webp"
               alt="StudyOS dashboard showing daily study progress, focus activity, tasks, XP and upcoming work"
+              width={1917}
+              height={980}
               fetchPriority="high"
               decoding="async"
             />
