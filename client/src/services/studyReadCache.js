@@ -26,22 +26,25 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now } = {}) {
     invalidate();
   }
 
-  async function read(user, path, load, { fresh = false } = {}) {
+  // Loaders transfer ownership of freshly parsed API responses to this
+  // private cache. Never expose the canonical value to a reader: both
+  // in-flight followers and cache hits receive their own deep copy.
+  async function read(user, path, loadOwned, { fresh = false } = {}) {
     setScope(user);
-    if (!user) return load();
+    if (!user) return loadOwned();
     const cached = values.get(path);
     if (!fresh && !writes && cached && cached.expires > now()) return copy(cached.value);
     if (cached) values.delete(path);
 
     // Requests that started before a mutation must not refill the cache.
-    if (writes) return load();
+    if (writes) return loadOwned();
     const existing = flights.get(path);
     if (existing) return copy(await existing);
 
     const startEpoch = epoch;
-    const flight = Promise.resolve().then(load).then(value => {
+    const flight = Promise.resolve().then(loadOwned).then(value => {
       if (scope === user && epoch === startEpoch && !writes && Array.isArray(value)) {
-        values.set(path, { value: copy(value), expires: now() + ttl });
+        values.set(path, { value, expires: now() + ttl });
       }
       return value;
     }).finally(() => {

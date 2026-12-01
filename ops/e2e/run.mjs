@@ -1114,9 +1114,24 @@ async function journeys() {
   await go(a, "/app/notes", "Notes");
   await responseFor(a, "POST", /^\/api\/notes$/, () => button(a, "New note").click());
   await saveNote(a, note, body);
+  // A cold authenticated Notes read should deep-clone the parsed list once,
+  // not once for the cache and again for the editor. Observe the real browser
+  // response containing this exact private fixture, not unrelated cloning.
+  await a.addInitScript(noteTitle => {
+    window.__noteResponseClones = 0;
+    const clone = window.structuredClone;
+    window.structuredClone = function (value, ...args) {
+      if (Array.isArray(value) && value.some(row => row?.title === noteTitle && typeof row.content === "string")) {
+        window.__noteResponseClones++;
+      }
+      return clone.call(this, value, ...args);
+    };
+  }, note);
   await a.reload({ waitUntil: "domcontentloaded" });
   await a.getByRole("button", { name: new RegExp(note) }).click();
   await visible(a.locator('[contenteditable="true"][aria-label="Note content"]').getByText(body, { exact: true }));
+  assert.equal(await a.evaluate(() => window.__noteResponseClones), 1,
+    "Cold Notes should deep-clone the freshly parsed list just once");
   await saveNote(a, changedNote, body + " revised");
   // A memoized library click must still see the most recent unsaved draft.
   const secondNote = label("E2E scratch note"), secondBody = label("Temporary note content");

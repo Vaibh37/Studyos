@@ -31,6 +31,52 @@ test("duplicate study reads share one request, cache results, clone values and i
   assert.equal(f.calls[0].cache,"no-store");
 });
 
+test("cold and coalesced private reads clone only once per consumer, without sharing nested values", async () => {
+  // Use the real Response JSON parser: the cache owns each newly parsed value.
+  const payload = [{ _id: "private", content: "Lecture notes", subjectId: { _id: "math", name: "Math" } }];
+  const f = fixture({ fetcher: () => new Response(JSON.stringify(payload)) });
+  const originalClone = globalThis.structuredClone;
+  let clones = 0;
+  globalThis.structuredClone = value => { clones++; return originalClone(value); };
+  try {
+    const path = "/api/notes";
+    const cold = await f.readStudyData(path);
+    assert.equal(clones, 1, "The cold response itself is the private canonical cache value");
+    cold[0].content = "Changed by one caller";
+    cold[0].subjectId.name = "Changed nested field";
+    cold.push({ _id: "unsaved" });
+    const warm = await f.readStudyData(path);
+    assert.equal(clones, 2);
+    assert.deepEqual(warm, payload);
+    assert.equal(f.calls.length, 1);
+
+    const pair = await Promise.all([f.readStudyData(path, { fresh: true }), f.readStudyData(path)]);
+    assert.equal(clones, 4, "Two simultaneous consumers need two clones, not three");
+    assert.equal(f.calls.length, 2);
+    pair[0][0].subjectId._id = "changed";
+    pair[0].pop();
+    assert.deepEqual(pair[1], payload);
+    pair[1][0].content = "peer change";
+    assert.deepEqual(await f.readStudyData(path), payload);
+    assert.equal(clones, 5);
+  } finally { globalThis.structuredClone = originalClone; }
+});
+
+test("JSON clone fallback still isolates nested cached responses and coalesced consumers", async () => {
+  const payload = [{ _id: "private", subjectId: { _id: "math" } }];
+  const f = fixture({ fetcher: () => new Response(JSON.stringify(payload)) });
+  const originalClone = globalThis.structuredClone;
+  globalThis.structuredClone = undefined;
+  try {
+    const [first, second] = await Promise.all([f.readStudyData(tasks), f.readStudyData(tasks)]);
+    first[0].subjectId._id = "changed";
+    assert.deepEqual(second, payload);
+    second.length = 0;
+    assert.deepEqual(await f.readStudyData(tasks), payload);
+    assert.equal(f.calls.length, 1);
+  } finally { globalThis.structuredClone = originalClone; }
+});
+
 test("manual refresh, expiration, reconnect invalidation and standard reads bypass reuse", async () => {
   let now=0;
   const f=fixture({now:()=>now});
@@ -153,6 +199,24 @@ test("cold Dashboard uses one authenticated request and populates all three exis
   assert.equal(f.calls.length, 1);
   await f.readDashboardData({ fresh: true });
   assert.equal(f.calls.length, 2);
+});
+
+test("cold bundled Dashboard clones each returned list once per caller", async () => {
+  const expected = bundle("cold");
+  const f = fixture({ fetcher: () => new Response(JSON.stringify(expected)) });
+  const originalClone = globalThis.structuredClone;
+  let clones = 0;
+  globalThis.structuredClone = value => { clones++; return originalClone(value); };
+  try {
+    const first = await f.readDashboardData();
+    assert.deepEqual(first, expected);
+    assert.equal(clones, 3, "One independent copy of each list, not two");
+    first.sessions[0].id = "changed";
+    const second = await f.readDashboardData();
+    assert.deepEqual(second, expected);
+    assert.equal(clones, 6);
+    assert.equal(f.calls.length, 1);
+  } finally { globalThis.structuredClone = originalClone; }
 });
 
 test("Dashboard reuses warm resources and requests only the remaining cold list when possible", async () => {
