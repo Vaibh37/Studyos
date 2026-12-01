@@ -47,6 +47,7 @@ import {
 import ChatAttachmentButton from "../components/chat/ChatAttachmentButton";
 
 import ChatMessageList from "../components/chat/ChatMessageList";
+import { mergeMessages } from "../services/chatHistory";
 import { getInitial, getReplyPreviewText, getSeenMessageIds, getSeenReaders, REACTION_OPTIONS } from "../services/chatMessagePresentation";
 
 import {
@@ -59,57 +60,6 @@ import useGroupReactions from "../hooks/useGroupReactions";
 
 import "../styles/chats.css";
 import "../styles/community-clean.css";
-
-
-// =========================================================
-// HELPERS
-// =========================================================
-
-const mergeMessages = (
-  current,
-  incoming
-) => {
-  const byId =
-    new Map();
-
-  for (
-    const message
-    of [
-      ...current,
-      ...incoming,
-    ]
-  ) {
-    if (
-      !message?._id
-    ) {
-      continue;
-    }
-
-    byId.set(
-      String(
-        message._id
-      ),
-      message
-    );
-  }
-
-  return [
-    ...byId.values(),
-  ]
-    .sort(
-      (
-        first,
-        second
-      ) =>
-        new Date(
-          first.createdAt
-        ) -
-        new Date(
-          second.createdAt
-        )
-    )
-    .slice(-250);
-};
 
 
 function Chats() {
