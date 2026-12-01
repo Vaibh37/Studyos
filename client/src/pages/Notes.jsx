@@ -152,6 +152,16 @@ const NoteLibrary = memo(function NoteLibrary({ visibleNotes, subjectsById, sele
   );
 });
 
+// Title edits, saves and other editor state changes leave these counts intact.
+const NoteCounts = memo(function NoteCounts({ content }) {
+  return (
+    <div className="n3-editor-count">
+      <span>{words(content)} words</span>
+      <span>{content.length.toLocaleString("en-IN")} characters</span>
+    </div>
+  );
+});
+
 export default function Notes() {
   const { isGuest, firebaseUser } = useAuth();
   const draftScope = isGuest ? GUEST_DRAFT_SCOPE : firebaseUser;
@@ -1108,17 +1118,7 @@ export default function Notes() {
 
                 </div>
 
-                <div className="n3-editor-count">
-                  <span>
-                    {words(content)} words
-                  </span>
-
-                  <span>
-                    {content.length.toLocaleString(
-                      "en-IN"
-                    )} characters
-                  </span>
-                </div>
+                <NoteCounts content={content} />
               </div>
 
               <div className="n3-editor-footer">

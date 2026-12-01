@@ -987,6 +987,9 @@ async function journeys() {
   });
   assert.equal((await savedOnSwitch.json()).content.trim(), switchBody);
   await visible(noteEditor.getByText(secondBody, { exact: true }));
+  const noteCounts = a.locator(".n3-editor-count");
+  await visible(noteCounts.getByText(`${secondBody.trim().split(/\s+/).length} words`, { exact: true }));
+  await visible(noteCounts.getByText(`${secondBody.length.toLocaleString("en-IN")} characters`, { exact: true }));
   // The library must invalidate derived search text after the server save.
   await noteSearch.fill(switchBody.toUpperCase());
   await visible(firstTile);
@@ -994,6 +997,8 @@ async function journeys() {
   await noteSearch.fill("");
   await firstTile.click();
   await visible(noteEditor.getByText(switchBody, { exact: true }));
+  await visible(noteCounts.getByText(`${switchBody.trim().split(/\s+/).length} words`, { exact: true }));
+  await visible(noteCounts.getByText(`${switchBody.length.toLocaleString("en-IN")} characters`, { exact: true }));
   await secondTile.click();
   await button(a, "Delete note").click();
   await responseFor(a, "DELETE", /^\/api\/notes\/[^/]+$/, () => button(a.getByRole("alertdialog", { name: "Delete this note?" }), "Delete note").click());

@@ -1,10 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildNoteLibrary } from "../src/services/noteLibrary.js";
+import { buildNoteLibrary, words as countWords } from "../src/services/noteLibrary.js";
 
 const id = value => value && typeof value === "object" ? String(value._id || value.id || "") : String(value || "");
 const words = value => String(value || "").trim().split(/\s+/).filter(Boolean).length;
 const date = value => new Date(value || 0).getTime() || 0;
+
+test("word counts preserve split semantics for empty, legacy and multilingual note bodies", () => {
+  const fixtures = [
+    "", null, undefined, false, 0, 123, ["a", "b c"], "  \n\t ", "word",
+    "  hello  world\nnext\tline  ", "भाषा का अभ्यास\u00a0日本語\u2028🙂",
+    "a\u200bb\u0085c\u180ed", "word ".repeat(40_000),
+    "x".repeat(200_000), "\u3000".repeat(200_000),
+  ];
+  for (const value of fixtures) assert.equal(countWords(value), words(value));
+  // Compare each UTF-16 code unit when it falls between two words, including
+  // every Unicode whitespace character and the look-alikes that are not space.
+  for (let code = 0; code <= 0xffff; code++) {
+    const char = String.fromCharCode(code);
+    const value = `a${char}b`;
+    assert.equal(countWords(value), words(value), `U+${code.toString(16)}`);
+  }
+});
 
 // The old comparator is retained as a small oracle for ordering and scan count.
 function previous(notes, { search, subjectFilter, sortBy, subjectsById }) {
