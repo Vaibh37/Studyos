@@ -25,34 +25,14 @@ import {
 import apiRequest, { readStudyData } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { useAuth } from "../context/AuthContext";
-import { buildNoteLibrary, dated, idOf, words } from "../services/noteLibrary";
+import { buildNoteLibrary, createNoteTileDateLabeler, idOf, updatedNoteLabel, words } from "../services/noteLibrary";
 import StudySelect from "../components/StudySelect";
 import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
 
 const RichNoteEditor = lazy(() => loadModuleWithDeadline(() => import("../components/RichNoteEditor")));
 
-function updatedAgo(value) {
-  const time = dated(value);
-  if (!time) return "Recently";
-
-  const elapsed = Math.max(0, Date.now() - time);
-
-  if (elapsed < 60_000) return "Just now";
-  if (elapsed < 3_600_000)
-    return `${Math.floor(elapsed / 60_000)}m ago`;
-  if (elapsed < 86_400_000)
-    return `${Math.floor(elapsed / 3_600_000)}h ago`;
-  if (elapsed < 604_800_000)
-    return `${Math.floor(elapsed / 86_400_000)}d ago`;
-
-  return new Date(time).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-  });
-}
-
-function NoteTile({ note, subject, active, onOpen }) {
+const NoteTile = memo(function NoteTile({ note, subject, active, updatedLabel, onOpen }) {
   const text = String(note.content || "").trim();
   const preview = text ? text.slice(0, 600) : "Start writing your ideas…";
 
@@ -97,31 +77,32 @@ function NoteTile({ note, subject, active, onOpen }) {
         </span>
 
         <span>
-          {updatedAgo(
-            note.updatedAt || note.createdAt
-          )}
+          {updatedLabel}
         </span>
       </span>
     </button>
   );
-}
+});
 
 // Editor keystrokes should not rebuild the entire note-card grid. The callback
 // is stable, but dispatches to the current committed editor state below.
 const NoteLibrary = memo(function NoteLibrary({ visibleNotes, subjectsById, selectedId, onOpen }) {
+  const groups = useMemo(() => {
+    const pinned = { label: "Pinned", items: [] };
+    const rest = { label: "All notes", items: [] };
+    for (const note of visibleNotes) (note.pinned ? pinned : rest).items.push(note);
+    return [pinned, rest];
+  }, [visibleNotes]);
+  const dateLabel = useMemo(() => createNoteTileDateLabeler(), []);
+  // Keep the original render-time age semantics, sharing one clock reading.
+  // oxlint-disable-next-line react/purity -- Relative labels depend on the current time.
+  const now = Date.now();
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
   return (
     <div className="n3-masonry">
 
-      {[
-        {
-          label: "Pinned",
-          items: visibleNotes.filter((note) => note.pinned),
-        },
-        {
-          label: "All notes",
-          items: visibleNotes.filter((note) => !note.pinned),
-        },
-      ].map((group) =>
+      {groups.map((group) =>
         group.items.length > 0 ? (
           <div
             className="nr-note-group"
@@ -140,6 +121,7 @@ const NoteLibrary = memo(function NoteLibrary({ visibleNotes, subjectsById, sele
                 active={
                   selectedId === idOf(note._id)
                 }
+                updatedLabel={dateLabel(note, now, timeZone)}
                 onOpen={onOpen}
               />
             ))}
@@ -1083,7 +1065,7 @@ export default function Notes() {
                   <span>
                     <Clock3 size={14} />
 
-                    {updatedAgo(
+                    {updatedNoteLabel(
                       selectedNote.updatedAt ||
                         selectedNote.createdAt
                     )}

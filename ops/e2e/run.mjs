@@ -788,6 +788,118 @@ async function calendarGridJourney() {
   } finally { await context.close(); }
 }
 
+async function noteTileJourney() {
+  const { context, page } = await newPage(false, { timezoneId: "UTC" });
+  try {
+    await page.clock.install({ time: new Date("2026-11-30T12:00:00Z") });
+    await page.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      window.__noteTileReads = [];
+      window.__noteTileDateFormats = 0;
+      const trim = String.prototype.trim;
+      String.prototype.trim = function (...args) {
+        const match = /^NOTE_CARD_BODY_(\d{3}):/.exec(String(this));
+        if (match) window.__noteTileReads.push(match[1]);
+        return trim.apply(this, args);
+      };
+      const format = Date.prototype.toLocaleDateString;
+      Date.prototype.toLocaleDateString = function (locale, options) {
+        if (locale === "en-IN" && options?.day === "numeric" && options?.month === "short" &&
+            !options?.year && !options?.weekday) window.__noteTileDateFormats++;
+        return format.call(this, locale, options);
+      };
+    });
+    await go(page, "/app/notes", "Notes");
+    await visible(page.getByText("Your ideas start here", { exact: true }));
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("notes", "readwrite");
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+          for (let i = 0; i < 120; i++) {
+            const id = String(i).padStart(3, "0");
+            tx.objectStore("notes").put({
+              _id: "note-" + id, title: "Fixture note " + id, pinned: false,
+              content: "NOTE_CARD_BODY_" + id + ": " + "Study material ".repeat(20),
+              createdAt: "2026-11-01T12:00:00Z",
+              updatedAt: i === 119 ? "2026-11-30T11:59:55Z" : "2026-11-15T12:00:00Z",
+              subjectId: null, subjectName: "",
+            });
+          }
+        });
+      } finally { db.close(); }
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const tiles = page.locator(".n3-tile");
+    const tile = id => tiles.filter({ has: page.getByText("Fixture note " + id, { exact: true }) });
+    const title = page.getByRole("textbox", { name: "Note title" });
+    const editor = page.getByRole("textbox", { name: "Note content" });
+    await visible(tiles.last());
+    await visible(editor);
+    assert.equal(await tiles.count(), 120);
+    assert.equal(await title.inputValue(), "Fixture note 000");
+    await visible(tile("119").getByText("Just now", { exact: true }));
+    const initial = await page.evaluate(() => ({
+      reads: new Set(window.__noteTileReads).size, formats: window.__noteTileDateFormats,
+    }));
+    assert.equal(initial.reads, 120, "Content probe must see every initial note card");
+    assert(initial.formats >= 119, "Date probe must see the initial absolute labels");
+
+    const reset = () => page.evaluate(() => {
+      window.__noteTileReads = [];
+      window.__noteTileDateFormats = 0;
+    });
+    const metrics = () => page.evaluate(() => ({
+      reads: [...new Set(window.__noteTileReads)].sort(), formats: window.__noteTileDateFormats,
+    }));
+    await reset();
+    await tile("001").click();
+    assert.equal(await title.inputValue(), "Fixture note 001");
+    assert.equal(await tile("001").getAttribute("aria-current"), "true");
+    assert.equal(await tile("000").getAttribute("aria-current"), null);
+    const switched = await metrics();
+    assert(switched.reads.includes("001"), "Switch must render the new active note card");
+    assert(switched.reads.every(id => ["000", "001"].includes(id)),
+      "Selecting a note rebuilt unrelated note cards: " + switched.reads.join(","));
+    assert(switched.formats <= 3, "Selecting a note reformatted the absolute dates of unchanged cards");
+
+    // A clock boundary must update the affected relative label on the next
+    // library interaction; memoized cards must not freeze the displayed age.
+    await page.clock.fastForward(60_000);
+    await tile("002").click();
+    await visible(tile("119").getByText("1m ago", { exact: true }));
+    await reset();
+    await button(page, "Pin note").click();
+    await visible(tile("002").locator('[aria-label="Pinned"]'));
+    assert.equal(await tile("002").locator("xpath=ancestor::div[contains(@class,'nr-note-group')]")
+      .locator(".nr-group-label").textContent(), "Pinned");
+    assert((await metrics()).reads.every(id => id === "002"), "Pinning rebuilt unrelated cards");
+    await button(page, "Unpin note").click();
+    await absent(tile("002").locator('[aria-label="Pinned"]'));
+    await title.fill("Edited fixture note");
+    await button(page, "Save note").click();
+    const revised = tiles.filter({ has: page.getByText("Edited fixture note", { exact: true }) });
+    await visible(revised);
+    assert.equal(await revised.getAttribute("aria-current"), "true");
+    await visible(revised.getByText("Just now", { exact: true }));
+    const search = exact(page, "searchbox", "Search notes");
+    await search.fill("Fixture note");
+    assert.equal(await tiles.count(), 120);
+    await search.fill("Fixture note 0");
+    assert.equal(await tiles.count(), 99);
+    await search.fill("");
+    assert.equal(await tiles.count(), 120);
+    console.log("PASS note cards skip unrelated selection/pin renders, update elapsed labels, preserve edits and filtering");
+  } finally { await context.close(); }
+}
+
 async function subjectListJourney() {
   const { context, page } = await newPage(false, { timezoneId: "UTC" });
   try {
@@ -1864,6 +1976,7 @@ try {
   await focusHistoryJourney();
   await calendarGridJourney();
   await subjectListJourney();
+  await noteTileJourney();
   await journeys();
   // Release the happy-path clients and their sockets before running the
   // adversarial cases (all clients share a loopback IP rate-limit bucket).
