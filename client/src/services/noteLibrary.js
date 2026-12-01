@@ -3,8 +3,16 @@ export const idOf = (value) =>
     ? String(value._id || value.id || "")
     : String(value || "");
 
-export const words = (text) =>
-  String(text || "").trim().split(/\s+/).filter(Boolean).length;
+export function words(text) {
+  const value = String(text || "");
+  // Count non-whitespace runs without allocating a string and array entry for
+  // every word. RegExp.test retains ECMAScript's exact whitespace semantics
+  // without producing match arrays or trimming/copying the note body.
+  const word = /\S+/g;
+  let count = 0;
+  while (word.test(value)) count++;
+  return count;
+}
 
 export const dated = (value) => new Date(value || 0).getTime() || 0;
 
