@@ -1256,6 +1256,21 @@ async function journeys() {
   await composer(b).fill(first);
   await button(b, "Send message").click();
   await visible(a.locator(".chats-message-viewport").getByText(first, { exact: true }));
+  // A typing burst is transient: empty input, idle, and blur must clear it.
+  const aliceTyping = b.getByText(alice.name + " is typing", { exact: true });
+  await composer(a).fill("Typing test");
+  await visible(aliceTyping);
+  await composer(a).fill("");
+  await absent(aliceTyping);
+  await composer(a).fill("Typing until idle");
+  await visible(aliceTyping);
+  await absent(aliceTyping);
+  await composer(a).fill("Typing until blur");
+  await visible(aliceTyping);
+  await composer(a).blur();
+  await absent(aliceTyping);
+  await composer(a).fill("");
+  console.log("PASS real two-user typing indicator clears on empty input, idle and blur");
   // Count formatting work on the actual rendered chat, not a time-based
   // assertion. Typing must not re-render already-loaded message rows.
   await a.evaluate(() => {
