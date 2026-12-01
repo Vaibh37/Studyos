@@ -97,19 +97,12 @@ export const getGuestDataSnapshot =
 // COUNT GUEST DATA
 // =========================================================
 
-export const getGuestDataCount =
-  async () => {
-    const data =
-      await getGuestDataSnapshot();
-
-    return (
-      data.tasks.length +
-      data.subjects.length +
-      data.notes.length +
-      data.events.length +
-      data.studySessions.length + data.flashcardDecks.length
-    );
-  };
+export const getGuestDataCount = async () => {
+  // Eligibility checks only need the number of records, never their contents.
+  // Count source stores (not derived summaries) in one readonly transaction.
+  const counts = await localDb.getCounts(GUEST_STORES);
+  return GUEST_STORES.reduce((total, store) => total + counts[store], 0);
+};
 
 // =========================================================
 // HAS GUEST DATA

@@ -381,6 +381,102 @@ async function onboardingJourney() {
   console.log("PASS interactive guest first-run tour, task practice, live timer, recap, isolated practice data, dismissal, replay and completion");
 }
 
+async function existingGuestOnboardingJourney() {
+  const { context, page } = await newPage();
+  try {
+    const stores = ["tasks", "subjects", "notes", "events", "studySessions", "flashcardDecks"];
+    await page.addInitScript(names => {
+      window.__guestEligibilityReads = [];
+      for (const operation of ["getAll", "get", "openCursor", "count"]) {
+        const original = IDBObjectStore.prototype[operation];
+        IDBObjectStore.prototype[operation] = function (...args) {
+          if (names.includes(this.name) || this.name === "flashcardDeckSummaries") {
+            window.__guestEligibilityReads.push([operation, this.name]);
+          }
+          return original.apply(this, args);
+        };
+      }
+    }, stores);
+    const fixture = WEB + "/__guest_onboarding_fixture";
+    await page.route(fixture, route => route.fulfill({
+      contentType: "text/html", body: "<!doctype html><title>Guest data fixture</title>",
+    }));
+    await page.goto(fixture);
+    // Simulate a guest who returns with IndexedDB intact but onboarding
+    // localStorage missing (for example, after clearing site preferences).
+    await page.evaluate(async names => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db", 2);
+        request.onupgradeneeded = () => {
+          for (const name of names) request.result.createObjectStore(name, { keyPath: "_id" });
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const timestamp = new Date().toISOString();
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(["notes", "flashcardDecks"], "readwrite");
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+          for (let i = 0; i < 30; i++) {
+            tx.objectStore("notes").put({
+              _id: "note-" + i, title: "Existing note " + i,
+              content: "Study material ".repeat(10_000), createdAt: timestamp, updatedAt: timestamp,
+            });
+            tx.objectStore("flashcardDecks").put({
+              _id: "deck-" + i, name: "Existing deck " + i, createdAt: timestamp, updatedAt: timestamp,
+              revision: 0,
+              cards: Array.from({ length: 100 }, (_, j) => ({
+                id: "card-" + j, front: "Question ".repeat(100), back: "Answer ".repeat(100),
+                stage: "new", dueAt: 0, reviews: 0, lapses: 0,
+              })),
+            });
+          }
+        });
+      } finally { db.close(); }
+    }, stores);
+    await page.goto(WEB + "/get-started", { waitUntil: "domcontentloaded" });
+    await button(page, "Continue as Guest").click();
+    await page.waitForFunction(() => localStorage.getItem("studyos_onboarding_v1:guest") === "dismissed");
+    await visible(page.getByRole("heading", { name: "Today's focus", exact: true }));
+    await absent(page.locator(".workspace-tour"));
+    const reads = await page.evaluate(() => window.__guestEligibilityReads);
+    assert.deepEqual(reads.filter(([operation]) => operation === "count").map(([, name]) => name).sort(),
+      [...stores].sort(), "Eligibility must count each primary store exactly once");
+    assert.deepEqual(reads.filter(([operation, name]) => operation !== "count" &&
+      ["notes", "subjects", "flashcardDecks", "flashcardDeckSummaries"].includes(name)), [],
+    "Existing private note and card contents must not be read to check tour eligibility");
+    assert.deepEqual(reads.filter(([operation, name]) => operation === "getAll" &&
+      ["tasks", "events", "studySessions"].includes(name)).map(([, name]) => name).sort(),
+      ["events", "studySessions", "tasks"], "Only Dashboard's own three full reads should remain");
+    // Check the source records are still present and the legacy decks were not
+    // backfilled or rewritten just for the first-run eligibility check.
+    const contents = await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const tx = db.transaction(["notes", "flashcardDecks", "flashcardDeckSummaries"]);
+        const read = (name, method, ...args) => new Promise((resolve, reject) => {
+          const request = tx.objectStore(name)[method](...args);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        const [note, deck, summaries] = await Promise.all([
+          read("notes", "get", "note-0"), read("flashcardDecks", "get", "deck-0"),
+          read("flashcardDeckSummaries", "count"),
+        ]);
+        return { note: note.content.length, cards: deck.cards.length, summaries };
+      } finally { db.close(); }
+    });
+    assert.deepEqual(contents, { note: 150_000, cards: 100, summaries: 0 });
+    console.log("PASS retained guest libraries suppress onboarding without cloning existing note/card records");
+  } finally { await context.close(); }
+}
+
 async function privacyJourney() {
   const { context, page } = await newPage(true);
   await go(page, "/privacy", "Privacy Policy");
@@ -1747,6 +1843,7 @@ try {
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
   await landingJourney();
   await onboardingJourney();
+  await existingGuestOnboardingJourney();
   await flashcardClockJourney();
   await guestDeckStorageJourney({ newPage, WEB, root });
   await focusHistoryJourney();
