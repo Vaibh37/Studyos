@@ -891,22 +891,27 @@ const registerLiveStudySocket =
           // MESSAGE MUST EXIST IN SAME GROUP
           // ---------------------------------
 
-          const groupMessage =
-            await GroupMessage
-              .findOne({
-                _id:
-                  messageId,
+          // Fetch both timestamp records together instead of making the
+          // previous-position lookup wait on the new-position lookup.
+          // The group predicate applies to both IDs, including stale receipts.
+          const targetId = String(messageId).toLowerCase();
+          const previousId = membership.lastReadMessageId?.toString();
+          const receiptMessageIds =
+            previousId && previousId !== targetId
+              ? [messageId, previousId]
+              : [messageId];
 
-                groupId,
-              })
-              .select({
-                _id: 1,
+          const receiptMessages = await GroupMessage
+            .find({
+              _id: { $in: receiptMessageIds },
+              groupId,
+            })
+            .select({ _id: 1, createdAt: 1 })
+            .lean();
 
-                groupId: 1,
-
-                createdAt: 1,
-              })
-              .lean();
+          const groupMessage = receiptMessages.find(
+            message => String(message._id) === targetId
+          );
 
           if (!groupMessage) {
             return callback?.({
@@ -931,22 +936,9 @@ const registerLiveStudySocket =
               groupMessage._id
             )
           ) {
-            const previousReadMessage =
-              await GroupMessage
-                .findOne({
-                  _id:
-                    membership
-                      .lastReadMessageId,
-
-                  groupId,
-                })
-                .select({
-                  _id: 1,
-
-                  createdAt: 1,
-                })
-                .lean();
-
+            const previousReadMessage = receiptMessages.find(
+              message => String(message._id) === previousId
+            );
 
             if (
               previousReadMessage &&

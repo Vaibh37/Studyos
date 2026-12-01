@@ -323,6 +323,95 @@ test("removing one of two group members immediately revokes all live sockets and
       dbClient.off("commandSucceeded", onMemberReply);
     }
 
+    // Receipt advancement previously made two sequential message reads.
+    // Compare the actual MongoDB commands against that baseline, then exercise
+    // the same, older, absent and cross-group message/receipt cases.
+    const receiptFinds = [];
+    const onReceiptFind = event => {
+      if (event.databaseName === socialDB.name && event.commandName === "find" &&
+          event.command.find === GroupMessage.collection.name) {
+        receiptFinds.push(event.command);
+      }
+    };
+    const read = (client, id) => client.timeout(3000).emitWithAck("group:message:read", {
+      groupId, messageId: String(id),
+    });
+    const nextReceipt = () => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Read receipt broadcast missing")), 3000);
+      owner.once("group:message:read-updated", receipt => { clearTimeout(timer); resolve(receipt); });
+    });
+    const readUpdates = [];
+    owner.on("group:message:read-updated", receipt => readUpdates.push(receipt));
+    const otherMessage = await GroupMessage.create({
+      groupId: unrelatedGroup._id, userId: outsiderUid, message: "Different group's message",
+    });
+    const missingId = new Types.ObjectId();
+    dbClient.on("commandStarted", onReceiptFind);
+    try {
+      await GroupMessage.findOne({ _id: rows[54]._id, groupId }).select("_id groupId createdAt").lean();
+      await GroupMessage.findOne({ _id: rows[53]._id, groupId }).select("_id createdAt").lean();
+      const baselineFinds = receiptFinds.length;
+      assert.equal(baselineFinds, 2);
+      receiptFinds.length = 0;
+
+      function assertLookup(...ids) {
+        assert.equal(receiptFinds.length, 1, "A receipt needs a single bounded message lookup");
+        const [command] = receiptFinds.splice(0);
+        assert.equal(String(command.filter.groupId), groupId);
+        assert.deepEqual(command.filter._id.$in.map(String).sort(), ids.map(String).sort());
+        assert.deepEqual(command.projection, { _id: 1, createdAt: 1 });
+      }
+
+      const [broadcast, advanced] = await Promise.all([
+        nextReceipt(), read(memberA, String(rows[54]._id).toUpperCase()),
+      ]);
+      assert.equal(advanced.ok, true);
+      assert.deepEqual(advanced.receipt, broadcast);
+      assert.equal(advanced.receipt.groupId, groupId);
+      assert.equal(advanced.receipt.userId, memberUid);
+      assert.equal(advanced.receipt.displayName, receiptFields.displayName);
+      assert.equal(advanced.receipt.picture, receiptFields.picture);
+      assert.equal(advanced.receipt.messageId, String(rows[54]._id));
+      assertLookup(rows[53]._id, rows[54]._id);
+      console.info("Advancing group read receipt: " + baselineFinds + " -> 1 MongoDB message finds (3 -> 2 total reads including membership)");
+
+      assert.deepEqual(await read(memberA, String(rows[54]._id).toUpperCase()), advanced);
+      assertLookup(rows[54]._id);
+      assert.deepEqual(await read(memberB, rows[52]._id), advanced);
+      assertLookup(rows[52]._id, rows[54]._id);
+      assert.equal((await read(memberA, missingId)).ok, false);
+      assertLookup(missingId, rows[54]._id);
+      assert.equal((await read(memberA, otherMessage._id)).ok, false);
+      assertLookup(otherMessage._id, rows[54]._id);
+      assert.equal((await read(outsider, rows[54]._id)).ok, false);
+      assert.equal(receiptFinds.length, 0, "Nonmembers must not query message history");
+
+      const stored = await GroupMember.findOne({ groupId, userId: memberUid }).lean();
+      assert.equal(String(stored.lastReadMessageId), advanced.receipt.messageId);
+      assert.equal(stored.lastReadAt.toISOString(), advanced.receipt.readAt);
+      assert.equal(readUpdates.length, 1, "Duplicate, older and rejected receipts do not broadcast");
+
+      // A missing/out-of-group previous position must not block a valid read.
+      for (const priorId of [missingId, otherMessage._id]) {
+        await GroupMember.updateOne({ groupId, userId: memberUid }, { $set: { lastReadMessageId: priorId } });
+        const [update, ack] = await Promise.all([nextReceipt(), read(memberA, rows[52]._id)]);
+        assert.equal(ack.ok, true);
+        assert.deepEqual(update, ack.receipt);
+        assert.equal(ack.receipt.messageId, String(rows[52]._id));
+        assertLookup(priorId, rows[52]._id);
+      }
+      const first = await read(owner, rows[51]._id);
+      assert.equal(first.ok, true);
+      assert.equal(first.receipt.messageId, String(rows[51]._id));
+      assertLookup(rows[51]._id);
+      const invalid = await read(owner, "not-a-message-id");
+      assert.equal(invalid.ok, false);
+      assert.equal(invalid.message, "Invalid message or group ID");
+      assert.equal(receiptFinds.length, 0);
+    } finally {
+      dbClient.off("commandStarted", onReceiptFind);
+    }
+
     // Unrelated accounts cannot kick another group's member.
     assert.equal((await api("/api/groups/" + groupId + "/members/" + memberUid,
       outsiderUid, "DELETE")).status, 403);
@@ -360,6 +449,7 @@ test("removing one of two group members immediately revokes all live sockets and
       assert.equal((await typing(formerMember, "start")).ok, false);
       assert.equal((await typing(formerMember, "stop")).ok, false);
       assert.equal((await react(formerMember)).ok, false);
+      assert.equal((await read(formerMember, rows[54]._id)).ok, false);
     }
     assert.deepEqual([...members()], [owner.id], "typing/reaction events cannot rejoin a revoked room");
     assert.equal((await api("/api/groups/" + groupId + "/messages", memberUid)).status, 403);
