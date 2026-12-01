@@ -88,6 +88,15 @@ function createStudyRoomPresence(io, {
     return true;
   }
 
+  // Progress itself is private. Only a change to the public desk warrants
+  // rebuilding and broadcasting the room's entire participant roster.
+  function setDesk(member, requestedDesk) {
+    const desk = allowedDesk(requestedDesk, member.progress);
+    if (!Object.keys(desk).some(key => desk[key] !== member.desk[key])) return false;
+    member.desk = desk;
+    return true;
+  }
+
   async function readProgress(uid) {
     try { return deskProgress(await loadProgress(uid)); }
     catch (error) { logError("STUDY DESK PROGRESS ERROR:", error); return 0; }
@@ -99,9 +108,9 @@ function createStudyRoomPresence(io, {
     const progress = await readProgress(uid);
     if (users.get(uid) !== member || member.progressGeneration !== generation) return;
     member.progress = progress;
-    member.desk = allowedDesk(member.desk, progress);
+    const deskChanged = setDesk(member, member.desk);
     member.socket.emit("study-room:desk-progress", { roomId: member.roomId, progress });
-    publish(member.roomId, false);
+    if (deskChanged) publish(member.roomId, false);
   }
 
   function register(socket) {
@@ -165,10 +174,12 @@ function createStudyRoomPresence(io, {
       }
       if (sameRoom && previous.socket === socket) {
         previous.progress = progress;
-        previous.desk = allowedDesk(previous.desk, progress);
+        const deskChanged = setDesk(previous, previous.desk);
         const wasStudying = isStudying(previous);
-        setState(previous, data);
-        publish(id, wasStudying !== isStudying(previous));
+        const stateChanged = setState(previous, data);
+        // The joining socket still receives the fresh authoritative snapshot
+        // and private progress in its ack, without making every peer re-render.
+        if (deskChanged || stateChanged) publish(id, wasStudying !== isStudying(previous));
         return { ok: true, participantId: previous.id, deskProgress: progress, ...snapshot(id) };
       }
       recent.delete(uid);
@@ -207,11 +218,8 @@ function createStudyRoomPresence(io, {
     on("study-room:desk", data => {
       const member = ownMember(data.roomId);
       if (!member) return { ok: false, message: "Join the room first." };
-      const desk = allowedDesk(data, member.progress);
-      const changed = Object.keys(desk).some(key => desk[key] !== member.desk[key]);
-      member.desk = desk;
-      if (changed) publish(member.roomId, false);
-      return { ok: true, desk };
+      if (setDesk(member, data)) publish(member.roomId, false);
+      return { ok: true, desk: member.desk };
     });
     on("study-room:encourage", data => {
       const member = ownMember(data.roomId);
