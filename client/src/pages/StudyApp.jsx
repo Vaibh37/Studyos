@@ -39,6 +39,7 @@ import {
 } from "../context/AuthContext";
 
 import {
+  hasGuestData,
   getGuestDataSnapshot,
   migrateGuestDataToAccount,
 } from "../services/guestMigration";
@@ -317,9 +318,9 @@ function StudyApp() {
       let eligible = shouldOfferOnboarding(localStorage, firebaseUser, isGuest);
       if (eligible && isGuest) {
         try {
-          const snapshot = await getGuestDataSnapshot();
+          const hasData = await hasGuestData();
           if (cancelled) return;
-          if (getSnapshotCount(snapshot) > 0) {
+          if (hasData) {
             writeOnboarding(localStorage, tourKey, "dismissed");
             eligible = false;
           }
