@@ -32,6 +32,8 @@ export function createStudyApiClient({
     "/api/tasks", "/api/subjects", "/api/notes", NOTE_SUMMARY_PATH, "/api/events", "/api/study-sessions",
   ]);
   const studyMutation = /^\/api\/(tasks|subjects|notes|events|study-sessions|account)(?:\/|$)/;
+  // Cache loaders below own their freshly parsed JSON; only the cache's
+  // independent reader copies leave this client.
   const reads = createStudyReadCache(cacheOptions);
   let tokenFlight = null;
 
