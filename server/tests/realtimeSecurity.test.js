@@ -252,3 +252,74 @@ test("live Focus heartbeat is an authenticated write-only update without upsert"
     LiveSession.findOneAndUpdate = originalReadUpdate;
   }
 });
+
+test("typing and reaction events read only the current membership profile without hydration", async () => {
+  const GroupMember = require("../models/social/GroupMember");
+  const GroupMessage = require("../models/social/GroupMessage");
+  const registerTyping = require("../socket/groupTypingSocket");
+  const registerReaction = require("../socket/groupReactionSocket");
+  const originalMemberLookup = GroupMember.findOne;
+  const originalMessageLookup = GroupMessage.findOne;
+  const lookups = [];
+  let member = {}; // Legacy profile with both optional fields absent.
+  let messageReads = 0;
+  const message = {
+    _id: msg, groupId: id, reactions: [], isUnsent: false,
+    save: async () => {},
+  };
+  GroupMember.findOne = function(filter) {
+    const query = originalMemberLookup.call(this, filter);
+    query.exec = async () => {
+      lookups.push({
+        filter: query.getFilter(), projection: query.projection(), lean: query.mongooseOptions().lean,
+      });
+      return member;
+    };
+    return query;
+  };
+  GroupMessage.findOne = async () => { messageReads++; return message; };
+  try {
+    const handlers = new Map(), updates = [];
+    const broadcaster = { emit: (event, update) => updates.push({ event, update }) };
+    const socket = {
+      user: { uid: "typing-test-member", name: "Fallback name", picture: "https://example.invalid/fallback.png" },
+      on: (event, handler) => handlers.set(event, handler),
+      to: () => broadcaster, join: () => {},
+    };
+    registerTyping({}, socket);
+    registerReaction({ to: () => broadcaster }, socket);
+    const invoke = async (event, data = {}) => {
+      let ack;
+      await handlers.get(event)({ groupId: id, ...data }, result => { ack = result; });
+      return ack;
+    };
+    assert.equal((await invoke("group:typing:start")).ok, true);
+    assert.equal(updates[0].update.displayName, socket.user.name);
+    assert.equal(updates[0].update.picture, socket.user.picture);
+    assert.equal((await invoke("group:typing:start")).ok, true);
+    assert.equal(updates.length, 1, "duplicate start is not broadcast");
+    assert.equal((await invoke("group:typing:stop")).ok, true);
+    assert.equal(updates[1].update.isTyping, false);
+    const added = await invoke("group:message:reaction-toggle", { messageId: msg, emoji: "👍" });
+    assert.equal(added.ok, true);
+    assert.equal(added.update.reactions[0].displayName, socket.user.name);
+    assert.equal(added.update.reactions[0].picture, socket.user.picture);
+
+    // Membership is not cached: revocation stops both handlers.
+    member = null;
+    assert.equal((await invoke("group:typing:start")).ok, false);
+    assert.equal((await invoke("group:typing:stop")).ok, false);
+    assert.equal((await invoke("group:message:reaction-toggle", { messageId: msg, emoji: "👍" })).ok, false);
+    assert.equal(messageReads, 1);
+    assert.equal(updates.length, 3);
+    assert.equal(lookups.length, 7);
+    for (const lookup of lookups) assert.deepEqual(lookup, {
+      filter: { groupId: id, userId: socket.user.uid },
+      projection: { _id: 0, displayName: 1, picture: 1 },
+      lean: true,
+    });
+  } finally {
+    GroupMember.findOne = originalMemberLookup;
+    GroupMessage.findOne = originalMessageLookup;
+  }
+});

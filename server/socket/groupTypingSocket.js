@@ -21,10 +21,12 @@ const getMembership =
     groupId,
     userId
   ) => {
+    // Keep the live membership check on every event, but fetch only the
+    // profile fields used by the broadcast. No document methods are needed.
     return GroupMember.findOne({
       groupId,
       userId,
-    });
+    }).select({ _id: 0, displayName: 1, picture: 1 }).lean();
   };
 
 

@@ -10,7 +10,9 @@ const { socialDB } = require("../config/socialDb");
 const Group = require("../models/social/Group");
 const GroupMember = require("../models/social/GroupMember");
 const GroupMessage = require("../models/social/GroupMessage");
-const { Types } = require("mongoose");
+const { Types, mongo: { BSON } } = require("mongoose");
+const registerGroupTypingSocket = require("../socket/groupTypingSocket");
+const registerGroupReactionSocket = require("../socket/groupReactionSocket");
 const {
   getAuthenticatedUserRoom,
 } = require("../utils/groupRoomAccess");
@@ -81,6 +83,8 @@ test("removing one of two group members immediately revokes all live sockets and
     // Exactly the production connection setup, including private user room.
     socket.join(getAuthenticatedUserRoom(socket.user.uid));
     registerLiveStudySocket(io, socket);
+    registerGroupTypingSocket(io, socket);
+    registerGroupReactionSocket(io, socket);
   });
 
   const clients = [];
@@ -231,6 +235,94 @@ test("removing one of two group members immediately revokes all live sockets and
     const members = () => io.of("/").adapter.rooms.get(room);
     assert.equal(members()?.size, 3);
 
+    // Compare real MongoDB replies on the same member fixture. Typing and
+    // reactions only need profile fields; every event must still query the
+    // current authenticated membership (including duplicate typing events).
+    const reactionMessage = await GroupMessage.create({ groupId, userId: ownerUid, message: "Reaction fixture" });
+    const membershipCommands = [];
+    const pendingMemberQueries = new Map();
+    const onMemberFind = event => {
+      if (event.databaseName === socialDB.name && event.commandName === "find" &&
+          event.command.find === GroupMember.collection.name) {
+        pendingMemberQueries.set(event.requestId, event.command);
+      }
+    };
+    const onMemberReply = event => {
+      const command = pendingMemberQueries.get(event.requestId);
+      if (!command) return;
+      pendingMemberQueries.delete(event.requestId);
+      membershipCommands.push({
+        filter: command.filter, projection: command.projection,
+        docs: event.reply.cursor.firstBatch,
+        bytes: BSON.calculateObjectSize(event.reply),
+      });
+    };
+    dbClient.on("commandStarted", onMemberFind);
+    dbClient.on("commandSucceeded", onMemberReply);
+    const typing = (client, action) => client.timeout(3000).emitWithAck("group:typing:" + action, { groupId });
+    const react = client => client.timeout(3000).emitWithAck("group:message:reaction-toggle", {
+      groupId, messageId: String(reactionMessage._id), emoji: "👍",
+    });
+    const typingUpdates = [];
+    owner.on("group:typing:update", update => typingUpdates.push(update));
+    const nextTypingUpdate = () => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Typing broadcast missing")), 3000);
+      owner.once("group:typing:update", update => { clearTimeout(timer); resolve(update); });
+    });
+    try {
+      await GroupMember.findOne({ groupId, userId: memberUid });
+      const baseline = membershipCommands[0];
+      assert(baseline.docs[0].lastReadMessageId, "baseline includes unrelated receipt state");
+      const [started, startAck] = await Promise.all([nextTypingUpdate(), typing(memberA, "start")]);
+      assert.equal(startAck.ok, true);
+      assert.deepEqual(started, {
+        groupId, userId: memberUid, displayName: receiptFields.displayName,
+        picture: receiptFields.picture, isTyping: true,
+      });
+      assert.equal((await typing(memberA, "start")).ok, true);
+      const [stopped, stopAck] = await Promise.all([nextTypingUpdate(), typing(memberA, "stop")]);
+      assert.equal(stopAck.ok, true);
+      assert.deepEqual(stopped, { ...started, isTyping: false });
+      assert.equal((await typing(memberA, "stop")).ok, true);
+      assert.equal(typingUpdates.length, 2, "duplicate events must not emit twice");
+
+      const added = await react(memberA);
+      assert.equal(added.ok, true);
+      assert.equal(added.update.action, "added");
+      assert.equal(added.update.reactions.length, 1);
+      assert.equal(added.update.reactions[0].displayName, receiptFields.displayName);
+      assert.equal(added.update.reactions[0].picture, receiptFields.picture);
+      const removed = await react(memberA);
+      assert.equal(removed.ok, true);
+      assert.equal(removed.update.action, "removed");
+      assert.deepEqual(removed.update.reactions, []);
+
+      assert.equal(typingUpdates.length, 2, "reaction traffic must not emit typing updates");
+      assert.equal(membershipCommands.length, 7, "one membership read per event");
+      for (const reply of membershipCommands.slice(1)) {
+        assert.deepEqual(reply.filter, baseline.filter);
+        assert.deepEqual(reply.projection, { _id: 0, displayName: 1, picture: 1 });
+        assert.deepEqual(reply.docs, [{
+          displayName: receiptFields.displayName, picture: receiptFields.picture,
+        }]);
+        assert(reply.bytes < baseline.bytes * 0.75, "profile-only reply must be materially smaller");
+      }
+      console.info("Typing/reaction membership Mongo reply: " + baseline.bytes + " -> " +
+        membershipCommands[1].bytes + " BSON bytes; full document -> profile-only lean result");
+      const beforeOutsider = membershipCommands.length;
+      assert.equal((await typing(outsider, "start")).ok, false);
+      assert.equal((await typing(outsider, "stop")).ok, false);
+      assert.equal((await react(outsider)).ok, false);
+      assert.equal(membershipCommands.length, beforeOutsider + 3);
+      for (const reply of membershipCommands.slice(beforeOutsider)) {
+        assert.equal(reply.filter.userId, outsiderUid);
+        assert.deepEqual(reply.docs, []);
+      }
+    } finally {
+      dbClient.off("commandStarted", onMemberFind);
+      dbClient.off("commandSucceeded", onMemberReply);
+    }
+
     // Unrelated accounts cannot kick another group's member.
     assert.equal((await api("/api/groups/" + groupId + "/members/" + memberUid,
       outsiderUid, "DELETE")).status, 403);
@@ -264,6 +356,12 @@ test("removing one of two group members immediately revokes all live sockets and
 
     assert.equal((await join(memberA)).ok, false);
     assert.equal((await join(memberB)).ok, false);
+    for (const formerMember of [memberA, memberB]) {
+      assert.equal((await typing(formerMember, "start")).ok, false);
+      assert.equal((await typing(formerMember, "stop")).ok, false);
+      assert.equal((await react(formerMember)).ok, false);
+    }
+    assert.deepEqual([...members()], [owner.id], "typing/reaction events cannot rejoin a revoked room");
     assert.equal((await api("/api/groups/" + groupId + "/messages", memberUid)).status, 403);
     assert.equal((await api(bundledPath, memberUid)).status, 403);
     assert.equal((await api("/api/groups/" + groupId + "/messages", ownerUid)).status, 200);
