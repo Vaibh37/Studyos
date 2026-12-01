@@ -50,6 +50,11 @@ const registerGroupTypingSocket =
 
     const typingGroups =
       new Map();
+    // Membership reads can finish out of order. Only the latest received
+    // intent for a group may change its typing state; keep tokens only while
+    // the latest lookup is pending, and invalidate all of them on disconnect.
+    const pending = new Map();
+    let disconnected = false;
 
 
     // =====================================
@@ -62,6 +67,7 @@ const registerGroupTypingSocket =
         data = {},
         callback
       ) => {
+        let groupKey, intent;
         try {
           const {
             groupId,
@@ -82,10 +88,9 @@ const registerGroupTypingSocket =
           }
 
 
-          const groupKey =
-            String(
-              groupId
-            );
+          groupKey = String(groupId);
+          intent = Symbol();
+          pending.set(groupKey, intent);
 
 
           // ---------------------------------
@@ -106,6 +111,10 @@ const registerGroupTypingSocket =
               message:
                 "You are not a member of this group",
             });
+          }
+
+          if (disconnected || pending.get(groupKey) !== intent) {
+            return callback?.({ ok: true });
           }
 
 
@@ -213,6 +222,8 @@ const registerGroupTypingSocket =
             message:
               "Failed to start typing indicator",
           });
+        } finally {
+          if (pending.get(groupKey) === intent) pending.delete(groupKey);
         }
       }
     );
@@ -228,6 +239,7 @@ const registerGroupTypingSocket =
         data = {},
         callback
       ) => {
+        let groupKey, intent;
         try {
           const {
             groupId,
@@ -244,10 +256,9 @@ const registerGroupTypingSocket =
           }
 
 
-          const groupKey =
-            String(
-              groupId
-            );
+          groupKey = String(groupId);
+          intent = Symbol();
+          pending.set(groupKey, intent);
 
 
           // ---------------------------------
@@ -268,6 +279,10 @@ const registerGroupTypingSocket =
               message:
                 "You are not a member of this group",
             });
+          }
+
+          if (disconnected || pending.get(groupKey) !== intent) {
+            return callback?.({ ok: true });
           }
 
 
@@ -360,6 +375,8 @@ const registerGroupTypingSocket =
             message:
               "Failed to stop typing indicator",
           });
+        } finally {
+          if (pending.get(groupKey) === intent) pending.delete(groupKey);
         }
       }
     );
@@ -376,6 +393,8 @@ const registerGroupTypingSocket =
     socket.on(
       "disconnecting",
       () => {
+        disconnected = true;
+        pending.clear();
 
         for (
           const [

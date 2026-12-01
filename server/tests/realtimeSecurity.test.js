@@ -423,3 +423,39 @@ test("typing and reaction events read only the current membership profile withou
     GroupMessage.findOne = originalMessageLookup;
   }
 });
+
+test("typing applies the newest received intent even when membership reads finish backwards", async () => {
+  const GroupMember = require("../models/social/GroupMember");
+  const register = require("../socket/groupTypingSocket");
+  const original = GroupMember.findOne;
+  const reads = [], handlers = new Map(), updates = [], joined = [];
+  GroupMember.findOne = filter => ({ select: () => ({ lean: () => new Promise(resolve => reads.push({ filter, resolve })) }) });
+  const socket = {
+    user: { uid: "typing-race" }, on: (event, handler) => handlers.set(event, handler),
+    to: () => ({ emit: (_, update) => updates.push(update) }), join: room => joined.push(room),
+  };
+  try {
+    register({}, socket);
+    const invoke = (action, groupId = id) => new Promise(resolve => handlers.get("group:typing:" + action)({ groupId }, resolve));
+    const finish = i => reads[i].resolve({ displayName: "Student" });
+    const firstStart = invoke("start"), firstStop = invoke("stop");
+    finish(1); assert.equal((await firstStop).ok, true);
+    finish(0); assert.equal((await firstStart).ok, true);
+    assert.equal(updates.length, 0); assert.equal(joined.length, 0);
+
+    const start = invoke("start"); finish(2); await start;
+    const staleStop = invoke("stop"), newerStart = invoke("start");
+    finish(4); await newerStart; finish(3); await staleStop;
+    assert.deepEqual(updates.map(u => u.isTyping), [true]);
+
+    // Different groups keep independent intents; a disconnect cancels pending
+    // starts and removes the already-announced group.
+    const other = invoke("start", msg);
+    const finalStop = invoke("stop"); finish(6); await finalStop;
+    assert.deepEqual(updates.map(u => u.isTyping), [true, false]);
+    const finalStart = invoke("start"); finish(7); await finalStart;
+    handlers.get("disconnecting")(); finish(5); await other;
+    assert.deepEqual(updates.map(u => [u.groupId, u.isTyping]), [[id, true], [id, false], [id, true], [id, false]]);
+    assert(reads.every(read => read.filter.userId === socket.user.uid));
+  } finally { GroupMember.findOne = original; }
+});
