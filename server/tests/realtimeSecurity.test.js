@@ -57,6 +57,106 @@ test("rate limits expire inactive keys without evicting active budgets", () => {
   assert.equal(limit("a").allowed, true);
 });
 
+// Reference implementation: an intentionally allocation-heavy version of
+// the original sliding-window rules. Compare the optimized limiter's whole
+// result, including its denial retry timestamp and capacity failures.
+function referenceRateLimiter(limits, clock, maxKeys) {
+  const histories = new Map();
+  const largestWindow = Math.max(...limits.map(limit => limit.windowMs), 0);
+  let nextSweep = 0;
+  return key => {
+    const now = clock();
+    if (now >= nextSweep) {
+      for (const [id, attempts] of histories) {
+        if (now - attempts.at(-1) >= largestWindow) histories.delete(id);
+      }
+      nextSweep = now + largestWindow;
+    }
+    const previous = histories.get(key);
+    const recent = (previous || []).filter(time => now - time < largestWindow);
+    for (const limit of limits) {
+      const matching = recent.filter(time => now - time < limit.windowMs);
+      if (matching.length >= limit.max) {
+        histories.set(key, recent);
+        return { allowed: false, retryAfterMs: Math.max(1, limit.windowMs - (now - matching[0])) };
+      }
+    }
+    if (!previous && histories.size >= maxKeys) {
+      return { allowed: false, retryAfterMs: Math.max(1, nextSweep - now) };
+    }
+    histories.set(key, [...recent, now]);
+    return { allowed: true, retryAfterMs: 0 };
+  };
+}
+
+test("socket limiter matches the original burst, sustained and capacity decisions", () => {
+  const policies = [
+    [{ windowMs: 10_000, max: 80 }, { windowMs: 60_000, max: 300 }],
+    [{ windowMs: 60_000, max: 5 }, { windowMs: 10_000, max: 2 }],
+    [{ windowMs: 100, max: 2 }],
+    [{ windowMs: 20, max: 2 }, { windowMs: 20, max: 3 }, { windowMs: 100, max: 4 }],
+    [],
+  ];
+  let seed = 0x37c01;
+  const random = bound => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 8) % bound;
+  };
+  const steps = [0, 0, 0, 1, 2, 25, 100, 999, 5_000, 9_999, 10_000, 60_000, -10, -5_000];
+  let compared = 0;
+  for (const limits of policies) {
+    for (const maxKeys of [1, 5, 50]) {
+      let now = 100_000;
+      const clock = () => now;
+      const previous = referenceRateLimiter(limits, clock, maxKeys);
+      const optimized = createSocketRateLimiter(limits, { clock, maxKeys });
+      const check = key => {
+        assert.deepEqual(optimized(key), previous(key), `policy=${JSON.stringify(limits)} now=${now} key=${key}`);
+        compared++;
+      };
+      // Hit the actual upper occupancy limits, exact expiry boundaries,
+      // repeated denials, and independent/capacity-limited identities.
+      for (let burst = 0; burst < 8; burst++) {
+        for (let attempt = 0; attempt < 320; attempt++) check("busy");
+        check("independent");
+        now += 10_000;
+      }
+      for (let i = 0; i < 4_000; i++) {
+        now += steps[random(steps.length)];
+        check("user-" + random(12));
+      }
+    }
+  }
+  assert.equal(compared, 98_520);
+});
+
+test("socket limiter preserves insertion order during a wall-clock rollback", () => {
+  let now = 1000;
+  const limit = createSocketRateLimiter([{ windowMs: 100, max: 3 }, { windowMs: 500, max: 5 }], {
+    clock: () => now,
+  });
+  assert.equal(limit("key").allowed, true);
+  now = 1090;
+  assert.equal(limit("key").allowed, true);
+  now = 1050;
+  assert.equal(limit("key").allowed, true);
+  assert.deepEqual(limit("key"), { allowed: false, retryAfterMs: 50 });
+  now = 1100;
+  assert.equal(limit("key").allowed, true);
+  // At 1150, the timestamp 1050 has expired even though 1090 before it
+  // has not. A prefix-only prune would retain that stale attempt.
+  now = 1150;
+  assert.equal(limit("key").allowed, true);
+  assert.deepEqual(limit("key"), { allowed: false, retryAfterMs: 40 });
+
+  // The largest window now also expires the middle, out-of-order entry
+  // (1050), while retaining 1090 and 1100. It must free two slots.
+  now = 1550;
+  assert.equal(limit("key").allowed, true);
+  assert.equal(limit("key").allowed, true);
+  assert.deepEqual(limit("key"), { allowed: false, retryAfterMs: 40 });
+});
+
 test("room revocation is canonical; unsent and private hide metadata never leaves the server", () => {
   assert.equal(getGroupRoom(id.toUpperCase()), getGroupRoom(id));
   const calls = [];

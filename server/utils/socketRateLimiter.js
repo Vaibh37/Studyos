@@ -14,12 +14,40 @@ function createSocketRateLimiter(limits = [], { clock = Date.now, maxKeys = 50_0
       nextSweep = now + largestWindow;
     }
     const previous = attemptsByUser.get(key);
-    const recent = (previous || []).filter(timestamp => now - timestamp < largestWindow);
+    const recent = previous || [];
+    // Compact the existing history in place. Keep insertion order even if
+    // the wall clock moves backwards, just as the previous filter did.
+    let retained = 0;
+    for (let index = 0; index < recent.length; index++) {
+      const timestamp = recent[index];
+      if (now - timestamp < largestWindow) {
+        if (retained !== index) recent[retained] = timestamp;
+        retained++;
+      }
+    }
+    recent.length = retained;
+
     for (const limit of limits) {
-      const attempts = recent.filter(timestamp => now - timestamp < limit.windowMs);
-      if (attempts.length >= limit.max) {
+      // A narrower window cannot contain more attempts than the largest.
+      if (recent.length < limit.max) continue;
+      let count = recent.length;
+      let first = recent[0];
+      if (limit.windowMs !== largestWindow) {
+        count = 0;
+        for (const timestamp of recent) {
+          if (now - timestamp < limit.windowMs) {
+            if (count === 0) first = timestamp;
+            count++;
+            // Only the first matching timestamp and whether the cap is met
+            // are needed; no reason to scan newer attempts once it is met.
+            if (count >= limit.max) break;
+          }
+        }
+        if (count === 0) first = undefined;
+      }
+      if (count >= limit.max) {
         attemptsByUser.set(key, recent);
-        return { allowed: false, retryAfterMs: Math.max(1, limit.windowMs - (now - attempts[0])) };
+        return { allowed: false, retryAfterMs: Math.max(1, limit.windowMs - (now - first)) };
       }
     }
     // Fail closed for untracked identities at capacity rather than evicting
