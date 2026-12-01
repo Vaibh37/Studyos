@@ -1955,6 +1955,38 @@ async function journeys() {
   await assertNoOverflow(m);
   await button(m, "Reset timer").click();
   console.log("PASS mobile task flow, native settings navigation, custom Focus hours and viewport checks");
+
+  // Synthetic mobile account only: ensure the confirmed Settings reset uses
+  // the single bulk endpoint, not whole-library GETs and per-record deletes.
+  await go(m, "/app/settings?section=danger", "Danger Zone");
+  await visible(button(m, "Delete everything"));
+  await button(m, "Delete everything").click();
+  const resetDialog = m.getByRole("dialog", { name: "Delete all StudyOS data?" });
+  await visible(resetDialog);
+  assert(await button(resetDialog, "Delete all data").isDisabled());
+  await resetDialog.getByPlaceholder("DELETE").fill("DELETE");
+  const resetRequests = [];
+  const recordReset = request => {
+    const url = new URL(request.url());
+    if (url.origin === API && (request.method() === "DELETE" ||
+        (request.method() === "GET" && /^\/api\/(tasks|subjects|notes|events|study-sessions|flashcards)(\/|$)/.test(url.pathname)))) {
+      resetRequests.push([request.method(), url.pathname]);
+    }
+  };
+  m.on("request", recordReset);
+  try {
+    const reset = await responseFor(m, "DELETE", /^\/api\/account\/study-data$/, () => button(resetDialog, "Delete all data").click());
+    const receipt = await reset.json();
+    assert.equal(receipt.deleted, true);
+    assert.equal(receipt.deletedCounts.tasks, 1);
+    assert.deepEqual(reset.request().postDataJSON(), { confirmation: "DELETE" });
+    await absent(resetDialog);
+    await visible(m.getByText("All account StudyOS data deleted", { exact: true }));
+    assert.deepEqual(resetRequests, [["DELETE", "/api/account/study-data"]]);
+  } finally { m.off("request", recordReset); }
+  await go(m, "/app/tasks", "Tasks");
+  await visible(m.getByText("No tasks yet", { exact: true }));
+  console.log("PASS confirmed Settings study-data reset uses one account-scoped DELETE and no list downloads");
 }
 
 try {

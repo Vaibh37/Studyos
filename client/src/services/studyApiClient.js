@@ -256,5 +256,20 @@ export function createStudyApiClient({
     }
   }
 
-  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readStudyDataCounts, setStudyDataScope, invalidateStudyData };
+  // Never fall back to a list/delete loop or automatically retry a destructive
+  // request. The caller's confirmed Firebase account must still be active.
+  async function clearAccountStudyData(user, confirmation) {
+    if (!user || confirmation !== "DELETE") throw new StudyApiError("Confirm clearing your study data first.", { code: "CONFIRMATION_REQUIRED" });
+    assertSameAccount(user);
+    const result = await apiRequest("/api/account/study-data", {
+      method: "DELETE", body: JSON.stringify({ confirmation }),
+    });
+    const keys = ["tasks", "subjects", "notes", "events", "sessions", "flashcardDecks"];
+    if (result?.deleted !== true || !keys.every(key => Number.isSafeInteger(result.deletedCounts?.[key]) && result.deletedCounts[key] >= 0)) {
+      throw new StudyApiError(uncertainMessage("StudyOS returned an incomplete deletion response."), { code: "INVALID_RESPONSE", uncertain: true });
+    }
+    return result;
+  }
+
+  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
 }

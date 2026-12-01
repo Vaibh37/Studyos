@@ -33,6 +33,7 @@ test("account and group deletion remove issued uploads, personal records and act
   const removedFirebase = [];
   const deletedR2Keys = [];
   const roomOperations = [];
+  const progressRefreshes = [];
   let simulateR2Failure = false;
 
   const fakeAuth = (req, res, next) => {
@@ -82,6 +83,12 @@ test("account and group deletion remove issued uploads, personal records and act
   const app = express();
   app.use(express.json());
   app.set("io", {
+    studyRoomPresence: {
+      refreshProgress: async uid => progressRefreshes.push(uid),
+      revokeGroup: () => {},
+      revokeGroupMember: () => {},
+      removeAccount: () => {},
+    },
     in(room) {
       return {
         socketsLeave(groupRoom) {
@@ -100,7 +107,7 @@ test("account and group deletion remove issued uploads, personal records and act
   let defaultOpen = false, socialOpen = false;
 
   try {
-    await mongoose.connect("mongodb://127.0.0.1:27017/studyos_delete_main_ci");
+    await mongoose.connect("mongodb://127.0.0.1:27017/studyos_delete_main_ci", { monitorCommands: true });
     defaultOpen = true;
     await socialDB.openUri("mongodb://127.0.0.1:27017/studyos_delete_social_ci");
     socialOpen = true;
@@ -219,22 +226,100 @@ test("account and group deletion remove issued uploads, personal records and act
       durationSeconds: 60,
     });
 
+    // A confirmed workspace reset must not download collections, delete
+    // another owner's data, or remove social/auth records. More than 240
+    // notes alone would exhaust the previous per-record HTTP request budget.
+    const privateModels = [Task, Subject, Note, FlashcardDeck, Event, StudySession];
+    async function seedStudyData(uid, noteCount) {
+      const subject = await Subject.create({ userId: uid, name: "Reset fixture subject" });
+      await Promise.all([
+        Task.create({ userId: uid, title: "Reset fixture task", subjectId: subject._id }),
+        Note.insertMany(Array.from({ length: noteCount }, (_, i) => ({
+          userId: uid, title: `Reset fixture note ${i}`, subjectId: subject._id, content: "x".repeat(8192),
+        }))),
+        FlashcardDeck.create({ userId: uid, deckId: "reset-fixture", name: "Reset fixture deck" }),
+        Event.create({ userId: uid, title: "Reset fixture event", date: new Date(now) }),
+        StudySession.create({ userId: uid, subjectId: subject._id, plannedMinutes: 2,
+          durationSeconds: 60, startedAt: new Date(now - 60_000), endedAt: new Date(now) }),
+      ]);
+      return subject;
+    }
+    await seedStudyData(alice, 256);
+    await seedStudyData(bob, 1);
+    await VisitStreak.create({ userId: alice });
+    await LeaderboardProfile.create({ userId: alice, displayName: "Alice", isPublic: true });
+    await FocusRun.create({ userId: alice, startedAt: new Date(now - 1000), expiresAt: new Date(now + 60_000) });
+    const resetPath = "/api/account/study-data";
+    const confirmation = { confirmation: "DELETE" };
+    assert.equal((await call("anonymous", resetPath, "DELETE", confirmation)).status, 401);
+    assert.equal((await call(alice, resetPath, "DELETE")).status, 400);
+    assert.equal((await call(alice, resetPath, "DELETE", { confirmation: "delete" })).status, 400);
+    assert.equal(await Note.countDocuments({ userId: alice }), 256);
+    // Workspace reset is independent of the account-deletion feature flag.
+    delete process.env.ENABLE_ACCOUNT_DELETION;
+    const commands = [];
+    const mongoClient = mongoose.connection.getClient();
+    const onCommand = event => {
+      if (["find", "aggregate", "delete", "update", "findAndModify"].includes(event.commandName)) {
+        commands.push({ name: event.commandName, command: event.command });
+      }
+    };
+    mongoClient.on("commandStarted", onCommand);
+    let cleared;
+    try {
+      cleared = await call(alice, resetPath + "?userId=" + bob, "DELETE", { ...confirmation, userId: bob });
+    } finally { mongoClient.off("commandStarted", onCommand); }
+    assert.deepEqual(cleared, { status: 200, body: { deleted: true, deletedCounts: {
+      tasks: 1, notes: 256, events: 1, sessions: 1, flashcardDecks: 1, subjects: 1,
+    } } });
+    assert.equal(commands.length, 6, "Only six bulk writes, no collection reads");
+    assert.deepEqual(commands.map(({ command }) => command.delete).sort(), privateModels.map(Model => Model.collection.name).sort());
+    assert.equal(commands.at(-1).command.delete, Subject.collection.name, "subjects clear only after dependents");
+    for (const { name, command } of commands) {
+      assert.equal(name, "delete");
+      assert.equal(command.deletes.length, 1);
+      assert.deepEqual(command.deletes[0].q, { userId: alice });
+      assert.equal(command.deletes[0].limit, 0);
+    }
+    console.info("Workspace reset fixture: 265 former HTTP requests (including >= 2 MiB note bodies) -> 1 request, 6 owner-scoped bulk writes, no reads");
+    for (const Model of privateModels) {
+      assert.equal(await Model.countDocuments({ userId: alice }), 0, Model.modelName);
+      assert.equal(await Model.countDocuments({ userId: bob }), 1, Model.modelName);
+    }
+    for (const Model of [VisitStreak, LeaderboardProfile, FocusRun, GroupMember, GroupMessage, LiveSession, GroupStudySession]) {
+      assert.equal(await Model.countDocuments({ userId: alice }), 1, Model.modelName);
+    }
+    assert.deepEqual(progressRefreshes, [alice]);
+    assert.deepEqual(removedFirebase, []);
+    assert.deepEqual(roomOperations.filter(op => op.action === "disconnect"), []);
+
+    // If a dependent collection fails, wait for the other writes, keep the
+    // subject and surviving references, and never report full success.
+    const partialSubject = await seedStudyData(alice, 1);
+    const originalNoteDelete = Note.deleteMany;
+    Note.deleteMany = async () => { throw new Error("Synthetic note reset failure"); };
+    try { assert.equal((await call(alice, resetPath, "DELETE", confirmation)).status, 500); }
+    finally { Note.deleteMany = originalNoteDelete; }
+    assert.equal(await Note.countDocuments({ userId: alice, subjectId: partialSubject._id }), 1);
+    assert.equal(await Subject.countDocuments({ _id: partialSubject._id }), 1);
+    for (const Model of [Task, Event, StudySession, FlashcardDeck]) assert.equal(await Model.countDocuments({ userId: alice }), 0);
+    assert.deepEqual(progressRefreshes, [alice, alice]);
+    assert.equal((await call(alice, resetPath, "DELETE", confirmation)).status, 200);
+    const empty = await call(alice, resetPath, "DELETE", confirmation);
+    assert.equal(empty.status, 200);
+    assert(Object.values(empty.body.deletedCounts).every(count => count === 0));
+    assert.deepEqual(progressRefreshes, [alice, alice, alice, alice]);
+    process.env.ENABLE_ACCOUNT_DELETION = "true";
+
     const subj = await Subject.create({ userId: alice, name: "Alice subject" });
     await Task.create({ userId: alice, title: "Alice task" });
     await Note.create({ userId: alice, title: "Alice private note" });
     await FlashcardDeck.create({ userId: alice, deckId: "private", name: "Alice deck" });
-    await FlashcardDeck.create({ userId: bob, deckId: "private", name: "Bob deck" });
     await Event.create({ userId: alice, title: "Alice event", date: new Date() });
     await StudySession.create({
       userId: alice, subjectId: subj._id,
       plannedMinutes: 2, durationSeconds: 60,
       startedAt: new Date(now - 60_000), endedAt: new Date(now),
-    });
-    await VisitStreak.create({ userId: alice });
-    await LeaderboardProfile.create({ userId: alice, displayName: "Alice", isPublic: true });
-    await FocusRun.create({
-      userId: alice, startedAt: new Date(now - 1000),
-      expiresAt: new Date(now + 60_000),
     });
     await FocusRun.create({
       userId: bob, startedAt: new Date(now - 1000),

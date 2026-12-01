@@ -25,6 +25,40 @@ const { revokeMemberGroupAccess, disconnectAccountSockets } = require("../utils/
 
 const router = express.Router();
 
+// Settings' confirmed private workspace reset is not account deletion.
+// Do not accept a target UID or a caller-selected collection/filter. The
+// authenticated UID is the only scope, and social/auth records stay intact.
+router.delete("/study-data", firebaseAuth, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (req.body?.confirmation !== "DELETE") {
+    return res.status(400).json({ message: "Type DELETE to confirm clearing study data." });
+  }
+
+  const uid = req.user.uid;
+  const filter = { userId: uid };
+  const collections = { tasks: Task, notes: Note, events: Event, sessions: StudySession, flashcardDecks: FlashcardDeck };
+  try {
+    // Wait for every started write before reporting a partial failure. Keep
+    // subjects if any child collection failed, so existing links remain valid.
+    const entries = Object.entries(collections);
+    const results = await Promise.allSettled(entries.map(async ([, Model]) => Model.deleteMany(filter)));
+    const sessionResult = results[entries.findIndex(([key]) => key === "sessions")];
+    if (sessionResult.status === "fulfilled") {
+      void req.app.get("io")?.studyRoomPresence?.refreshProgress(uid);
+    }
+    const failure = results.find(result => result.status === "rejected");
+    if (failure) throw failure.reason;
+
+    const subjects = await Subject.deleteMany(filter);
+    const deletedCounts = Object.fromEntries(entries.map(([key], index) => [key, results[index].value.deletedCount]));
+    deletedCounts.subjects = subjects.deletedCount;
+    return res.json({ deleted: true, deletedCounts });
+  } catch (error) {
+    logError("CLEAR STUDY DATA FAILED:", error);
+    return res.status(500).json({ message: "Couldn't delete all data. Some records may still remain." });
+  }
+});
+
 router.delete("/", firebaseAuth, async (req, res) => {
   res.set("Cache-Control", "no-store");
 

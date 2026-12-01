@@ -101,6 +101,42 @@ test("write invalidates related study data even when the request fails", async (
   assert.deepEqual(await f.readStudyData("/api/subjects"),[{id:5}]);
 });
 
+test("confirmed account study reset sends one scoped DELETE and invalidates cached lists", async () => {
+  const user = account("alice");
+  const receipt = { deleted: true, deletedCounts: { tasks: 1, subjects: 2, notes: 256, events: 3, sessions: 4, flashcardDecks: 5 } };
+  const f = fixture({ user, fetcher: (_url, options, n) => options.method === "DELETE" ? response(receipt) : response([{ id: n }]) });
+  await f.readStudyData(tasks);
+  await assert.rejects(f.clearAccountStudyData(user, "delete"), error => error.code === "CONFIRMATION_REQUIRED");
+  await assert.rejects(f.clearAccountStudyData(account("bob"), "DELETE"), error => error.code === "ACCOUNT_CHANGED");
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(await f.clearAccountStudyData(user, "DELETE"), receipt);
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1].path, "/api/account/study-data");
+  assert.equal(f.calls[1].method, "DELETE");
+  assert.equal(f.calls[1].headers.Authorization, "Bearer alice");
+  assert.deepEqual(JSON.parse(f.calls[1].body), { confirmation: "DELETE" });
+  assert.deepEqual(await f.readStudyData(tasks), [{ id: 3 }], "Reset invalidates the cached list");
+});
+
+test("account study reset never retries or falls back, and rejects incomplete acknowledgements", async () => {
+  const user = account("alice");
+  for (const [status, body] of [[404, {}], [429, {}], [503, {}], [200, { deleted: true }]]) {
+    const f = fixture({ user, fetcher: () => response(body, status) });
+    await assert.rejects(f.clearAccountStudyData(user, "DELETE"), error => status === 200
+      ? error.code === "INVALID_RESPONSE" && error.uncertain : error.status === status);
+    assert.equal(f.calls.length, 1, "No destructive replay or list/delete fallback");
+  }
+  const token = deferred(), started = deferred();
+  const originalUser = { uid: "alice", getIdToken: () => { started.resolve(); return token.promise; } };
+  const f = fixture({ user: originalUser });
+  const pending = f.clearAccountStudyData(originalUser, "DELETE");
+  await started.promise;
+  f.changeUser(account("bob"));
+  token.resolve("alice");
+  await assert.rejects(pending, error => error.code === "ACCOUNT_CHANGED");
+  assert.equal(f.calls.length, 0, "A changed account cannot send a reset");
+});
+
 test("an old in-flight GET cannot repopulate cache after a write", async () => {
   const old=deferred(), started=deferred();
   const f=fixture({fetcher:(_u,o,n)=>{if(n===1){started.resolve();return old.promise;}return response(o.method==="PATCH"?{_id:"1"}:[{id:n}])}});
