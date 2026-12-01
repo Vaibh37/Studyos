@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterRoomParticipants, orderRoomParticipants, participantDisplaySeconds, participantSeconds } from "../src/services/studyRoomRoster.js";
+import { createRoomParticipantOrder, filterRoomParticipants, orderRoomParticipants, participantDisplaySeconds, participantSeconds } from "../src/services/studyRoomRoster.js";
 
 const room = [
   { id: "paused", name: "Asha", subject: "Linear Algebra", status: "paused", elapsedMs: 5500, startedAt: null },
@@ -36,4 +36,77 @@ test("search retains ranking, subject matches and the self alias", () => {
   assert.deepEqual(ids(filterRoomParticipants(ordered, "self", "you")), ["self"]);
   assert.deepEqual(ids(filterRoomParticipants(ordered, "self", "chris")), ["self"]);
   assert.deepEqual(filterRoomParticipants(ordered, "self", "no match"), []);
+});
+
+
+test("duration ticks reuse the ordered array until exact ranking changes", () => {
+  const source = Object.freeze(room.map(row => Object.freeze({ ...row })));
+  const select = createRoomParticipantOrder(source, "self", "duration");
+  const initial = select(6000);
+  assert.deepEqual(ids(initial), ["self", "paused", "active", "second"]);
+  assert.strictEqual(select(6100), initial, "exact tie keeps original snapshot order");
+  assert.strictEqual(select(6090), initial, "clock resample without crossing reuses the array");
+  const passed = select(6200);
+  assert.notStrictEqual(passed, initial);
+  assert.deepEqual(ids(passed), ["self", "active", "paused", "second"]);
+  assert.strictEqual(select(6250), passed);
+  const rolledBack = select(6100);
+  assert.deepEqual(ids(rolledBack), ids(initial), "a backwards tie restores the snapshot order");
+  assert.deepEqual(ids(passed), ["self", "active", "paused", "second"], "old result is immutable");
+  assert.deepEqual(ids(source), ids(room), "source is immutable");
+  assert.strictEqual(rolledBack[0], source[2]);
+  const changedSnapshot = source.map(row => row.id === "active" ? { ...row, elapsedMs: 9000, startedAt: null } : row);
+  const next = createRoomParticipantOrder(changedSnapshot, "self", "duration")(6100);
+  assert.strictEqual(next[1], changedSnapshot[1]);
+  assert.deepEqual(ids(next), ids(orderRoomParticipants(changedSnapshot, "self", "duration", 6100)));
+});
+
+test("cached room ordering equals every full stable sort at room capacity", () => {
+  let seed = 0x37bad;
+  const random = max => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 8) % max;
+  };
+  const start = 1_800_000_000_000;
+  const participants = Object.freeze(Array.from({ length: 200 }, (_, index) => Object.freeze({
+    id: "desk-" + index, name: "Student " + index, subject: index % 3 ? "Physics" : "Math",
+    status: index % 2 ? "running" : "paused",
+    elapsedMs: random(300) * 1000,
+    startedAt: index % 2 ? start + (random(180) - 90) * 1000 : null,
+  })));
+  const select = createRoomParticipantOrder(participants, "desk-133", "duration");
+  let now = start - 100_000, previous = null, reused = 0;
+  for (let tick = 0; tick < 1600; tick++) {
+    // Includes future-start clamping, clock rollback, equal elapsed times,
+    // long periods of stable rank and active desks crossing paused desks.
+    now += tick % 97 === 0 ? -8000 : 1000;
+    const expected = orderRoomParticipants(participants, "desk-133", "duration", now);
+    const actual = select(now);
+    assert.deepEqual(ids(actual), ids(expected), "same rank on tick " + tick);
+    for (let index = 0; index < actual.length; index++) assert.strictEqual(actual[index], expected[index]);
+    if (previous === actual) reused++;
+    previous = actual;
+  }
+  assert(reused > 1000, "most timer ticks reuse the roster");
+});
+
+test("snapshot-scoped activity order is reused; ambiguous or nonfinite ranks keep legacy behavior", () => {
+  const selectActivity = createRoomParticipantOrder(room, "self", "activity");
+  assert.strictEqual(selectActivity(1), selectActivity(2));
+  assert.deepEqual(ids(selectActivity(2)), ids(orderRoomParticipants(room, "self", "activity", 2)));
+  const empty = createRoomParticipantOrder([], "self", "duration");
+  assert.strictEqual(empty(1), empty(2));
+  for (const broken of [
+    [...room, { ...room[2] }],
+    [...room, { id: "invalid", elapsedMs: NaN, startedAt: null }],
+    [...room, { id: "infinite", elapsedMs: Infinity, startedAt: null }],
+  ]) {
+    const select = createRoomParticipantOrder(broken, "self", "duration");
+    for (const now of [1, 6200, 1000]) {
+      const expected = orderRoomParticipants(broken, "self", "duration", now);
+      const actual = select(now);
+      assert.deepEqual(actual, expected);
+      assert(actual.every((row, index) => row === expected[index]));
+    }
+  }
 });

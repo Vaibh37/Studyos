@@ -16,7 +16,7 @@ import { useRoomMotion } from "../hooks/useRoomMotion";
 import { useRoomAudio } from "../hooks/useRoomAudio";
 import RoomAtmosphere from "./RoomAtmosphere";
 import { allowedInvitedRoom, roomInviteURL } from "../services/studyRoomLinks";
-import { filterRoomParticipants, orderRoomParticipants, participantDisplaySeconds } from "../services/studyRoomRoster";
+import { createRoomParticipantOrder, filterRoomParticipants, participantDisplaySeconds } from "../services/studyRoomRoster";
 import "../styles/study-rooms.css";
 
 const PUBLIC_ROOMS = [
@@ -279,9 +279,11 @@ export default function StudyRoomPanel({
   const scene = resolveRoomScene(environment, new Date(now));
   const clockNow = now + presence.offset;
   // Only duration ordering depends on the advancing clock: running students
-  // can overtake paused ones. Activity ordering and search stay snapshot-based.
+  // can overtake paused ones. Reuse the ordered array and search result
+  // until ranks actually change.
   const sortNow = sort === "duration" ? clockNow : null;
-  const participants = useMemo(() => orderRoomParticipants(presence.participants, presence.participantId, sort, sortNow), [presence.participants, presence.participantId, sort, sortNow]);
+  const orderParticipants = useMemo(() => createRoomParticipantOrder(presence.participants, presence.participantId, sort), [presence.participants, presence.participantId, sort]);
+  const participants = useMemo(() => orderParticipants(sortNow), [orderParticipants, sortNow]);
   const activeCount = useMemo(() => presence.participants.filter(p => p.status === "running").length, [presence.participants]);
   const search = query.trim().toLowerCase();
   const visibleParticipants = useMemo(() => filterRoomParticipants(participants, presence.participantId, search), [participants, presence.participantId, search]);
