@@ -20,7 +20,12 @@ const checkDeck = d => {
   return d;
 };
 export async function listDecks(guest) {
-  const decks = guest ? (await localDb.getAll(STORE)).map(d => summarizeDeck(d)) : await send(PATH, "GET");
+  // A derived-cache failure must not lock someone out of their guest library.
+  const decks = guest ? await localDb.getFlashcardDeckSummaries().catch(async () => {
+    const values = await localDb.getAll(STORE);
+    const now = Date.now();
+    return values.map(deck => summarizeDeck(deck, now));
+  }) : await send(PATH, "GET");
   if (!Array.isArray(decks) || decks.some(d => !d?.stats || typeof d._id !== "string")) {
     throw new Error("Could not load the deck library.");
   }

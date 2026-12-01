@@ -1,8 +1,14 @@
+import { buildGuestDeckSummary, readGuestDeckSummary } from "./guestDeckSummary.js";
+import { summarizeDeck } from "./flashcardCore.mjs";
+
 const DB_NAME =
   "studyos_guest_db";
 
 const DB_VERSION =
-  2;
+  3;
+
+const DECK_STORE = "flashcardDecks";
+const DECK_SUMMARIES = "flashcardDeckSummaries";
 
 const STORE_NAMES = [
   "tasks",
@@ -39,6 +45,9 @@ const openDb = () => {
       for (const name of STORE_NAMES) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "_id" });
       }
+      // Do not read existing decks during a workspace database upgrade.
+      // Summaries for version-2 decks are populated lazily in the library.
+      if (!db.objectStoreNames.contains(DECK_SUMMARIES)) db.createObjectStore(DECK_SUMMARIES, { keyPath: "_id" });
     };
     request.onblocked = () => fail(new Error("Guest storage is blocked by another tab. Close other StudyOS tabs and retry."));
     request.onerror = () => fail(request.error);
@@ -175,6 +184,61 @@ async function getCounts(storeNames) {
   });
 }
 
+// A derived record and its source always share a transaction. This also keeps
+// direct localDb.put/delete/clear callers (including migration) consistent.
+function writeDeckSummary(store, deck) {
+  const summary = buildGuestDeckSummary(deck);
+  if (summary) store.put(summary);
+  else store.delete(deck._id);
+  return summary;
+}
+
+// Read the compact library instead of cloning every card body. The key list
+// preserves the original IndexedDB primary-key order and detects unindexed
+// version-2 records. Backfill missing summaries in the same transaction as
+// the source read, so an edit in a second tab cannot leave a stale summary.
+async function getFlashcardDeckSummaries() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([DECK_STORE, DECK_SUMMARIES], "readwrite");
+    const decks = tx.objectStore(DECK_STORE);
+    const summaries = tx.objectStore(DECK_SUMMARIES);
+    let result, failure, collected = false;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure || tx.error || new Error("Deck library read was cancelled."));
+    tx.onerror = () => reject(failure || tx.error);
+    const keysRequest = decks.getAllKeys();
+    const summariesRequest = summaries.getAll();
+    function collect() {
+      if (collected || keysRequest.readyState !== "done" || summariesRequest.readyState !== "done") return;
+      collected = true;
+      try {
+        const byId = new Map(summariesRequest.result.map(record => [record._id, record]));
+        const keys = keysRequest.result;
+        result = new Array(keys.length);
+        const now = Date.now();
+        for (let i = 0; i < keys.length; i++) {
+          const cached = byId.get(keys[i]);
+          if (cached) {
+            result[i] = readGuestDeckSummary(cached, now);
+          } else {
+            const request = decks.get(keys[i]);
+            request.onsuccess = () => {
+              try {
+                const deck = request.result;
+                const record = writeDeckSummary(summaries, deck);
+                result[i] = record ? readGuestDeckSummary(record, now) : summarizeDeck(deck, now);
+              } catch (error) { failure = error; tx.abort(); }
+            };
+          }
+        }
+      } catch (error) { failure = error; tx.abort(); }
+    }
+    keysRequest.onsuccess = collect;
+    summariesRequest.onsuccess = collect;
+  });
+}
+
 // =========================================================
 // GET ONE
 // =========================================================
@@ -232,11 +296,11 @@ const getOne =
 
 const commitRecord = (db, storeName, operation, result) =>
   new Promise((resolve, reject) => {
-    const transaction = db.transaction(storeName, "readwrite");
+    const transaction = db.transaction(storeName === DECK_STORE ? [DECK_STORE, DECK_SUMMARIES] : storeName, "readwrite");
     transaction.oncomplete = () => resolve(result);
     transaction.onabort = () => reject(transaction.error || new Error("Guest storage transaction was cancelled. Try again."));
     transaction.onerror = () => reject(transaction.error || new Error("Could not save guest data."));
-    try { operation(transaction.objectStore(storeName)); }
+    try { operation(transaction.objectStore(storeName), transaction); }
     catch (error) {
       try { transaction.abort(); } catch { /* already ended */ }
       reject(error);
@@ -244,7 +308,10 @@ const commitRecord = (db, storeName, operation, result) =>
   });
 
 const putNormalRecord = (db, storeName, value) =>
-  commitRecord(db, storeName, store => store.put(value), value);
+  commitRecord(db, storeName, (store, tx) => {
+    store.put(value);
+    if (storeName === DECK_STORE) writeDeckSummary(tx.objectStore(DECK_SUMMARIES), value);
+  }, value);
 
 // =========================================================
 // UPDATE SUBJECT + PROPAGATE NAME
@@ -537,7 +604,10 @@ const put =
 // =========================================================
 
 const removeNormalRecord = (db, storeName, id) =>
-  commitRecord(db, storeName, store => store.delete(id), true);
+  commitRecord(db, storeName, (store, tx) => {
+    store.delete(id);
+    if (storeName === DECK_STORE) tx.objectStore(DECK_SUMMARIES).delete(id);
+  }, true);
 
 // =========================================================
 // DELETE SUBJECT + UNLINK REFERENCES
@@ -803,27 +873,38 @@ const remove =
 // =========================================================
 
 const clear = async storeName =>
-  commitRecord(await openDb(), storeName, store => store.clear(), true);
+  commitRecord(await openDb(), storeName, (store, tx) => {
+    store.clear();
+    if (storeName === DECK_STORE) tx.objectStore(DECK_SUMMARIES).clear();
+  }, true);
 
 // Guest flashcard revisions are checked and committed in one transaction.
 async function mutateFlashcardDeck(id, transform) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("flashcardDecks", "readwrite");
-    const store = tx.objectStore("flashcardDecks");
+    const tx = db.transaction([DECK_STORE, DECK_SUMMARIES], "readwrite");
+    const store = tx.objectStore(DECK_STORE);
+    const summaries = tx.objectStore(DECK_SUMMARIES);
     let result, failure;
     tx.oncomplete = () => resolve(result);
     tx.onabort = () => reject(failure || tx.error || new Error("Deck save was cancelled."));
     tx.onerror = () => reject(failure || tx.error);
     const get = store.get(id);
     get.onsuccess = () => {
-      const count = store.count();
-      count.onsuccess = () => {
+      const current = get.result || null;
+      const save = count => {
         try {
-          result = transform(get.result || null, count.result);
+          result = transform(current, count);
           store.put(result);
+          writeDeckSummary(summaries, result);
         } catch (error) { failure = error; tx.abort(); }
       };
+      // Only creating a missing deck needs the transactional capacity check.
+      if (current) save(undefined);
+      else {
+        const count = store.count();
+        count.onsuccess = () => save(count.result);
+      }
     };
   });
 }
@@ -840,6 +921,7 @@ export const localDb = {
   remove,
   clear,
   mutateFlashcardDeck,
+  getFlashcardDeckSummaries,
 };
 
 export default localDb;
