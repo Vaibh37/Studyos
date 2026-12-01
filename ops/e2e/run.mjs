@@ -900,6 +900,64 @@ async function noteTileJourney() {
   } finally { await context.close(); }
 }
 
+async function dashboardFocusJourney() {
+  const { context, page } = await newPage(false, { timezoneId: "UTC" });
+  try {
+    await page.clock.install({ time: new Date("2026-12-02T12:00:00Z") });
+    await page.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      window.__historicalFocusParses = 0;
+      window.Date = new Proxy(window.Date, {
+        construct(target, args, newTarget) {
+          if (args[0] === "2024-09-15T10:17:00.000Z") window.__historicalFocusParses++;
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
+    });
+    await go(page, "/app/dashboard", "Today's focus");
+    await visible(button(page, "Monday: 0m"));
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("studySessions", "readwrite");
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+          const put = (_id, startedAt, durationSeconds) =>
+            tx.objectStore("studySessions").put({ _id, startedAt, durationSeconds, subjectName: "Guest history" });
+          for (let i = 0; i < 1000; i++) put("old-" + i, "2024-09-15T10:17:00.000Z", 60);
+          put("last-week", "2026-11-29T09:00:00Z", 900);
+          put("monday", "2026-11-30T09:00:00Z", 3600);
+          put("today-a", "2026-12-02T09:00:00Z", 1200);
+          put("today-b", "2026-12-02T10:00:00Z", 600);
+        });
+      } finally { db.close(); }
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await visible(button(page, "Wednesday: 30m"));
+    await visible(page.locator(".ds-focus-value").getByText("30m", { exact: true }));
+    await visible(button(page, "Monday: 1h 0m"));
+    await visible(button(page, "Sunday: 0m"));
+    // Each historical instant is parsed by the guest sort, XP calculation,
+    // and combined Dashboard summary, rather than by two separate summaries.
+    const parses = await page.evaluate(() => window.__historicalFocusParses);
+    assert.equal(parses, 3000, "Dashboard should parse each historical session only three times across the full page");
+    await button(page, "Monday: 1h 0m").click();
+    await visible(page.locator(".ds-activity-value").getByText("1h 0m", { exact: true }));
+    assert.equal(await button(page, "Monday: 1h 0m").getAttribute("aria-pressed"), "true");
+    await button(page, "Wednesday: 30m").click();
+    await visible(page.locator(".ds-activity-value").getByText("30m", { exact: true }));
+    assert.equal(await page.evaluate(() => window.__historicalFocusParses), parses,
+      "Changing the selected day should not reprocess history");
+    console.log("PASS Dashboard daily total and weekly chart share one history scan, preserve totals and selection");
+  } finally { await context.close(); }
+}
+
 async function subjectListJourney() {
   const { context, page } = await newPage(false, { timezoneId: "UTC" });
   try {
@@ -2009,6 +2067,7 @@ try {
   await calendarGridJourney();
   await subjectListJourney();
   await noteTileJourney();
+  await dashboardFocusJourney();
   await journeys();
   // Release the happy-path clients and their sockets before running the
   // adversarial cases (all clients share a loopback IP rate-limit bucket).
