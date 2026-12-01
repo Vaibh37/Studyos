@@ -16,6 +16,50 @@ export function words(text) {
 
 export const dated = (value) => new Date(value || 0).getTime() || 0;
 
+function relativeNoteLabel(time, now) {
+  if (!time) return "Recently";
+  const elapsed = Math.max(0, now - time);
+  if (elapsed < 60_000) return "Just now";
+  if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m ago`;
+  if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)}h ago`;
+  if (elapsed < 604_800_000) return `${Math.floor(elapsed / 86_400_000)}d ago`;
+  return null;
+}
+
+function absoluteNoteLabel(time, timeZone) {
+  return new Date(time).toLocaleDateString("en-IN", {
+    day: "numeric", month: "short", timeZone,
+  });
+}
+
+export function updatedNoteLabel(value, now = Date.now()) {
+  const time = dated(value);
+  return relativeNoteLabel(time, now) ?? absoluteNoteLabel(time);
+}
+
+// Note records are immutable within the library. Cache only their date
+// metadata (weak keys do not retain deleted notes); recompute relative labels
+// against the current time whenever the existing library renders.
+export function createNoteTileDateLabeler() {
+  const dates = new WeakMap();
+  return (note, now, timeZone) => {
+    let entry = dates.get(note);
+    if (!entry) {
+      entry = { time: dated(note.updatedAt || note.createdAt) };
+      dates.set(note, entry);
+    }
+    const relative = relativeNoteLabel(entry.time, now);
+    if (relative !== null) return relative;
+    // Absolute dates need formatting once per immutable record/timezone, not
+    // on every selection, search refinement or edit to another note.
+    if (entry.absolute === undefined || entry.timeZone !== timeZone) {
+      entry.absolute = absoluteNoteLabel(entry.time, timeZone);
+      entry.timeZone = timeZone;
+    }
+    return entry.absolute;
+  };
+}
+
 // A library belongs to one immutable Notes snapshot. Compute expensive fields
 // only when a search/sort needs them and reuse them across successive filters.
 // Limit retained lowercase bodies (UTF-16 code units, at most ~8 MB of text)
