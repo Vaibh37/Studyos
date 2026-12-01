@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { projectRibbonEdges, RIBBON_SEGMENTS } from "../services/onboardingRibbon";
+import { projectOnboardingOrbits, createRibbonMatte, ORBIT_STEPS } from "../services/onboardingOrbits";
 
 const TAU = Math.PI * 2;
 const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
@@ -37,7 +38,7 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
     let prevIndex = latest.current.index;
     let burst = [];
     let px = 0, py = 0;
-    let disposed = false;
+    let disposed = false, fixedLights = null;
     // Seeded particles hold their positions through camera cuts.
     const points = Array.from({ length: 105 }, (_, i) => {
       const seed = n => ((Math.sin(i * 127.1 + n * 311.7) * 43758.5453) % 1 + 1) % 1;
@@ -45,13 +46,16 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
     });
 
     function resize() {
-      width = Math.max(1, node.clientWidth);
-      height = Math.max(1, node.clientHeight);
+      const nextWidth = Math.max(1, node.clientWidth);
+      const nextHeight = Math.max(1, node.clientHeight);
       // This is atmospheric scenery, not the interface: oversampling it
       // only increases compositing cost. The notebook/text remain crisp DOM.
-      dpr = Math.min(window.devicePixelRatio || 1, width < 760 ? 1 : .8, 1180 / width, 810 / height);
+      const nextDpr = Math.min(window.devicePixelRatio || 1, nextWidth < 760 ? 1 : .8, 1180 / nextWidth, 810 / nextHeight);
+      if (fixedLights && width === nextWidth && height === nextHeight && dpr === nextDpr) return;
+      width = nextWidth; height = nextHeight; dpr = nextDpr;
       node.width = Math.round(width * dpr);
       node.height = Math.round(height * dpr);
+      fixedLights = null;
       draw(performance.now(), true);
     }
     function gradientLight(x, y, radius, color, opacity) {
@@ -59,8 +63,29 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
       grad.addColorStop(0, rgb(color, opacity));
       grad.addColorStop(.3, rgb(color, opacity * .48));
       grad.addColorStop(1, rgb(color, 0));
-      ctx.fillStyle = grad;
+      return grad;
+    }
+    function fillLight(gradient) {
+      ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
+    }
+    // These five gradients depend only on the backing canvas dimensions.
+    // Recreate after resize resets the context, and keep the original
+    // source-over drawing order around all dynamic scenery.
+    function makeFixedLights(w, h, cx, cy) {
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, "#05070a");
+      bg.addColorStop(.51, "#10161b");
+      bg.addColorStop(1, "#030506");
+      const left = gradientLight(w * .13, h * .22, w * .52, [56, 83, 112], .13);
+      const right = gradientLight(w * .86, h * .67, w * .53, [11, 81, 86], .14);
+      const vignette = ctx.createRadialGradient(cx, cy, Math.min(w,h) * .16, cx, cy, Math.max(w,h) * .63);
+      vignette.addColorStop(0, "rgba(4,6,8,0)");
+      vignette.addColorStop(.64, "rgba(4,6,8,.04)");
+      vignette.addColorStop(1, "rgba(1,2,3,.87)");
+      const bottom = ctx.createLinearGradient(0,h*.68,0,h);
+      bottom.addColorStop(0,"transparent"); bottom.addColorStop(1,"#040608eF");
+      return { bg, left, right, vignette, bottom };
     }
     function poly(vertices, fill, stroke, lineWidth = 1) {
       if (vertices.some(v => !v)) return;
@@ -135,14 +160,11 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
         const v = y * cp + rz * sp;
         return { x: cx + (rx * f / depth), y: cy - (v * f / depth), depth };
       }
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, "#05070a");
-      bg.addColorStop(.51, "#10161b");
-      bg.addColorStop(1, "#030506");
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-      gradientLight(cx + px * 70, h * .45, Math.max(w * .52, h * .6), tone, .12 + charge * .10 + flash * .11);
-      gradientLight(w * .13, h * .22, w * .52, [56, 83, 112], .13);
-      gradientLight(w * .86, h * .67, w * .53, [11, 81, 86], .14);
+      fixedLights ??= makeFixedLights(w, h, cx, cy);
+      fillLight(fixedLights.bg);
+      fillLight(gradientLight(cx + px * 70, h * .45, Math.max(w * .52, h * .6), tone, .12 + charge * .10 + flash * .11));
+      fillLight(fixedLights.left);
+      fillLight(fixedLights.right);
       // Directional light shafts, soft silhouettes, and a reflective ground.
       const light = ctx.createLinearGradient(w * .68, 0, w * .35, h * .83);
       light.addColorStop(0, toneColor(.13 + charge * .06));
@@ -150,15 +172,15 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
       light.addColorStop(1, toneColor(0));
       poly([{ x: w * .82, y: 0 }, { x: w * .95, y: 0 }, { x: w * .62, y: h }, { x: w * .05, y: h }], light);
       const floorY = -2.5;
+      const gridX = toneColor(.048), gridZ = toneColor(.042);
       for (let x = -22; x <= 22; x += 1.3) {
-        trace([project(x, floorY, -9), project(x, floorY, 32)], toneColor(.048), .7);
+        trace([project(x, floorY, -9), project(x, floorY, 32)], gridX, .7);
       }
       for (let z = -8; z < 32; z += 1.3) {
-        trace([project(-22, floorY, z), project(22, floorY, z)], toneColor(.042), .7);
+        trace([project(-22, floorY, z), project(22, floorY, z)], gridZ, .7);
       }
 
-      const matteColors = Array.from({ length: 101 }, (_, i) => rgb(tone.map((v, j) => mix([11,17,24][j], v, i / 100))));
-      const matte = strength => matteColors[Math.round(clamp(strength) * 100)];
+      const matte = createRibbonMatte(tone);
       // The architectural folded ribbons are continuous surfaces rather than
       // flat SVG rings. Their cross sections are projected by the same camera.
       const ribbon = (side, depth, widthScale) => {
@@ -197,18 +219,15 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
       ribbon(1, .3, 1.18);
       // Fine light paths around the stage. The illuminated portion directly
       // follows the practice interaction, and advances with the real timer.
-      for (let i = 0; i < 4; i++) {
-        const coords = Array.from({ length: 91 }, (_, j) => {
-          const u = j / 90;
-          const a = u * TAU + i * .24 + time * .032;
-          const r = 5.6 + i * .65;
-          return project(Math.cos(a) * r, -.9 - i * .16 + Math.sin(a * 2 + phase) * .34, Math.sin(a) * r + 1.3);
-        });
+      const orbits = projectOnboardingOrbits(project, phase, time);
+      const sweepColor = toneColor(.34 + charge * .45);
+      const n = 6 + Math.floor(charge * 30);
+      for (let i = 0; i < orbits.length; i++) {
+        const coords = orbits[i];
         trace(coords, toneColor(.075 + i * .012), 1);
-        const from = Math.floor(time * 12 + i * 19) % 90;
-        const n = 6 + Math.floor(charge * 30);
-        const sweep = Array.from({ length: n }, (_, j) => coords[(from + j) % 90]);
-        trace(sweep, toneColor(.34 + charge * .45), i === 0 ? 2 : .9);
+        const from = Math.floor(time * 12 + i * 19) % ORBIT_STEPS;
+        const sweep = Array.from({ length: n }, (_, j) => coords[(from + j) % ORBIT_STEPS]);
+        trace(sweep, sweepColor, i === 0 ? 2 : .9);
       }
       for (const p of points) {
         const pos = project(p.x, p.y + .2 * Math.sin(time * .32 + p.twinkle), p.z);
@@ -233,14 +252,8 @@ export default function OnboardingWorld({ index, completed, total, elapsed, runn
         burst = burst.filter(p => p.age < p.life);
       }
       // Central negative space keeps the actual notebook and timer legible.
-      const vignette = ctx.createRadialGradient(cx, cy, Math.min(w,h) * .16, cx, cy, Math.max(w,h) * .63);
-      vignette.addColorStop(0, "rgba(4,6,8,0)");
-      vignette.addColorStop(.64, "rgba(4,6,8,.04)");
-      vignette.addColorStop(1, "rgba(1,2,3,.87)");
-      ctx.fillStyle = vignette; ctx.fillRect(0,0,w,h);
-      const bottom = ctx.createLinearGradient(0,h*.68,0,h);
-      bottom.addColorStop(0,"transparent"); bottom.addColorStop(1,"#040608eF");
-      ctx.fillStyle=bottom; ctx.fillRect(0,0,w,h);
+      fillLight(fixedLights.vignette);
+      fillLight(fixedLights.bottom);
       if (!immediate && !reduced && !document.hidden) frame=requestAnimationFrame(draw);
     }
     function restart() {

@@ -258,6 +258,18 @@ async function landingJourney() {
 async function onboardingJourney() {
   for (const mobile of [false, true]) {
     const { context, page } = await newPage(mobile);
+    await page.addInitScript(() => {
+      window.__worldBackdropGradients = 0;
+      const linear = CanvasRenderingContext2D.prototype.createLinearGradient;
+      CanvasRenderingContext2D.prototype.createLinearGradient = function (x0, y0, x1, y1) {
+        // The opaque vertical backdrop's geometry is unique to its fixed layer.
+        if (this.canvas.classList.contains("journey-world") &&
+            x0 === 0 && y0 === 0 && x1 === 0 && y1 === this.canvas.clientHeight) {
+          window.__worldBackdropGradients++;
+        }
+        return linear.call(this, x0, y0, x1, y1);
+      };
+    });
     await page.goto(WEB + "/get-started", { waitUntil: "domcontentloaded" });
     await button(page, "Continue as Guest").click();
     const tour = page.locator(".workspace-tour");
@@ -281,6 +293,8 @@ async function onboardingJourney() {
     assert(still.some((value, i) => i % 4 !== 3 && value > 0), "Cinematic stage must render");
     await delay(200);
     assert.deepEqual(await worldSample(), still, "Reduced-motion scenery must remain stationary");
+    const backdropCount = await page.evaluate(() => window.__worldBackdropGradients);
+    assert(backdropCount > 0, "Initial fixed backdrop gradient must be created");
     assert(await page.locator(".app-shell-v2").evaluate(node => node.inert), "Tour must make the workspace inert");
     assert.equal(await page.locator(".sf2-stage").count(), 0, "Streak celebration must not cover the tour");
     await assertNoOverflow(page);
@@ -290,6 +304,8 @@ async function onboardingJourney() {
     await button(tour, "Add practice task").click();
     await button(tour, "Practice test To do").click();
     await visible(tour.getByText("2 tasks checked off. That's progress."));
+    assert.equal(await page.evaluate(() => window.__worldBackdropGradients), backdropCount,
+      "Task practice redraws must reuse fixed gradients");
     await button(tour, "Continue").click();
     await visible(tour.getByRole("heading", { name: "Find your focus" }));
     await visible(tour.getByText("Sign in to join live rooms.", { exact: false }));
@@ -303,6 +319,8 @@ async function onboardingJourney() {
     assert.equal(await tour.getByRole("timer").textContent(), remaining, "Paused timer must not advance");
     await button(tour, "Resume").click();
     await visible(tour.getByText("Session complete", { exact: true }), 7000);
+    assert.equal(await page.evaluate(() => window.__worldBackdropGradients), backdropCount,
+      "Timer updates must reuse fixed gradients");
     await button(tour, "Back").click();
     await visible(tour.getByRole("heading", { name: "Welcome to StudyOS" }));
     await visible(tour.getByText("2 tasks checked off. That's progress."));
@@ -317,6 +335,17 @@ async function onboardingJourney() {
     await button(tour, "Focus 5s").click();
     assert.equal(await tour.locator(".journey-result-face strong").textContent(), "5s");
     await visible(tour.getByText("Your guest study data stays in this browser.", { exact: false }));
+    if (!mobile) {
+      const previous = await world.evaluate(node => ({ width: node.width, height: node.height }));
+      await page.setViewportSize({ width: 1120, height: 860 });
+      await page.waitForFunction(({ previous, backdropCount }) => {
+        const node = document.querySelector("canvas.journey-world");
+        return node && (node.width !== previous.width || node.height !== previous.height) &&
+          window.__worldBackdropGradients > backdropCount;
+      }, { previous, backdropCount });
+      assert((await worldSample()).some((value, i) => i % 4 !== 3 && value > 0),
+        "Resized scenery must rebuild the fixed lights and remain visible");
+    }
     await assertNoOverflow(page);
     await button(tour, "Done").click();
     await absent(tour);
