@@ -322,12 +322,16 @@ test("directory occupancy ignores participant-only updates while joins, running 
     await assertSnapshot("study-room:desk", { roomId: PRIVATE, ...DESK_DEFAULT, lamp }, row => assert.equal(row.desk.lamp, lamp));
   }
   const progressUpdate = event(member, "study-room:desk-progress");
-  const progressSnapshot = event(member, "study-room:snapshot");
+  const beforeProgress = snapshots.length;
   progress = 3;
   await manager.refreshProgress("aggregate-member");
   assert.equal((await progressUpdate).progress, 3);
-  assert.equal((await progressSnapshot).participants[0].desk.lamp, "round");
-  // Same-socket rejoin refreshes the snapshot and desk without changing counts.
+  // Ordered ack is a barrier for any unexpected roster packets.
+  const unchanged = await request(member, "study-room:join", data(PRIVATE, "running", "English"));
+  assert.equal(unchanged.deskProgress, 3);
+  assert.equal(unchanged.participants[0].desk.lamp, "round");
+  assert.equal(snapshots.length, beforeProgress, "private progress and identical rejoin must not publish");
+  // Same-socket rejoin with a new subject publishes without changing counts.
   await assertSnapshot("study-room:join", data(PRIVATE, "running", "Math again"), row => assert.equal(row.subject, "Math again"));
 
   // New directory subscriptions always receive current counts, even if recent
@@ -348,9 +352,120 @@ test("directory occupancy ignores participant-only updates while joins, running 
   const summary = (total, studying) => ({ roomId: PRIVATE, total, studying, capacity: 200 });
   assert.deepEqual(final.rooms.find(room => room.roomId === PRIVATE), summary(0, 0));
   assert.deepEqual(lateFinal.rooms.find(room => room.roomId === PRIVATE), summary(0, 0));
-  t.diagnostic(`17 room publications, first directory viewer received ${summaries.length} occupancy packets; ${snapshots.length} participant snapshots delivered before leave`);
-  assert.equal(snapshots.length, 16, "participant snapshots must not be suppressed");
+  t.diagnostic(`Participant-only changes and occupancy transitions preserved; ${summaries.length} occupancy packets and ${snapshots.length} participant snapshots delivered before leave`);
+  assert.equal(snapshots.length, 15, "every public participant change must publish");
   const expected = [summary(1, 1), summary(1, 0), summary(1, 1), summary(1, 0), summary(0, 0)];
   assert.deepEqual(summaries, expected, "only aggregate changes should reach the directory");
   assert.deepEqual(lateSummaries, expected.slice(1), "late viewers receive all subsequent aggregate changes");
+});
+
+test("private progress and same-room rejoin avoid peer snapshots unless the public desk or status changes", async t => {
+  const { DESK_DEFAULT } = require("../utils/studyDesk");
+  let clock = 100_000, progress = 0, lookups = 0;
+  const server = http.createServer();
+  const io = new Server(server), clients = [];
+  const manager = createStudyRoomPresence(io, {
+    clock: () => clock,
+    loadProgress: async uid => { lookups++; return uid === "progress-owner" ? progress : 0; },
+  });
+  io.use((socket, next) => { socket.user = { uid: socket.handshake.auth.uid, name: socket.handshake.auth.uid }; next(); });
+  io.on("connection", socket => { registerSocketInboundProtection(socket); manager.register(socket); });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => { for (const c of clients) c.disconnect(); await new Promise(resolve => io.close(resolve)); });
+  async function open(uid) {
+    const socket = connect(`http://127.0.0.1:${server.address().port}`, { auth: { uid }, transports: ["websocket"], forceNew: true });
+    clients.push(socket); await event(socket, "connect"); return socket;
+  }
+  const [owner, peer] = await Promise.all([open("progress-owner"), open("progress-peer")]);
+  const joined = await request(owner, "study-room:join", data(PUBLIC, "running", "Math"));
+  await request(peer, "study-room:join", data());
+  const peerSnapshots = [], peerPrivate = [];
+  peer.on("study-room:snapshot", snapshot => peerSnapshots.push(snapshot));
+  peer.on("study-room:desk-progress", packet => peerPrivate.push(packet));
+  const barrier = () => request(peer, "study-room:state", data());
+  const current = snapshot => snapshot.participants.find(row => row.id === joined.participantId);
+  const progressEvent = event(owner, "study-room:desk-progress");
+  progress = 3; clock += 5000;
+  await manager.refreshProgress("progress-owner");
+  assert.deepEqual(await progressEvent, { roomId: PUBLIC, progress: 3 });
+  await barrier();
+  assert.equal(peerSnapshots.length, 0);
+  const same = await request(owner, "study-room:join", data(PUBLIC, "running", "Math"));
+  await barrier();
+  assert.equal(same.deskProgress, 3);
+  assert.equal(same.serverNow, clock);
+  assert.equal(current(same).startedAt, joined.serverNow);
+  assert.equal(peerSnapshots.length, 0);
+  assert.equal(lookups, 4, "join and progress checks still verify saved history");
+
+  const plant = event(peer, "study-room:snapshot");
+  await request(owner, "study-room:desk", { roomId: PUBLIC, ...DESK_DEFAULT, accessory: "plant" });
+  assert.equal(current(await plant).desk.accessory, "plant");
+  const revoked = event(peer, "study-room:snapshot");
+  const privateUpdate = event(owner, "study-room:desk-progress");
+  progress = 0;
+  await manager.refreshProgress("progress-owner");
+  assert.equal((await privateUpdate).progress, 0);
+  assert.equal(current(await revoked).desk.accessory, "books");
+
+  // A same-room join can also revoke progress after a verified history change.
+  progress = 10;
+  const unlock = event(owner, "study-room:desk-progress");
+  await manager.refreshProgress("progress-owner");
+  assert.equal((await unlock).progress, 10);
+  const bonsai = event(peer, "study-room:snapshot");
+  await request(owner, "study-room:desk", { roomId: PUBLIC, ...DESK_DEFAULT, accessory: "bonsai" });
+  assert.equal(current(await bonsai).desk.accessory, "bonsai");
+  progress = 0;
+  const downgraded = event(peer, "study-room:snapshot");
+  const rejoined = await request(owner, "study-room:join", data(PUBLIC, "running", "Math"));
+  assert.equal(rejoined.deskProgress, 0);
+  assert.equal(current(rejoined).desk.accessory, "books");
+  assert.equal(current(await downgraded).desk.accessory, "books");
+
+  const paused = event(peer, "study-room:snapshot");
+  await request(owner, "study-room:join", data(PUBLIC, "paused", "Physics"));
+  assert.equal(current(await paused).status, "paused");
+  assert.equal(current(peerSnapshots.at(-1)).elapsedMs, 5000);
+  assert.equal(current(peerSnapshots.at(-1)).subject, "Physics");
+  await barrier();
+  assert.equal(peerSnapshots.length, 5, "only five visible desk/state changes should reach the peer");
+  assert.deepEqual(peerPrivate, [], "private progress must not reach peers");
+  assert(peerSnapshots.every(snapshot => snapshot.participants.every(row => !Object.hasOwn(row, "progress") && !Object.hasOwn(row, "deskProgress"))));
+});
+
+test("a private-only refresh does not allocate or publish a maximum-capacity public roster", async t => {
+  const publications = [];
+  let progress = 0;
+  const manager = createStudyRoomPresence({
+    to: channel => ({ emit: (name, payload) => { publications.push({ channel, name, payload }); } }),
+  }, { clock: () => 100_000, loadProgress: async () => progress });
+  const clients = [];
+  for (let i = 0; i < 200; i++) {
+    const handlers = new Map(), deliveries = [];
+    const socket = {
+      connected: true, user: { uid: "capacity-" + i, name: "Student " + i },
+      rooms: new Set(), on: (name, handler) => handlers.set(name, handler),
+      join: room => socket.rooms.add(room), leave: room => socket.rooms.delete(room),
+      emit: (name, payload) => deliveries.push({ name, payload }),
+    };
+    manager.register(socket);
+    const send = (name, payload) => new Promise(resolve => handlers.get(name)(payload, resolve));
+    const response = await send("study-room:join", data(PUBLIC, i % 2 ? "idle" : "running", "Study"));
+    assert.equal(response.ok, true);
+    clients.push({ send, deliveries, response });
+    publications.length = 0;
+  }
+  const last = clients.at(-1).response;
+  assert.equal(last.participants.length, 200);
+  const roster = { roomId: last.roomId, serverNow: last.serverNow, participants: last.participants };
+  const oldBytes = Buffer.byteLength(JSON.stringify(roster));
+  progress = 1;
+  for (let i = 0; i < 200; i++) await manager.refreshProgress("capacity-" + i);
+  assert.equal(publications.length, 0);
+  for (const client of clients) assert.deepEqual(client.deliveries, [{ name: "study-room:desk-progress", payload: { roomId: PUBLIC, progress: 1 } }]);
+  assert.equal((await clients[0].send("study-room:join", data(PUBLIC, "running", "Study"))).participants.length, 200);
+  assert.equal(publications.length, 0);
+  const privateBytes = clients.reduce((n, client) => n + Buffer.byteLength(JSON.stringify(client.deliveries[0].payload)), 0);
+  t.diagnostic(`200 private refreshes at maximum room capacity: prior behavior would broadcast 200 full ${oldBytes}-byte JSON rosters to 200 recipients each; now 0 roster publications and ${privateBytes} total private JSON bytes (uncompressed payload model, not network bytes)`);
 });
