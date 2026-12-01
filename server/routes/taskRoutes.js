@@ -684,17 +684,19 @@ router.delete(
           });
       }
 
-      const task =
-        await Task.findOneAndDelete(
+      const objectId = new mongoose.Types.ObjectId(id);
+
+      const result =
+        await Task.deleteOne(
           {
-            _id: id,
+            _id: objectId,
 
             userId:
               req.user.uid,
           }
         );
 
-      if (!task) {
+      if (result.deletedCount !== 1) {
         return res
           .status(404)
           .json({
@@ -708,7 +710,7 @@ router.delete(
           "Task deleted successfully",
 
         taskId:
-          task._id,
+          objectId.toHexString(),
       });
     } catch (error) {
       logError("DELETE TASK ERROR:", error);

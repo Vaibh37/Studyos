@@ -734,17 +734,19 @@ router.delete(
           });
       }
 
-      const note =
+      const objectId = new mongoose.Types.ObjectId(id);
+
+      const result =
         await Note
-          .findOneAndDelete({
+          .deleteOne({
             _id:
-              id,
+              objectId,
 
             userId:
               req.user.uid,
           });
 
-      if (!note) {
+      if (result.deletedCount !== 1) {
         return res
           .status(404)
           .json({
@@ -760,7 +762,7 @@ router.delete(
             "Note deleted successfully",
 
           deletedId:
-            note._id,
+            objectId.toHexString(),
         });
     } catch (error) {
       return sendRouteError(
