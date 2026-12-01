@@ -83,7 +83,12 @@ test("account and group deletion remove issued uploads, personal records and act
   const app = express();
   app.use(express.json());
   app.set("io", {
-    studyRoomPresence: { refreshProgress: async uid => progressRefreshes.push(uid) },
+    studyRoomPresence: {
+      refreshProgress: async uid => progressRefreshes.push(uid),
+      revokeGroup: () => {},
+      revokeGroupMember: () => {},
+      removeAccount: () => {},
+    },
     in(room) {
       return {
         socketsLeave(groupRoom) {
