@@ -42,7 +42,7 @@ import {
 } from "../components/icons";
 
 import { useAuth } from "../context/AuthContext";
-import apiRequest, { API_URL, readStudyDataCounts } from "../services/api";
+import apiRequest, { API_URL, readStudyDataCounts, clearAccountStudyData } from "../services/api";
 import { readGuestStudyCounts } from "../services/guestStudyCounts";
 import {
   createLocalId,
@@ -1913,67 +1913,6 @@ function Settings() {
     };
 
   // =======================================================
-  // DELETE COLLECTION
-  // =======================================================
-
-  const deleteCollection =
-    async (
-      endpoint,
-      storeName
-    ) => {
-      if (
-        isGuest
-      ) {
-        await localDb.clear(
-          storeName
-        );
-
-        return;
-      }
-
-      if (
-        endpoint ===
-        "study-sessions"
-      ) {
-        await apiRequest(
-          "/api/study-sessions",
-          {
-            method:
-              "DELETE",
-          }
-        );
-
-        return;
-      }
-
-      const items =
-        await apiRequest(
-          `/api/${endpoint}`
-        );
-
-      if (
-        !Array.isArray(
-          items
-        )
-      ) {
-        return;
-      }
-
-      for (
-        const item
-        of items
-      ) {
-        await apiRequest(
-          `/api/${endpoint}/${item._id}`,
-          {
-            method:
-              "DELETE",
-          }
-        );
-      }
-    };
-
-  // =======================================================
   // DELETE ALL
   // =======================================================
 
@@ -1991,33 +1930,19 @@ function Settings() {
           true
         );
 
-        await Promise.all([
-          clearDecks(isGuest),
-          deleteCollection(
-            "tasks",
-            "tasks"
-          ),
-
-          deleteCollection(
-            "subjects",
-            "subjects"
-          ),
-
-          deleteCollection(
-            "notes",
-            "notes"
-          ).then(() => noteDrafts.clear(isGuest ? GUEST_DRAFT_SCOPE : firebaseUser)),
-
-          deleteCollection(
-            "events",
-            "events"
-          ),
-
-          deleteCollection(
-            "study-sessions",
-            "studySessions"
-          ),
-        ]);
+        if (isGuest) {
+          await Promise.all([
+            clearDecks(true),
+            localDb.clear("tasks"),
+            localDb.clear("subjects"),
+            localDb.clear("notes").then(() => noteDrafts.clear(GUEST_DRAFT_SCOPE)),
+            localDb.clear("events"),
+            localDb.clear("studySessions"),
+          ]);
+        } else {
+          await clearAccountStudyData(firebaseUser, deleteText);
+          noteDrafts.clear(firebaseUser);
+        }
 
         dispatchStudyDataUpdated();
 
