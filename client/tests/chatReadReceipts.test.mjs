@@ -80,3 +80,21 @@ test("receipt bursts do not reread message IDs after building the short suffix",
   }
   assert.equal(reads, 2);
 });
+
+test("delayed receipt broadcasts, acknowledgements and hydration cannot replace a newer read", async () => {
+  const { mergeChatReceipt } = await import("../src/services/chatReceipts.js");
+  const base = { groupId: "group", userId: "reader", displayName: "Reader", picture: null };
+  const original = { ...base, messageId: "older", readAt: new Date(5000).toISOString() };
+  const current = { ...base, messageId: "newer", readAt: new Date(5001).toISOString() };
+  const latest = mergeChatReceipt(undefined, current);
+  assert.strictEqual(mergeChatReceipt(latest, original), latest);
+  assert.strictEqual(mergeChatReceipt(latest, { ...current }), latest);
+  assert.strictEqual(mergeChatReceipt(latest, { ...original, readAt: null }), latest);
+  assert.strictEqual(mergeChatReceipt(latest, null), latest);
+  assert.deepEqual(mergeChatReceipt(original, current), current);
+  const other = { ...original, userId: "other" };
+  assert.deepEqual(mergeChatReceipt(latest, other), other, "different reader is not compared against this receipt");
+  const legacy = { ...original, readAt: null };
+  assert.deepEqual(mergeChatReceipt(legacy, current), current);
+  assert.deepEqual(mergeChatReceipt(original, { ...current, readAt: original.readAt }), { ...current, readAt: original.readAt });
+});

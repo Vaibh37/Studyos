@@ -412,6 +412,46 @@ test("removing one of two group members immediately revokes all live sockets and
       dbClient.off("commandStarted", onReceiptFind);
     }
 
+    // Force a real cross-tab compare-and-set race: both tabs read the same
+    // prior position, but the older write is held until the newer commits.
+    const originalReceiptUpdate = GroupMember.updateOne;
+    let allowOlder, olderEntered;
+    const olderGate = new Promise(resolve => { allowOlder = resolve; });
+    const olderStarted = new Promise(resolve => { olderEntered = resolve; });
+    let compareAndSetMisses = 0;
+    GroupMember.updateOne = async function(filter, changes, ...rest) {
+      if (String(changes?.$set?.lastReadMessageId) === String(rows[53]._id) && filter.userId === memberUid) {
+        olderEntered();
+        await olderGate;
+      }
+      const result = await originalReceiptUpdate.call(this, filter, changes, ...rest);
+      if (filter.userId === memberUid && result.matchedCount === 0) compareAndSetMisses++;
+      return result;
+    };
+    try {
+      const older = read(memberA, rows[53]._id);
+      let timer;
+      try {
+        await Promise.race([olderStarted, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Older receipt never reached conditional write")), 2000);
+        })]);
+      } finally { clearTimeout(timer); }
+      const priorBroadcasts = readUpdates.length;
+      const [latestBroadcast, latestAck] = await Promise.all([nextReceipt(), read(memberB, rows[54]._id)]);
+      assert.equal(latestAck.ok, true);
+      assert.deepEqual(latestAck.receipt, latestBroadcast);
+      allowOlder();
+      assert.deepEqual(await older, latestAck, "stale write must acknowledge the stored newer position");
+      assert.equal(compareAndSetMisses, 1);
+      assert.equal(readUpdates.length, priorBroadcasts + 1, "lost write must not broadcast");
+      const latest = await GroupMember.findOne({ groupId, userId: memberUid }).lean();
+      assert.equal(String(latest.lastReadMessageId), String(rows[54]._id));
+      assert.equal(latest.lastReadAt.toISOString(), latestAck.receipt.readAt);
+    } finally {
+      allowOlder();
+      GroupMember.updateOne = originalReceiptUpdate;
+    }
+
     // Unrelated accounts cannot kick another group's member.
     assert.equal((await api("/api/groups/" + groupId + "/members/" + memberUid,
       outsiderUid, "DELETE")).status, 403);

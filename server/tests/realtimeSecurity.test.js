@@ -459,3 +459,72 @@ test("typing applies the newest received intent even when membership reads finis
     assert(reads.every(read => read.filter.userId === socket.user.uid));
   } finally { GroupMember.findOne = original; }
 });
+
+test("read receipts compare-and-set across tabs, retry conflicts, and preserve monotonic readAt", async () => {
+  const { advanceGroupReadReceipt } = require("../utils/groupReadReceipt");
+  const user = { uid: "reader", name: "Reader" };
+  const ids = ["507f1f77bcf86cd799439020", "507f1f77bcf86cd799439021", "507f1f77bcf86cd799439022"];
+  const rows = ids.map((id, index) => ({ _id: id, createdAt: new Date(1000 + index * 1000) }));
+  let stored = { _id: msg, groupId: id, userId: user.uid, lastReadMessageId: ids[0], lastReadAt: new Date(5000) };
+  let release, entered;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  let hold = true, lost = 0, reads = 0, writes = 0;
+  const GroupMember = {
+    async findOne(filter) {
+      assert.deepEqual(filter, { groupId: id, userId: user.uid });
+      reads++; return stored ? { ...stored } : null;
+    },
+    async updateOne(filter, change) {
+      assert.equal(filter._id, msg);
+      assert.equal(filter.groupId, id);
+      assert.equal(filter.userId, user.uid);
+      writes++;
+      if (hold && change.$set.lastReadMessageId === ids[1]) { entered(); await gate; }
+      if (!stored || stored.lastReadMessageId !== filter.lastReadMessageId ||
+          Number(stored.lastReadAt) !== Number(filter.lastReadAt)) {
+        lost++; return { matchedCount: 0 };
+      }
+      stored = { ...stored, ...change.$set };
+      return { matchedCount: 1 };
+    },
+  };
+  const GroupMessage = {
+    find(filter) {
+      assert.equal(filter.groupId, id);
+      assert(filter._id.$in.length <= 2);
+      return { select: projection => {
+        assert.deepEqual(projection, { _id: 1, createdAt: 1 });
+        return { lean: async () => rows.filter(row => filter._id.$in.map(value => String(value).toLowerCase()).includes(row._id)) };
+      }};
+    },
+  };
+  const read = messageId => advanceGroupReadReceipt({ groupId: id, messageId, user }, { GroupMember, GroupMessage, now: () => 4000 });
+  const older = read(ids[1]); await waiting;
+  const newer = await read(ids[2].toUpperCase());
+  release(); hold = false;
+  assert.equal(newer.advanced, true);
+  assert.equal(newer.receipt.messageId, ids[2]);
+  assert.equal(newer.receipt.readAt.getTime(), 5001, "receipt order must survive clock rollback");
+  const stale = await older;
+  assert.deepEqual(stale, { ...newer, advanced: false });
+  assert.equal(stored.lastReadMessageId, ids[2]);
+  assert.equal(lost, 1);
+  assert.equal(reads, 3);
+  assert.equal(writes, 2);
+  assert.deepEqual(await read(ids[2]), { ...newer, advanced: false });
+  assert.equal(writes, 2, "duplicate read must not rewrite readAt");
+  assert.equal((await read("507f1f77bcf86cd799439099")).ok, false);
+
+  // A membership removed before the conditional write cannot be recreated.
+  stored.lastReadMessageId = ids[0];
+  GroupMember.updateOne = async () => { stored = null; return { matchedCount: 0 }; };
+  assert.deepEqual(await read(ids[1]), { ok: false, message: "You are not a member of this group" });
+
+  // Bound retry work when a pathological competing write wins every attempt.
+  stored = { _id: msg, groupId: id, userId: user.uid, lastReadMessageId: ids[0], lastReadAt: new Date(5000) };
+  let attempts = 0;
+  GroupMember.updateOne = async () => { attempts++; return { matchedCount: 0 }; };
+  assert.equal((await read(ids[1])).ok, false);
+  assert.equal(attempts, 4);
+});

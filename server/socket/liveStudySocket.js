@@ -1,5 +1,6 @@
 const { logError } = require("../utils/safeLogger");
 const { publicGroupMessage } = require("../utils/publicGroupMessage");
+const { advanceGroupReadReceipt } = require("../utils/groupReadReceipt");
 const GroupMember =
   require(
     "../models/social/GroupMember"
@@ -837,314 +838,26 @@ const registerLiveStudySocket =
     // document per message.
     // =====================================
 
-    socket.on(
-      "group:message:read",
-      async (
-        data = {},
-        callback
-      ) => {
-        try {
-          const {
-            groupId,
-            messageId,
-          } = data;
-
-
-          // ---------------------------------
-          // BASIC VALIDATION
-          // ---------------------------------
-
-          if (
-            !groupId ||
-            !messageId
-          ) {
-            return callback?.({
-              ok: false,
-
-              message:
-                "Group ID and message ID are required",
-            });
-          }
-
-
-          // ---------------------------------
-          // MEMBERSHIP CHECK
-          // ---------------------------------
-
-          const membership =
-            await getMembership(
-              groupId,
-              socket.user.uid
-            );
-
-          if (!membership) {
-            return callback?.({
-              ok: false,
-
-              message:
-                "You are not a member of this group",
-            });
-          }
-
-
-          // ---------------------------------
-          // MESSAGE MUST EXIST IN SAME GROUP
-          // ---------------------------------
-
-          // Fetch both timestamp records together instead of making the
-          // previous-position lookup wait on the new-position lookup.
-          // The group predicate applies to both IDs, including stale receipts.
-          const targetId = String(messageId).toLowerCase();
-          const previousId = membership.lastReadMessageId?.toString();
-          const receiptMessageIds =
-            previousId && previousId !== targetId
-              ? [messageId, previousId]
-              : [messageId];
-
-          const receiptMessages = await GroupMessage
-            .find({
-              _id: { $in: receiptMessageIds },
-              groupId,
-            })
-            .select({ _id: 1, createdAt: 1 })
-            .lean();
-
-          const groupMessage = receiptMessages.find(
-            message => String(message._id) === targetId
-          );
-
-          if (!groupMessage) {
-            return callback?.({
-              ok: false,
-
-              message:
-                "Message not found",
-            });
-          }
-
-
-          // ---------------------------------
-          // NEVER MOVE RECEIPT BACKWARDS
-          // ---------------------------------
-
-          if (
-            membership.lastReadMessageId &&
-            String(
-              membership.lastReadMessageId
-            ) !==
-            String(
-              groupMessage._id
-            )
-          ) {
-            const previousReadMessage = receiptMessages.find(
-              message => String(message._id) === previousId
-            );
-
-            if (
-              previousReadMessage &&
-              new Date(
-                previousReadMessage
-                  .createdAt
-              ).getTime() >
-              new Date(
-                groupMessage
-                  .createdAt
-              ).getTime()
-            ) {
-              return callback?.({
-                ok: true,
-
-                receipt: {
-                  groupId:
-                    String(
-                      groupId
-                    ),
-
-                  userId:
-                    String(
-                      socket.user.uid
-                    ),
-
-                  displayName:
-                    membership
-                      .displayName ||
-                    socket.user.name ||
-                    null,
-
-                  picture:
-                    membership.picture ||
-                    socket.user.picture ||
-                    null,
-
-                  messageId:
-                    String(
-                      membership
-                        .lastReadMessageId
-                    ),
-
-                  readAt:
-                    membership
-                      .lastReadAt ||
-                    null,
-                },
-              });
-            }
-          }
-
-
-          // ---------------------------------
-          // SAME MESSAGE ALREADY READ
-          //
-          // Do not keep rewriting readAt when
-          // scroll events repeatedly fire.
-          // ---------------------------------
-
-          if (
-            membership.lastReadMessageId &&
-            String(
-              membership.lastReadMessageId
-            ) ===
-            String(
-              groupMessage._id
-            )
-          ) {
-            return callback?.({
-              ok: true,
-
-              receipt: {
-                groupId:
-                  String(
-                    groupId
-                  ),
-
-                userId:
-                  String(
-                    socket.user.uid
-                  ),
-
-                displayName:
-                  membership
-                    .displayName ||
-                  socket.user.name ||
-                  null,
-
-                picture:
-                  membership.picture ||
-                  socket.user.picture ||
-                  null,
-
-                messageId:
-                  String(
-                    groupMessage._id
-                  ),
-
-                readAt:
-                  membership
-                    .lastReadAt ||
-                  null,
-              },
-            });
-          }
-
-
-          // ---------------------------------
-          // ADVANCE READ POSITION
-          // ---------------------------------
-
-          const readAt =
-            new Date();
-
-          membership.lastReadMessageId =
-            groupMessage._id;
-
-          membership.lastReadAt =
-            readAt;
-
-          await membership.save();
-
-
-          socket.join(
-            getGroupRoom(
-              groupId
-            )
-          );
-
-
-          const receipt = {
-            groupId:
-              String(
-                groupId
-              ),
-
-            userId:
-              String(
-                socket.user.uid
-              ),
-
-            displayName:
-              membership.displayName ||
-              socket.user.name ||
-              null,
-
-            picture:
-              membership.picture ||
-              socket.user.picture ||
-              null,
-
-            messageId:
-              String(
-                groupMessage._id
-              ),
-
-            readAt,
-          };
-
-
-          // ---------------------------------
-          // REALTIME RECEIPT
-          // ---------------------------------
-
-          io
-            .to(
-              getGroupRoom(
-                groupId
-              )
-            )
-            .emit(
-              "group:message:read-updated",
-              receipt
-            );
-
-
-          callback?.({
-            ok: true,
-
-            receipt,
-          });
-        } catch (error) {
-          logError("GROUP MESSAGE READ SOCKET ERROR:", error);
-
-          if (
-            error.name ===
-            "CastError"
-          ) {
-            return callback?.({
-              ok: false,
-
-              message:
-                "Invalid message or group ID",
-            });
-          }
-
-          callback?.({
-            ok: false,
-
-            message:
-              "Failed to update read receipt",
-          });
+    socket.on("group:message:read", async (data = {}, callback) => {
+      try {
+        const { groupId, messageId } = data;
+        const result = await advanceGroupReadReceipt({ groupId, messageId, user: socket.user }, {
+          GroupMember, GroupMessage,
+        });
+        if (!result.ok) return callback?.(result);
+        if (result.advanced) {
+          socket.join(getGroupRoom(groupId));
+          io.to(getGroupRoom(groupId)).emit("group:message:read-updated", result.receipt);
         }
+        callback?.({ ok: true, receipt: result.receipt });
+      } catch (error) {
+        logError("GROUP MESSAGE READ SOCKET ERROR:", error);
+        callback?.({
+          ok: false,
+          message: error.name === "CastError" ? "Invalid message or group ID" : "Failed to update read receipt",
+        });
       }
-    );
+    });
 
 
     // =====================================
