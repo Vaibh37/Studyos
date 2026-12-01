@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chaosJourneys } from "./chaos.mjs";
+import { guestDeckStorageJourney } from "./guestDeckStorage.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -384,12 +385,29 @@ async function flashcardClockJourney() {
     await page.addInitScript(() => {
       localStorage.setItem("studyos_guest_mode", "true");
       localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      window.__fullDeckReads = [];
+      for (const operation of ["get", "getAll", "openCursor"]) {
+        const original = IDBObjectStore.prototype[operation];
+        IDBObjectStore.prototype[operation] = function (...args) {
+          if (this.name === "flashcardDecks") window.__fullDeckReads.push(operation);
+          return original.apply(this, args);
+        };
+      }
     });
-    await go(page, "/app/flashcards", "Flashcards");
-    await visible(page.getByRole("heading", { name: "My decks", exact: true }));
+    // Seed a real version-2 database before StudyOS opens it. Upgrading should
+    // leave all source records untouched and populate summaries lazily.
+    await page.route(WEB + "/__guest_flashcard_fixture", route => route.fulfill({
+      contentType: "text/html", body: "<!doctype html><title>Guest fixture</title>",
+    }));
+    await page.goto(WEB + "/__guest_flashcard_fixture");
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open("studyos_guest_db", 2);
+        request.onupgradeneeded = () => {
+          for (const name of ["tasks", "subjects", "notes", "events", "studySessions", "flashcardDecks"]) {
+            request.result.createObjectStore(name, { keyPath: "_id" });
+          }
+        };
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -410,12 +428,17 @@ async function flashcardClockJourney() {
         });
       } finally { db.close(); }
     });
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await go(page, "/app/flashcards", "Flashcards");
     const row = page.locator(".fc-deck-row").filter({ hasText: "Scheduled fixture" });
     await visible(row);
     assert.equal(await row.locator(".fc-deck-stats strong").first().textContent(), "0");
+    assert.deepEqual(await page.evaluate(() => window.__fullDeckReads), ["get"], "Version-2 deck was backfilled exactly once");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await visible(row);
+    assert.deepEqual(await page.evaluate(() => window.__fullDeckReads), [], "Cached library does not clone card bodies");
     await page.clock.fastForward(61_000);
     await page.waitForFunction(() => document.querySelector(".fc-deck-stats strong")?.textContent === "1");
+    assert.deepEqual(await page.evaluate(() => window.__fullDeckReads), [], "Due-boundary refresh does not clone card bodies");
     await row.locator(".fc-deck-main").click();
     await visible(page.locator(".fc-card-row").filter({ hasText: "Second" }).getByText("In 1m", { exact: true }));
     await page.getByRole("searchbox", { name: "Search cards" }).fill(" ALPHA ");
@@ -446,7 +469,14 @@ async function flashcardClockJourney() {
     await page.getByRole("button", { name: /^Show answer/ }).click();
     await visible(page.locator(".fc-answer"));
     assert.equal(await page.locator(".fc-answer").textContent(), "Answer");
-    console.log("PASS flashcard due-boundary refresh, indexed search and stable active review");
+    // The compact summary must reflect edits and reviews, not just the first read.
+    await page.keyboard.press("4");
+    await visible(page.locator(".fc-review-front").getByText("Second", { exact: true }));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await visible(row);
+    assert.equal(await row.locator(".fc-deck-stats strong").first().textContent(), "1");
+    assert.deepEqual(await page.evaluate(() => window.__fullDeckReads), [], "Updated summaries persist across reload");
+    console.log("PASS version-2 flashcard upgrade, body-free due/library refresh, indexed search and stable active review");
   } finally { await context.close(); }
 }
 
@@ -473,7 +503,7 @@ async function focusHistoryJourney() {
     await visible(page.getByText("No study sessions yet", { exact: true }));
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("studyos_guest_db", 2);
+        const request = indexedDB.open("studyos_guest_db");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -562,7 +592,7 @@ async function calendarGridJourney() {
     await visible(page.getByText("Nothing scheduled", { exact: true }));
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("studyos_guest_db", 2);
+        const request = indexedDB.open("studyos_guest_db");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -660,7 +690,7 @@ async function subjectListJourney() {
     await visible(page.getByText("No subjects yet", { exact: true }));
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("studyos_guest_db", 2);
+        const request = indexedDB.open("studyos_guest_db");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -1674,6 +1704,7 @@ try {
   await landingJourney();
   await onboardingJourney();
   await flashcardClockJourney();
+  await guestDeckStorageJourney({ newPage, WEB, root });
   await focusHistoryJourney();
   await calendarGridJourney();
   await subjectListJourney();
