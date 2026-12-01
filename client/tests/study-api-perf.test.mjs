@@ -252,3 +252,56 @@ test("note metadata coalesces independently of the full library and strips bodie
   await assert.rejects(bad.readNoteSummaries(), /incomplete study data/);
   assert.equal(bad.calls.length, 2);
 });
+
+const counts = { tasks: 4, subjects: 2, notes: 101, events: 3, sessions: 5 };
+const countsPath = "/api/dashboard/counts";
+test("Settings counts use one fresh authenticated request without loading private lists", async () => {
+  const f = fixture({ fetcher: () => response({ ...counts, unrelated: "ignored" }) });
+  assert.deepEqual(await f.readStudyDataCounts(), counts);
+  assert.deepEqual(await f.readStudyDataCounts(), counts);
+  assert.deepEqual(f.calls.map(call => call.path), [countsPath, countsPath]);
+  assert(f.calls.every(call => call.cache === "no-store" &&
+    call.headers.Authorization === "Bearer alice" && call.headers["X-Firebase-AppCheck"] === "app-check"));
+});
+
+test("Settings counts fall back on 404 only and preserve the calendar pending-deadline total", async () => {
+  const data = {
+    "/api/tasks": [{ dueDate: "2026-12-01" }, { dueDate: "" }, { dueDate: "2026-12-01", completed: true }, { dueDate: "2026-12-02", completed: false }],
+    "/api/subjects": [{}, {}], "/api/notes?view=summary": Array(101).fill({}), "/api/events": [{}], "/api/study-sessions": Array(5).fill({}),
+  };
+  const f = fixture({ fetcher: url => {
+    const path = url.split(".invalid")[1];
+    return path === countsPath ? response({}, 404) : response(data[path]);
+  } });
+  assert.deepEqual(await f.readStudyDataCounts(), counts);
+  assert.deepEqual(f.calls.map(call => call.path), [countsPath, ...Object.keys(data)]);
+  for (const status of [401, 403, 429, 500]) {
+    const denied = fixture({ fetcher: () => response({ message: "Denied" }, status) });
+    await assert.rejects(denied.readStudyDataCounts(), /Denied/);
+    assert.equal(denied.calls.length, 1);
+  }
+  for (const invalid of [{}, { ...counts, events: -1 }, { ...counts, notes: "101" }, { ...counts, sessions: 1.5 }]) {
+    const malformed = fixture({ fetcher: () => response(invalid) });
+    await assert.rejects(malformed.readStudyDataCounts(), /incomplete study data counts/);
+    assert.equal(malformed.calls.length, 1);
+  }
+});
+
+test("Settings discards counts and does not fall back across an account change", async () => {
+  for (const status of [200, 404]) {
+    const old = deferred(), started = deferred();
+    const f = fixture({ fetcher: (_u, _o, n) => {
+      if (n === 1) { started.resolve(); return old.promise; }
+      return response({ ...counts, notes: 1 });
+    } });
+    const first = f.readStudyDataCounts(), rejected = assert.rejects(first, /sign-in changed/);
+    await started.promise;
+    f.changeUser(account("bob"));
+    assert.equal((await f.readStudyDataCounts()).notes, 1);
+    old.resolve(response(counts, status));
+    await rejected;
+    assert.deepEqual(f.calls.map(call => [call.path, call.headers.Authorization]), [
+      [countsPath, "Bearer alice"], [countsPath, "Bearer bob"],
+    ]);
+  }
+});

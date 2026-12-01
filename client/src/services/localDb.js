@@ -158,6 +158,23 @@ const getAll =
     );
   };
 
+// Count records without cloning their bodies into JavaScript. A single
+// readonly transaction observes one consistent snapshot of these stores.
+async function getCounts(storeNames) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeNames, "readonly");
+    const counts = {};
+    transaction.oncomplete = () => resolve(counts);
+    transaction.onabort = () => reject(transaction.error || new Error("Guest count read was cancelled."));
+    transaction.onerror = () => reject(transaction.error || new Error("Could not count guest data."));
+    for (const name of storeNames) {
+      const request = transaction.objectStore(name).count();
+      request.onsuccess = () => { counts[name] = request.result; };
+    }
+  });
+}
+
 // =========================================================
 // GET ONE
 // =========================================================
@@ -817,6 +834,7 @@ async function mutateFlashcardDeck(id, transform) {
 
 export const localDb = {
   getAll,
+  getCounts,
   getOne,
   put,
   remove,

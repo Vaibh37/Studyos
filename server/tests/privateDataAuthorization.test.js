@@ -289,6 +289,40 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert(after < before / 100, "Metadata view must reduce fixture response size by at least 99%");
     assert.equal((await call(alice, "/api/notes/" + noteId)).body.content, "Alice confidential content");
 
+    // Settings counts must not return full notes/tasks or leak another owner.
+    // Include legacy schema-cast dates and missing/null completion flags.
+    await Task.collection.insertMany([
+      { userId: alice, title: "pending deadline", dueDate: new Date("2026-12-02"), completed: false },
+      { userId: alice, title: "completed deadline", dueDate: new Date("2026-12-02"), completed: true },
+      { userId: alice, title: "legacy deadline", dueDate: "2026-12-03" },
+      { userId: alice, title: "null completion", dueDate: new Date("2026-12-03"), completed: null },
+      { userId: alice, title: "bad date", dueDate: "invalid", completed: false },
+      { userId: alice, title: "no deadline", dueDate: null, completed: false },
+      { userId: bob, title: "Bob deadline", dueDate: new Date("2026-12-04"), completed: false },
+    ]);
+    const countsPath = "/api/dashboard/counts";
+    assert.equal((await call("guest", countsPath)).status, 401);
+    for (const [owner, other] of [[alice, bob], [bob, alice]]) {
+      const [tasks, subjects, notes, events, sessions] = await Promise.all(
+        ["/api/tasks", "/api/subjects", "/api/notes", "/api/events", "/api/study-sessions"].map(path => call(owner, path)));
+      const counts = await call(owner, countsPath + "?userId=" + other + "&collection=notes");
+      assert.equal(counts.status, 200);
+      assert.deepEqual(counts.body, {
+        tasks: tasks.body.length, subjects: subjects.body.length, notes: notes.body.length,
+        events: events.body.length + tasks.body.filter(task => Boolean(task.dueDate) && !task.completed).length,
+        sessions: sessions.body.length,
+      });
+      if (owner === alice) {
+        assert.equal(counts.body.events, 4);
+        const bytesBefore = [tasks, subjects, notes, events, sessions, tasks]
+          .reduce((sum, result) => sum + Buffer.byteLength(JSON.stringify(result.body)), 0);
+        const bytesAfter = Buffer.byteLength(JSON.stringify(counts.body));
+        console.info(`Settings count refresh (6 -> 1 HTTP GETs): ${bytesBefore} -> ${bytesAfter} uncompressed JSON bytes`);
+        assert(bytesAfter < bytesBefore / 1000);
+      }
+    }
+    assert.equal((await fetch(base + countsPath, { headers: { Authorization: "Bearer " + alice } })).headers.get("Cache-Control"), "no-store");
+
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise(resolve => server.close(resolve));

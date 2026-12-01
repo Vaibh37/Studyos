@@ -42,7 +42,8 @@ import {
 } from "../components/icons";
 
 import { useAuth } from "../context/AuthContext";
-import apiRequest, { API_URL } from "../services/api";
+import apiRequest, { API_URL, readStudyDataCounts } from "../services/api";
+import { readGuestStudyCounts } from "../services/guestStudyCounts";
 import {
   createLocalId,
   localDb,
@@ -859,31 +860,7 @@ function Settings() {
           "online"
         );
 
-        const {
-          tasks,
-          subjects,
-          notes,
-          events,
-          studySessions,
-        } =
-          await getAllStudyData();
-
-        setDataCounts({
-          tasks:
-            tasks.length,
-
-          subjects:
-            subjects.length,
-
-          notes:
-            notes.length,
-
-          events:
-            events.length,
-
-          sessions:
-            studySessions.length,
-        });
+        setDataCounts(isGuest ? await readGuestStudyCounts() : await readStudyDataCounts());
 
         if (
           showMessage

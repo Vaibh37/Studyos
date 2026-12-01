@@ -762,6 +762,29 @@ async function subjectListJourney() {
     await visible(rows.first().getByText("Yesterday", { exact: true }));
     await button(page, "Close subject form").click();
     console.log("PASS Subjects reuse sorted search view and unchanged rows, preserve metrics, disclosures, add/edit/delete");
+
+    // Settings should count the existing large guest fixture without cloning
+    // its note bodies, sessions or subjects into JavaScript.
+    await page.addInitScript(() => {
+      window.__settingsStorageReads = [];
+      for (const method of ["getAll", "count"]) {
+        const original = IDBObjectStore.prototype[method];
+        IDBObjectStore.prototype[method] = function (...args) {
+          window.__settingsStorageReads.push([method, this.name]);
+          return original.apply(this, args);
+        };
+      }
+    });
+    await go(page, "/app/settings?section=data", "Settings");
+    const dataRows = page.locator(".settings-v2-data-item");
+    for (const name of ["Tasks", "Subjects", "Notes", "Focus sessions"]) {
+      await visible(dataRows.filter({ has: page.getByText(name, { exact: true }) }).getByText("48", { exact: true }));
+    }
+    const reads = await page.evaluate(() => window.__settingsStorageReads);
+    assert.deepEqual(reads.filter(([method]) => method === "getAll"), [["getAll", "tasks"]]);
+    assert.deepEqual(reads.filter(([method]) => method === "count").map(([, name]) => name).sort(),
+      ["events", "notes", "studySessions", "subjects"]);
+    console.log("PASS guest Settings counts avoid full note, subject and session reads");
   } finally { await context.close(); }
 }
 
@@ -990,6 +1013,25 @@ async function journeys() {
     }
   }
   console.log("PASS Progress and Subjects request only note metadata");
+
+  const settingsReads = [];
+  const recordSettings = request => {
+    const url = new URL(request.url());
+    if (url.origin === API && request.method() === "GET" &&
+        ["/api/dashboard/counts", "/api/tasks", "/api/subjects", "/api/notes", "/api/events", "/api/study-sessions"].includes(url.pathname)) {
+      settingsReads.push(url.pathname);
+    }
+  };
+  a.on("request", recordSettings);
+  try {
+    const response = await responseFor(a, "GET", /^\/api\/dashboard\/counts$/, () => go(a, "/app/settings?section=data", "Settings"));
+    const counts = await response.json();
+    assert.equal(counts.notes, 1);
+    assert.equal(counts.tasks, 1);
+    await visible(a.locator(".settings-v2-data-item").filter({ has: a.getByText("Notes", { exact: true }) }).getByText("1", { exact: true }));
+    assert.deepEqual(settingsReads, ["/api/dashboard/counts"]);
+  } finally { a.off("request", recordSettings); }
+  console.log("PASS authenticated Settings uses one count-only data request");
 
   await signOut(a);
   await a.goto(WEB + "/app/tasks", { waitUntil: "domcontentloaded" });
