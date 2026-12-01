@@ -230,5 +230,29 @@ export function createStudyApiClient({
     return Object.fromEntries(entries);
   }
 
-  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, setStudyDataScope, invalidateStudyData };
+  // Settings is a fresh count-only read. Use the old lists only during a
+  // rolling deployment where the new endpoint is genuinely unavailable.
+  async function readStudyDataCounts() {
+    const user = getUser();
+    setStudyDataScope(user);
+    const keys = ["tasks", "subjects", "notes", "events", "sessions"];
+    try {
+      const result = await requestRead("/api/dashboard/counts", user);
+      if (!keys.every(key => Number.isSafeInteger(result?.[key]) && result[key] >= 0)) {
+        throw new StudyApiError("StudyOS returned incomplete study data counts. Please refresh and try again.", { code: "INVALID_RESPONSE" });
+      }
+      return Object.fromEntries(keys.map(key => [key, result[key]]));
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      const [tasks, subjects, notes, events, sessions] = await Promise.all([
+        "/api/tasks", "/api/subjects", NOTE_SUMMARY_PATH, "/api/events", "/api/study-sessions",
+      ].map(path => requestRead(path, user)));
+      assertSameAccount(user);
+      const deadlines = tasks.filter(task => Boolean(task.dueDate) && !task.completed).length;
+      return { tasks: tasks.length, subjects: subjects.length, notes: notes.length,
+        events: events.length + deadlines, sessions: sessions.length };
+    }
+  }
+
+  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readStudyDataCounts, setStudyDataScope, invalidateStudyData };
 }
