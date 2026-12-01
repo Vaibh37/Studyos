@@ -119,17 +119,7 @@ export const hasGuestData =
 // CLEAR GUEST DATA
 // =========================================================
 
-export const clearGuestData =
-  async () => {
-    await Promise.all(
-      GUEST_STORES.map(
-        (storeName) =>
-          localDb.clear(
-            storeName
-          )
-      )
-    );
-  };
+export const clearGuestData = () => localDb.clearStudyData();
 
 // =========================================================
 // MIGRATE GUEST DATA TO CURRENT SIGNED-IN ACCOUNT

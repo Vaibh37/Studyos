@@ -98,5 +98,99 @@ export async function guestDeckStorageJourney({ newPage, WEB, root }) {
       finalCounts: { flashcardDecks: 0, flashcardDeckSummaries: 0 } });
     assert.deepEqual(await second.evaluate(() => window.fixtureDb.getFlashcardDeckSummaries()), []);
     console.log("PASS guest deck summary transactions, two-tab review CAS, rollback, restore, delete and clear");
+    // Workspace resets and post-migration cleanup must clear all primary
+    // stores plus the derived summary in one actual IndexedDB transaction.
+    const seededWorkspace = await page.evaluate(async () => {
+      const db = window.fixtureDb, core = window.fixtureCore;
+      const stores = ["tasks", "subjects", "notes", "events", "studySessions", "flashcardDecks", "flashcardDeckSummaries"];
+      for (const name of stores.slice(0, 5)) await db.put(name, { _id: name, content: "Keep me on failure" });
+      await db.put("flashcardDecks", core.makeDeck({
+        _id: "reset", name: "Reset fixture", cards: [{ id: "one", front: "Question", back: "Answer" }],
+      }));
+      return db.getCounts(stores);
+    });
+    assert(Object.values(seededWorkspace).every(count => count === 1));
+    for (const mode of ["throw", "abort"]) {
+      const failed = await second.evaluate(async mode => {
+        const db = window.fixtureDb;
+        const original = IDBObjectStore.prototype.clear;
+        const transactions = new Set();
+        IDBObjectStore.prototype.clear = function (...args) {
+          transactions.add(this.transaction);
+          if (mode === "throw" && this.name === "notes") throw Error("Injected clear failure");
+          const request = original.apply(this, args);
+          if (mode === "abort" && this.name === "flashcardDeckSummaries") {
+            request.addEventListener("success", () => this.transaction.abort(), { once: true });
+          }
+          return request;
+        };
+        let rejected = false;
+        try { await db.clearStudyData(); }
+        catch { rejected = true; }
+        finally { IDBObjectStore.prototype.clear = original; }
+        return { rejected, transactions: transactions.size };
+      }, mode);
+      assert.deepEqual(failed, { rejected: true, transactions: 1 });
+      assert.deepEqual(await page.evaluate(() => window.fixtureDb.getCounts(
+        ["tasks", "subjects", "notes", "events", "studySessions", "flashcardDecks", "flashcardDeckSummaries"]
+      )), seededWorkspace, "A failed reset must retain all seven stores, including the derived summary");
+      assert.equal((await page.evaluate(() => window.fixtureDb.getOne("notes", "notes"))).content, "Keep me on failure");
+    }
+    const success = await page.evaluate(async () => {
+      const db = window.fixtureDb;
+      const original = IDBObjectStore.prototype.clear;
+      const transactions = new Set(), stores = [];
+      IDBObjectStore.prototype.clear = function (...args) {
+        transactions.add(this.transaction);
+        stores.push(this.name);
+        return original.apply(this, args);
+      };
+      try { await db.clearStudyData(); }
+      finally { IDBObjectStore.prototype.clear = original; }
+      return { transactions: transactions.size, stores: stores.sort() };
+    });
+    assert.deepEqual(success, { transactions: 1, stores: Object.keys(seededWorkspace).sort() });
+    assert.deepEqual(await second.evaluate(() => window.fixtureDb.getCounts(
+      ["tasks", "subjects", "notes", "events", "studySessions", "flashcardDecks", "flashcardDeckSummaries"]
+    )), Object.fromEntries(Object.keys(seededWorkspace).map(name => [name, 0])));
+    console.log("PASS atomic guest workspace clear, synchronous failure and async transaction rollback, cross-tab visibility");
+    // Exercise the actual Settings confirmation as a guest, not only the
+    // storage helper. The second tab observes the same persisted state.
+    await second.evaluate(async () => {
+      await window.fixtureDb.put("tasks", { _id: "ui-task", title: "Preserve on failed reset", completed: false });
+      await window.fixtureDb.put("notes", { _id: "ui-note", title: "Preserve note", content: "Private contents" });
+    });
+    await page.evaluate(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+    });
+    await page.goto(WEB + "/app/settings?section=danger", { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "Danger Zone", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Delete everything", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Delete all StudyOS data?" });
+    const confirm = dialog.getByRole("button", { name: "Delete all data", exact: true });
+    assert(await confirm.isDisabled());
+    await dialog.getByPlaceholder("DELETE").fill("DELETE");
+    await page.evaluate(() => {
+      const original = IDBObjectStore.prototype.clear;
+      window.__restoreGuestClear = () => { IDBObjectStore.prototype.clear = original; };
+      IDBObjectStore.prototype.clear = function (...args) {
+        if (this.name === "notes") throw Error("Injected UI clear failure");
+        return original.apply(this, args);
+      };
+    });
+    await confirm.click();
+    await page.getByText("Couldn't delete all data. Some records may still remain.", { exact: true }).waitFor();
+    await dialog.waitFor({ state: "visible" });
+    assert.equal((await second.evaluate(() => window.fixtureDb.getOne("tasks", "ui-task"))).title, "Preserve on failed reset");
+    assert.equal((await second.evaluate(() => window.fixtureDb.getOne("notes", "ui-note"))).content, "Private contents");
+    await page.evaluate(() => window.__restoreGuestClear());
+    await confirm.click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.getByText("All guest StudyOS data deleted", { exact: true }).waitFor();
+    assert.deepEqual(await second.evaluate(() => window.fixtureDb.getCounts(["tasks", "notes"])), { tasks: 0, notes: 0 });
+    console.log("PASS guest Settings confirmation, failure keeps data, and explicit retry clears it");
+
+
   } finally { await context.close(); }
 }
