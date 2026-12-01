@@ -504,15 +504,15 @@ router.delete(
           });
       }
 
-      const session =
-        await StudySession.findOneAndDelete({
+      const result =
+        await StudySession.deleteOne({
           _id: id,
 
           userId:
             req.user.uid,
         });
 
-      if (!session) {
+      if (result.deletedCount !== 1) {
         return res
           .status(404)
           .json({

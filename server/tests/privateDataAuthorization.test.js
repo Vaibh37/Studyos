@@ -70,7 +70,7 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
   let opened = false;
 
   try {
-    await mongoose.connect(uri);
+    await mongoose.connect(uri, { monitorCommands: true });
     opened = true;
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
     const base = "http://127.0.0.1:" + server.address().port;
@@ -322,6 +322,82 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
       }
     }
     assert.equal((await fetch(base + countsPath, { headers: { Authorization: "Bearer " + alice } })).headers.get("Cache-Control"), "no-store");
+
+
+    // Delete only needs a single owner-scoped write acknowledgement. Compare
+    // real MongoDB replies for two equally large notes (not HTTP response sizes).
+    const deletedNoteContent = "x".repeat(200_000);
+    const { insertedIds } = await Note.collection.insertMany([
+      { userId: alice, title: "Baseline delete", content: deletedNoteContent },
+      { userId: alice, title: "Optimized delete", content: deletedNoteContent },
+    ]);
+    const commands = [];
+    const replies = [];
+    const mongoClient = mongoose.connection.getClient();
+    mongoClient.on("commandStarted", event => {
+      if (["delete", "findAndModify"].includes(event.commandName)) {
+        commands.push(event.command);
+      }
+    });
+    mongoClient.on("commandSucceeded", event => {
+      if (["delete", "findAndModify"].includes(event.commandName)) {
+        replies.push({
+          commandName: event.commandName,
+          bytes: mongoose.mongo.BSON.calculateObjectSize(event.reply),
+        });
+      }
+    });
+    await Note.findOneAndDelete({ _id: insertedIds[0], userId: alice }).lean();
+    assert.deepEqual(replies.map(reply => reply.commandName), ["findAndModify"]);
+    const baselineBytes = replies.pop().bytes;
+    commands.length = 0;
+
+    const noteDeleteId = insertedIds[1].toHexString();
+    const refreshes = [];
+    app.set("io", { studyRoomPresence: { refreshProgress: async uid => refreshes.push(uid) } });
+    for (const [path, id, model, response] of [
+      ["/api/notes", noteDeleteId, Note, {
+        message: "Note deleted successfully", deletedId: noteDeleteId,
+      }],
+      ["/api/tasks", taskId, Task, {
+        message: "Task deleted successfully", taskId,
+      }],
+      ["/api/events", eventId, Event, { message: "Event deleted successfully" }],
+      ["/api/study-sessions", session.body._id, StudySession, {
+        message: "Study session deleted successfully",
+      }],
+    ]) {
+      const url = path + "/" + id.toUpperCase();
+      assert.equal((await call("guest", url, "DELETE")).status, 401);
+      assert.equal((await call(alice, path + "/invalid-id", "DELETE")).status, 400);
+      assert.equal(commands.length, 0, "Invalid and unauthenticated deletes must not reach MongoDB");
+
+      assert.equal((await call(bob, url, "DELETE")).status, 404);
+      assert.equal(await model.exists({ _id: id, userId: alice }) !== null, true);
+      const deletion = await call(alice, url, "DELETE");
+      assert.deepEqual(deletion, { status: 200, body: response });
+      assert.equal(await model.exists({ _id: id }), null);
+      assert.equal((await call(alice, url, "DELETE")).status, 404);
+      assert.deepEqual(replies.map(reply => reply.commandName), ["delete", "delete", "delete"]);
+      assert.equal(commands.length, 3);
+      for (const [index, command] of commands.entries()) {
+        assert.equal(command.delete, model.collection.name);
+        assert.equal(command.deletes.length, 1);
+        assert.equal(command.deletes[0].limit, 1);
+        assert.equal(command.deletes[0].q.userId, index === 0 ? bob : alice);
+        assert.equal(command.deletes[0].q._id.toHexString(), id);
+      }
+      if (model === Note) {
+        const optimizedBytes = replies[1].bytes;
+        console.info(`Private note delete MongoDB reply: ${baselineBytes} -> ${optimizedBytes} BSON bytes`);
+        assert(baselineBytes >= deletedNoteContent.length);
+        assert(optimizedBytes < baselineBytes / 100, "Delete acknowledgement must eliminate at least 99% of the large note reply");
+      }
+      commands.length = 0;
+      replies.length = 0;
+    }
+    assert.deepEqual(refreshes, [alice], "Only successful session deletion refreshes desk progress");
+    assert.equal(await Note.exists({ _id: bobNote.body._id, userId: bob }) !== null, true);
 
   } finally {
     server.closeAllConnections();

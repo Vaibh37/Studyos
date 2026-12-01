@@ -316,15 +316,15 @@ router.delete(
           });
       }
 
-      const event =
-        await Event.findOneAndDelete({
+      const result =
+        await Event.deleteOne({
           _id: id,
 
           userId:
             req.user.uid,
         });
 
-      if (!event) {
+      if (result.deletedCount !== 1) {
         return res
           .status(404)
           .json({
