@@ -23,7 +23,7 @@ import apiRequest, { readDashboardData } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { getCalendarEvents } from "../services/calendarData";
 import { getStudySessions } from "../services/studySessionData";
-import { getDashboardWeek } from "../services/dashboardWeek";
+import { getDashboardFocusSummary } from "../services/dashboardWeek";
 import { dashboardDateKey as dateKey, getDashboardTaskPreview, getDashboardEventPreview } from "../services/dashboardPreview";
 import { calculateGamification } from "../services/gamification";
 import "../styles/mobile/mobile-dashboard.css";
@@ -240,23 +240,9 @@ function Dashboard() {
     [sessions, tasks]
   );
 
-  const todaySessions = useMemo(
-    () =>
-      sessions.filter(
-        (session) =>
-          dateKey(
-            session.startedAt ||
-              session.endedAt ||
-              session.createdAt
-          ) === today
-      ),
+  const { focusedSeconds, week } = useMemo(
+    () => getDashboardFocusSummary(sessions, new Date(`${today}T12:00:00`)),
     [sessions, today]
-  );
-
-  const focusedSeconds = todaySessions.reduce(
-    (sum, session) =>
-      sum + (Number(session.durationSeconds) || 0),
-    0
   );
 
   const focusedMinutes = Math.floor(focusedSeconds / 60);
@@ -276,7 +262,6 @@ function Dashboard() {
 
   const targetPercent = Math.round(focusedSeconds / (dailyGoal * 60) * 100);
   const goalReached = focusedMinutes >= dailyGoal;
-  const week = useMemo(() => getDashboardWeek(sessions, new Date(`${today}T12:00:00`)), [sessions, today]);
   const activeDay = week.days.find(day => day.key === selectedDay) || week.days.find(day => day.key === today) || week.days[0];
 
   // TASKS
