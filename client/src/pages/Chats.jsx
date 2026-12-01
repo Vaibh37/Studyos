@@ -48,6 +48,7 @@ import ChatAttachmentButton from "../components/chat/ChatAttachmentButton";
 
 import ChatMessageList from "../components/chat/ChatMessageList";
 import { mergeMessages } from "../services/chatHistory";
+import { mergeChatReceipt } from "../services/chatReceipts";
 import { getInitial, getReplyPreviewText, getSeenMessageIds, getSeenReaders, REACTION_OPTIONS } from "../services/chatMessagePresentation";
 
 import {
@@ -975,71 +976,18 @@ function Chats() {
   // READ RECEIPTS
   // =======================================================
 
-  const applyReadReceipt =
-    (
-      receipt
-    ) => {
-      if (
-        !receipt?.groupId ||
-        !receipt?.userId ||
-        !receipt?.messageId
-      ) {
-        return;
-      }
-
-      const groupId =
-        String(
-          receipt.groupId
-        );
-
-      const userId =
-        String(
-          receipt.userId
-        );
-
-      setReadReceiptsByGroup(
-        (
-          current
-        ) => ({
-          ...current,
-
-          [
-            groupId
-          ]: {
-            ...(
-              current[
-                groupId
-              ] ||
-              {}
-            ),
-
-            [
-              userId
-            ]: {
-              ...(
-                current[
-                  groupId
-                ]?.[
-                  userId
-                ] ||
-                {}
-              ),
-
-              ...receipt,
-
-              groupId,
-
-              userId,
-
-              messageId:
-                String(
-                  receipt.messageId
-                ),
-            },
-          },
-        })
-      );
-    };
+  const applyReadReceipt = receipt => {
+    if (!receipt?.groupId || !receipt?.userId || !receipt?.messageId) return;
+    const groupId = String(receipt.groupId);
+    const userId = String(receipt.userId);
+    setReadReceiptsByGroup(current => {
+      const group = current[groupId] || {};
+      const previous = group[userId];
+      const next = mergeChatReceipt(previous, receipt);
+      if (next === previous) return current;
+      return { ...current, [groupId]: { ...group, [userId]: next } };
+    });
+  };
 
 
   const hydrateReadReceipts =
@@ -1114,7 +1062,9 @@ function Chats() {
           [
             key
           ]:
-            nextReceipts,
+            Object.fromEntries(Object.entries(nextReceipts).map(([uid, receipt]) =>
+              [uid, mergeChatReceipt(current[key]?.[uid], receipt)]
+            )),
         })
       );
     };
