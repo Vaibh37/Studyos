@@ -878,6 +878,26 @@ const clear = async storeName =>
     if (storeName === DECK_STORE) tx.objectStore(DECK_SUMMARIES).clear();
   }, true);
 
+// Workspace-wide clearing must commit or roll back as a unit. Separate
+// clear() calls could leave only some collections deleted after a storage
+// failure. Include the derived deck summaries in the same transaction.
+async function clearStudyData() {
+  const db = await openDb();
+  const stores = [...STORE_NAMES, DECK_SUMMARIES];
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, "readwrite");
+    tx.oncomplete = () => resolve(true);
+    tx.onabort = () => reject(tx.error || new Error("Guest storage transaction was cancelled. Try again."));
+    tx.onerror = () => reject(tx.error || new Error("Could not clear guest data."));
+    try {
+      for (const name of stores) tx.objectStore(name).clear();
+    } catch (error) {
+      try { tx.abort(); } catch { /* already ended */ }
+      reject(error);
+    }
+  });
+}
+
 // Guest flashcard revisions are checked and committed in one transaction.
 async function mutateFlashcardDeck(id, transform) {
   const db = await openDb();
@@ -920,6 +940,7 @@ export const localDb = {
   put,
   remove,
   clear,
+  clearStudyData,
   mutateFlashcardDeck,
   getFlashcardDeckSummaries,
 };

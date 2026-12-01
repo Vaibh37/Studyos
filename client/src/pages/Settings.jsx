@@ -1,4 +1,4 @@
-import { clearDecks, exportDecks, restoreDecks } from "../services/flashcards";
+import { exportDecks, restoreDecks } from "../services/flashcards";
 import { applyTheme, readTheme, saveTheme, ILLUSTRATED_THEMES } from "../services/theme";
 import { readProfileName, writeProfileName, clearProfileName } from "../services/profileName";
 import { noteDrafts, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
@@ -1931,14 +1931,9 @@ function Settings() {
         );
 
         if (isGuest) {
-          await Promise.all([
-            clearDecks(true),
-            localDb.clear("tasks"),
-            localDb.clear("subjects"),
-            localDb.clear("notes").then(() => noteDrafts.clear(GUEST_DRAFT_SCOPE)),
-            localDb.clear("events"),
-            localDb.clear("studySessions"),
-          ]);
+          await localDb.clearStudyData();
+          // Keep in-memory unsaved drafts if the storage transaction fails.
+          noteDrafts.clear(GUEST_DRAFT_SCOPE);
         } else {
           await clearAccountStudyData(firebaseUser, deleteText);
           noteDrafts.clear(firebaseUser);

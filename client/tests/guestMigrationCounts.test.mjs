@@ -10,6 +10,11 @@ const moduleText = source => "data:text/javascript," + encodeURIComponent(source
 const storage = moduleText(`
   const fixture = globalThis[Symbol.for("studyos-test-guest-migration-counts")];
   export const localDb = {
+    async clearStudyData() {
+      fixture.calls.push(["clearStudyData"]);
+      if (fixture.error) throw fixture.error;
+      return true;
+    },
     async getCounts(stores) {
       fixture.calls.push(["count", stores]);
       if (fixture.error) throw fixture.error;
@@ -36,9 +41,9 @@ const hooks = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-let getGuestDataCount, hasGuestData, getGuestDataSnapshot;
+let getGuestDataCount, hasGuestData, getGuestDataSnapshot, clearGuestData;
 try {
-  ({ getGuestDataCount, hasGuestData, getGuestDataSnapshot } =
+  ({ getGuestDataCount, hasGuestData, getGuestDataSnapshot, clearGuestData } =
     await import("../src/services/guestMigration.js"));
 } finally { hooks.deregister(); }
 
@@ -75,4 +80,15 @@ test("actual migration still reads every complete record including note and card
   fixture.calls = [];
   assert.deepEqual(await getGuestDataSnapshot(), fixture.records);
   assert.deepEqual(fixture.calls, stores.map(name => ["getAll", name]));
+});
+
+test("migration cleanup delegates to one atomic guest storage clear and propagates failures", async () => {
+  fixture.calls = [];
+  await clearGuestData();
+  assert.deepEqual(fixture.calls, [["clearStudyData"]]);
+  fixture.error = new Error("Storage clear failed");
+  try {
+    await assert.rejects(clearGuestData(), /Storage clear failed/);
+    assert.deepEqual(fixture.calls, [["clearStudyData"], ["clearStudyData"]]);
+  } finally { fixture.error = null; }
 });
