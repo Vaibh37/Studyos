@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chaosJourneys } from "./chaos.mjs";
 import { guestDeckStorageJourney } from "./guestDeckStorage.mjs";
+import { scheduledDatesJourney } from "./scheduledDates.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -2068,6 +2069,7 @@ try {
   await subjectListJourney();
   await noteTileJourney();
   await dashboardFocusJourney();
+  await scheduledDatesJourney({ newPage, WEB });
   await journeys();
   // Release the happy-path clients and their sockets before running the
   // adversarial cases (all clients share a loopback IP rate-limit bucket).
