@@ -173,13 +173,13 @@ test("removing one of two group members immediately revokes all live sockets and
       assert.equal(oldMembers.status, 200);
       history = await oldHistory.json();
       membersResult = await oldMembers.json();
-      assert.equal(commands.length, 6, "Separate history and members must perform six finds");
+      assert.equal(commands.length, 8, "Separate reads must each recheck the exact membership before responding");
       commands.length = 0;
       const response = await api(bundledPath, ownerUid);
       assert.equal(response.status, 200);
       bundled = await response.json();
-      assert.equal(commands.length, 4, "Bundled request must share group/membership lookups");
-      console.info("Chat history/receipts: 2 -> 1 HTTP requests; 6 -> 4 MongoDB find commands");
+      assert.equal(commands.length, 5, "Bundled reads must share group and both membership lookups");
+      console.info("Chat history/receipts: 2 -> 1 HTTP requests; 8 -> 5 MongoDB find commands including final membership checks");
       commands.length = 0;
       assert.equal((await api(bundledPath, outsiderUid)).status, 403);
       assert.equal(commands.length, 2, "Unauthorized request must not query message or receipt rows");
@@ -219,6 +219,102 @@ test("removing one of two group members immediately revokes all live sockets and
     } finally {
       GroupMember.find = originalFind;
     }
+
+    // Reproduce revocation between a real MongoDB query and HTTP response.
+    // Keep a separate fixture so the live-socket assertions below are unchanged.
+    const readingGroup = await Group.create({
+      name: "Private read revocation fixture", ownerId: ownerUid, inviteCode: "E10A7777", memberCount: 2,
+    });
+    const readingGroupId = String(readingGroup._id);
+    const readingPath = `/api/groups/${readingGroupId}`;
+    const readingMessage = await GroupMessage.create({ groupId: readingGroupId, userId: ownerUid, message: "Private fixture" });
+    await GroupMember.create({ groupId: readingGroupId, userId: ownerUid, role: "owner" });
+    const readingMembership = { groupId: readingGroupId, userId: memberUid, role: "member" };
+    async function resetReadingMember() {
+      await GroupMember.deleteOne({ groupId: readingGroupId, userId: memberUid });
+      await GroupMember.create(readingMembership);
+      await Group.updateOne({ _id: readingGroupId }, { $set: { memberCount: 2 } });
+    }
+    async function kickReadingMember() {
+      const response = await api(`${readingPath}/members/${memberUid}`, ownerUid, "DELETE");
+      assert.equal(response.status, 200, await response.text());
+    }
+    const groupMatches = filter => String(filter.groupId) === readingGroupId;
+    const listMatches = filter => filter._id?.$in?.some(id => String(id) === readingGroupId);
+
+    async function pauseRead(model, method, matches, path, change) {
+      const original = model[method];
+      let resume, entered;
+      const gate = new Promise(resolve => { resume = resolve; });
+      const started = new Promise(resolve => { entered = resolve; });
+      let timer, pending;
+      model[method] = function(filter, ...args) {
+        const query = original.call(this, filter, ...args);
+        if (matches(filter)) {
+          const exec = query.exec.bind(query);
+          query.exec = async (...execArgs) => {
+            const result = await exec(...execArgs);
+            entered();
+            await gate;
+            return result;
+          };
+        }
+        return query;
+      };
+      try {
+        pending = api(path, memberUid);
+        await Promise.race([started, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Read did not reach ${method}: ${path}`)), 3000);
+        })]);
+        await change();
+        resume();
+        return await pending;
+      } finally {
+        clearTimeout(timer);
+        resume();
+        model[method] = original;
+        if (pending) await pending.catch(() => {});
+      }
+    }
+
+    const dbOnlyRejoin = async () => {
+      await GroupMember.deleteOne({ groupId: readingGroupId, userId: memberUid });
+      await GroupMember.create(readingMembership);
+    };
+    for (const [model, method, path, change] of [
+      [GroupMessage, "find", `${readingPath}/messages`, kickReadingMember],
+      [GroupMessage, "find", `${readingPath}/messages?include=receipts`, dbOnlyRejoin],
+      [GroupMessage, "findOne", `${readingPath}/messages/${readingMessage._id}`, kickReadingMember],
+      [GroupMember, "find", `${readingPath}/members`, dbOnlyRejoin],
+      [GroupMember, "find", `${readingPath}/leaderboard`, kickReadingMember],
+      // Even when the final database lookup has already returned, same-server
+      // revocation must invalidate it before the response can disclose data.
+      [GroupMember, "exists", `${readingPath}/messages`, async () => { await kickReadingMember(); await GroupMember.create(readingMembership); }],
+    ]) {
+      await resetReadingMember();
+      const response = await pauseRead(model, method, groupMatches, path, change);
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), { message: "Your group access ended." });
+    }
+
+    // Group list results should omit just the revoked row (including its
+    // invite code) and keep unaffected memberships available.
+    const minePath = "/api/groups/mine";
+    await resetReadingMember();
+    const listing = await pauseRead(Group, "find", listMatches, minePath, dbOnlyRejoin);
+    assert.equal(listing.status, 200);
+    const listed = (await listing.json()).groups;
+    assert(listed.some(entry => entry._id === groupId));
+    assert(!listed.some(entry => entry._id === readingGroupId));
+    assert(!JSON.stringify(listed).includes(readingGroup.inviteCode));
+    const fresh = await api(minePath, memberUid);
+    assert((await fresh.json()).groups.some(entry => entry._id === readingGroupId), "A new request can use the new membership");
+
+    const roles = await pauseRead(Group, "find", listMatches, minePath, async () => {
+      await GroupMember.updateOne(readingMembership, { $set: { role: "admin" } });
+    });
+    assert.equal((await roles.json()).groups.find(entry => entry._id === readingGroupId).role, "admin");
+    console.log("PASS in-flight group history, receipts, single message, roster, leaderboard and group list revocation");
 
     const owner = await connectAs(ownerUid);
     const memberA = await connectAs(memberUid);
