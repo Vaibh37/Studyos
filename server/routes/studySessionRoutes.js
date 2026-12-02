@@ -126,6 +126,27 @@ router.get(
 router.post(
   "/",
   async (req, res) => {
+    // Retain the exact claim token even if MongoDB applies a claim but its
+    // response fails. Cleanup must never unlock another request's claim.
+    let pendingClaim = null;
+    const releaseClaim = async () => {
+      if (!pendingClaim) return;
+      await FocusRun.updateOne(pendingClaim, { $set: { claimId: null } });
+      pendingClaim = null;
+    };
+    const consumeClaim = async (consumedAt) => {
+      if (!pendingClaim) return;
+      const claim = pendingClaim;
+      // Once a session is durable, never release its run for another save,
+      // even if finalizing the claim fails. The stable session ID remains
+      // the retry receipt; the retained claim prevents another credit.
+      pendingClaim = null;
+      try {
+        await FocusRun.updateOne(claim, { $set: { consumedAt, claimId: null } });
+      } catch (error) {
+        logError("FINALIZE SAVED FOCUS RUN ERROR:", error);
+      }
+    };
     try {
       const {
         subjectId,
@@ -282,7 +303,6 @@ router.post(
       // Preserve existing personal history imports without awarding ranking
       // credit unless a one-time server-issued Focus run is provided.
       let verifiedRun = null;
-      let claimId = null;
       let sessionId = null;
       if (runId !== undefined && runId !== null && runId !== "") {
         if (typeof runId !== "string" || !mongoose.Types.ObjectId.isValid(runId)) {
@@ -323,7 +343,8 @@ router.post(
           });
         }
         if (!unavailable) {
-          claimId = crypto.randomUUID();
+          const claimId = crypto.randomUUID();
+          pendingClaim = { _id: runId, userId: req.user.uid, claimId, consumedAt: null };
           verifiedRun = await FocusRun.findOneAndUpdate(
             {
               _id: runId,
@@ -337,6 +358,7 @@ router.post(
             { returnDocument: 'after' }
           );
           if (!verifiedRun) {
+            pendingClaim = null;
             return res.status(409).json({
               message: "Focus verification changed while saving. Press Finish again to check its status.",
             });
@@ -346,8 +368,7 @@ router.post(
             (now.getTime() - verifiedRun.startedAt.getTime()) / 1000
           );
           if (cleanDurationSeconds > wallSeconds + 5 || wallSeconds < 0) {
-            await FocusRun.updateOne({ _id: verifiedRun._id, claimId },
-              { $set: { claimId: null } });
+            await releaseClaim();
             return res.status(400).json({
               message: "Focus duration is longer than the server-measured session",
             });
@@ -361,8 +382,7 @@ router.post(
             endedAt: { $gt: verifiedRun.startedAt },
           });
           if (overlap) {
-            await FocusRun.updateOne({ _id: verifiedRun._id, claimId },
-              { $set: { claimId: null } });
+            await releaseClaim();
             return res.status(409).json({
               message: "Overlapping Focus sessions cannot earn leaderboard credit",
             });
@@ -412,25 +432,27 @@ router.post(
           verified: Boolean(verifiedRun),
         });
       } catch (saveError) {
-        if (verifiedRun) {
-          await FocusRun.updateOne(
-            { _id: verifiedRun._id, claimId },
-            { $set: { claimId: null } }
-          );
-        }
-        if (sessionId && saveError?.code === 11000) {
-          const existing = await StudySession.findOne({ _id: sessionId, userId: req.user.uid });
-          if (existing) return res.status(200).json(existing);
+        if (sessionId) {
+          // A failed write response is not necessarily a failed write. Check
+          // the stable receipt before unlocking the run (including duplicates).
+          let existing;
+          try {
+            existing = await StudySession.findOne({ _id: sessionId, userId: req.user.uid });
+          } catch (receiptError) {
+            // Storage is indeterminate: retain the claim rather than risk
+            // issuing repeat credit for a session that may already exist.
+            pendingClaim = null;
+            logError("RECONCILE FOCUS SAVE ERROR:", receiptError);
+          }
+          if (existing) {
+            await consumeClaim(now);
+            return res.status(200).json(existing);
+          }
         }
         throw saveError;
       }
 
-      if (verifiedRun) {
-        await FocusRun.updateOne(
-          { _id: verifiedRun._id, claimId },
-          { $set: { consumedAt: now, claimId: null } }
-        );
-      }
+      await consumeClaim(now);
 
       res.status(201).json(
         session
@@ -438,6 +460,11 @@ router.post(
       if (verifiedRun) req.app.get("io")?.studyRoomPresence?.recordSavedSession(req.user.uid, session.durationSeconds);
     } catch (error) {
       logError("CREATE STUDY SESSION ERROR:", error);
+      try {
+        await releaseClaim();
+      } catch (cleanupError) {
+        logError("RELEASE FOCUS CLAIM ERROR:", cleanupError);
+      }
 
       res.status(500).json({
         message:
