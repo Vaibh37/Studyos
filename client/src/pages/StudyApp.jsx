@@ -1,3 +1,4 @@
+import { auth } from "../firebase";
 import { applyTheme, readTheme, THEME_EVENT } from "../services/theme";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import DialogSurface from "../components/DialogSurface";
@@ -657,9 +658,13 @@ function StudyApp() {
         );
 
         await migrateGuestDataToAccount({
+          user: firebaseUser,
           clearAfterSuccess:
             true,
         });
+
+        // An old workspace must not navigate or dismiss the new account’s UI.
+        if (auth.currentUser !== firebaseUser) return;
 
         if (
           firebaseUser?.uid
@@ -695,6 +700,7 @@ function StudyApp() {
       } catch (
         migrationFailure
       ) {
+        if (auth.currentUser !== firebaseUser) return;
         console.error(
           "Guest migration failed:",
           migrationFailure

@@ -3,7 +3,7 @@ import test from "node:test";
 import { registerHooks } from "node:module";
 
 const stores = ["tasks", "subjects", "notes", "events", "studySessions", "flashcardDecks"];
-const fixture = { counts: {}, records: {}, calls: [], error: null };
+const fixture = { counts: {}, records: {}, calls: [], error: null, auth: { currentUser: null } };
 const key = Symbol.for("studyos-test-guest-migration-counts");
 globalThis[key] = fixture;
 const moduleText = source => "data:text/javascript," + encodeURIComponent(source);
@@ -22,16 +22,31 @@ const storage = moduleText(`
     },
     async getAll(store) {
       fixture.calls.push(["getAll", store]);
-      return fixture.records[store];
+      const records = fixture.records[store];
+      fixture.afterRead?.(store);
+      return records;
     },
   };
 `);
+const network = moduleText(`
+  const fixture = globalThis[Symbol.for("studyos-test-guest-migration-counts")];
+  async function upload(path, payload) {
+    fixture.calls.push(["upload", path, fixture.auth.currentUser, payload]);
+    fixture.afterUpload?.(path);
+    return { _id: "cloud-" + path.split("/").at(-1) };
+  }
+  export default function apiRequest(path, options) { return upload(path, JSON.parse(options.body)); }
+  export function createCalendarEvent(guest, payload) { return upload("/api/events", payload); }
+  export function createStudySession(guest, payload) { return upload("/api/study-sessions", payload); }
+  export function restoreDecks(guest, decks) { return upload("/api/flashcards", decks); }
+`);
 const dependencies = {
+  "../firebase": moduleText('export const auth = globalThis[Symbol.for("studyos-test-guest-migration-counts")].auth;'),
   "./localDb": storage,
-  "./flashcards": moduleText("export function restoreDecks() {}"),
-  "./api": moduleText("export default function apiRequest() {}"),
-  "./calendarData": moduleText("export function createCalendarEvent() {}"),
-  "./studySessionData": moduleText("export function createStudySession() {}"),
+  "./flashcards": network,
+  "./api": network,
+  "./calendarData": network,
+  "./studySessionData": network,
 };
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -41,9 +56,9 @@ const hooks = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-let getGuestDataCount, hasGuestData, getGuestDataSnapshot, clearGuestData;
+let getGuestDataCount, hasGuestData, getGuestDataSnapshot, clearGuestData, migrateGuestDataToAccount;
 try {
-  ({ getGuestDataCount, hasGuestData, getGuestDataSnapshot, clearGuestData } =
+  ({ getGuestDataCount, hasGuestData, getGuestDataSnapshot, clearGuestData, migrateGuestDataToAccount } =
     await import("../src/services/guestMigration.js"));
 } finally { hooks.deregister(); }
 
@@ -91,4 +106,86 @@ test("migration cleanup delegates to one atomic guest storage clear and propagat
     await assert.rejects(clearGuestData(), /Storage clear failed/);
     assert.deepEqual(fixture.calls, [["clearStudyData"], ["clearStudyData"]]);
   } finally { fixture.error = null; }
+});
+
+
+const alice = { uid: "alice" };
+const bob = { uid: "bob" };
+const originalWindow = globalThis.window;
+test.after(() => {
+  if (originalWindow === undefined) delete globalThis.window;
+  else globalThis.window = originalWindow;
+});
+const uploadPaths = ["/api/subjects", "/api/notes", "/api/events", "/api/tasks",
+  "/api/tasks/cloud-tasks", "/api/study-sessions", "/api/flashcards"];
+
+function migrationFixture() {
+  globalThis.window = { dispatchEvent() {} };
+  fixture.auth.currentUser = alice;
+  fixture.records = {
+    subjects: [{ _id: "local-subject", name: "Math" }],
+    notes: [{ _id: "local-note", subjectId: "local-subject", title: "Private notes", content: "Lecture" }],
+    events: [{ _id: "local-event", title: "Exam", date: "2026-12-03" }],
+    tasks: [{ _id: "local-task", title: "Practice", subjectId: "local-subject", completed: true }],
+    studySessions: [{ _id: "local-session", subjectId: "local-subject", durationSeconds: 120 }],
+    flashcardDecks: [{ _id: "local-deck", cards: [{ front: "Question", back: "Answer" }] }],
+  };
+  fixture.calls = [];
+  fixture.afterRead = fixture.afterUpload = null;
+}
+const uploads = () => fixture.calls.filter(([type]) => type === "upload");
+const cleanupCount = () => fixture.calls.filter(([type]) => type === "clearStudyData").length;
+
+test("migration rejects a stale approval before reading or uploading any guest records", async () => {
+  migrationFixture();
+  fixture.auth.currentUser = bob;
+  await assert.rejects(migrateGuestDataToAccount({ user: alice }), /sign-in changed/);
+  assert.deepEqual(fixture.calls, []);
+});
+
+test("migration stops before the first upload if sign-in changes during the local snapshot", async () => {
+  migrationFixture();
+  fixture.afterRead = () => { fixture.auth.currentUser = bob; };
+  await assert.rejects(migrateGuestDataToAccount({ user: alice }), /sign-in changed/);
+  assert.equal(uploads().length, 0);
+  assert.equal(cleanupCount(), 0);
+});
+
+test("migration never crosses into another account between any upload stages or starts cleanup after a switch", async () => {
+  for (const switchedUser of [bob, null, { uid: "alice" }]) {
+    for (const [index, boundary] of uploadPaths.entries()) {
+      migrationFixture();
+      fixture.afterUpload = path => {
+        if (path === boundary) fixture.auth.currentUser = switchedUser;
+      };
+      const error = await migrateGuestDataToAccount({ user: alice }).then(() => null, error => error);
+      assert.deepEqual(uploads().map(([, path]) => path), uploadPaths.slice(0, index + 1), boundary);
+      assert.match(error?.message || "", /sign-in changed/, boundary);
+      assert.ok(uploads().every(([, , user]) => user === alice));
+      assert.equal(cleanupCount(), 0, "Keep the entire local library on interruption");
+    }
+  }
+});
+
+test("unchanged account migrates all collections, preserves links and clears only after final success", async () => {
+  migrationFixture();
+  const oldWindow = globalThis.window;
+  const events = [];
+  globalThis.window = { dispatchEvent: event => events.push(event.type) };
+  try {
+    const result = await migrateGuestDataToAccount({ user: alice });
+    assert.deepEqual(result, { migrated: true, totalItems: 6,
+      counts: { tasks: 1, subjects: 1, notes: 1, events: 1, studySessions: 1, flashcardDecks: 1 } });
+    assert.deepEqual(uploads().map(([, path]) => path), uploadPaths);
+    assert.ok(uploads().every(([, , user]) => user === alice));
+    for (const path of ["/api/notes", "/api/tasks", "/api/study-sessions"]) {
+      assert.equal(uploads().find(([, p]) => p === path)[3].subjectId, "cloud-subjects");
+    }
+    assert.equal(cleanupCount(), 1);
+    assert.deepEqual(fixture.calls.at(-1), ["clearStudyData"]);
+    assert.equal(events.length, 5);
+  } finally {
+    if (oldWindow === undefined) delete globalThis.window;
+    else globalThis.window = oldWindow;
+  }
 });
