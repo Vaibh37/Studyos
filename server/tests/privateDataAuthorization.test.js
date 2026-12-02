@@ -225,6 +225,65 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal(legacyWrite.body.__v, 5);
     await call(alice, revisionPath, "DELETE");
 
+    // A rename can commit the subject and some linked rows before a
+    // different collection fails. Repeating the same name must repair only
+    // stale snapshots, without modifying activity timestamps or revising
+    // already-correct notes (which would create spurious editor conflicts).
+    const beforeName = "Partial rename fixture";
+    const afterName = "Recovered subject name";
+    const partialSubject = await Subject.create({ userId: alice, name: beforeName });
+    const partialPath = "/api/subjects/" + partialSubject._id;
+    const reference = { userId: alice, subjectId: partialSubject._id, subjectName: beforeName };
+    const partialTask = await Task.create({ ...reference, title: "Partial task" });
+    const partialNote = await Note.create({ ...reference, title: "Partial note", content: "Keep this draft" });
+    const freshNote = await Note.create({ ...reference, subjectName: afterName, title: "Already current" });
+    const foreignNote = await Note.create({ ...reference, userId: bob, title: "Unrelated owner" });
+    const partialSession = await StudySession.create({
+      ...reference, plannedMinutes: 1, durationSeconds: 60,
+      startedAt: new Date(Date.now() - 60_000), endedAt: new Date(),
+    });
+
+    const originalNoteUpdate = Note.updateMany;
+    Note.updateMany = async function(filter, ...args) {
+      if (String(filter.subjectId) === String(partialSubject._id)) {
+        throw new Error("Synthetic note snapshot update failure");
+      }
+      return originalNoteUpdate.call(this, filter, ...args);
+    };
+    try {
+      assert.equal((await call(alice, partialPath, "PUT", { name: afterName })).status, 500);
+    } finally { Note.updateMany = originalNoteUpdate; }
+    assert.equal((await Subject.findById(partialSubject._id)).name, afterName);
+    assert.equal((await Task.findById(partialTask._id)).subjectName, afterName);
+    assert.equal((await StudySession.findById(partialSession._id)).subjectName, afterName);
+    assert.equal((await Note.findById(partialNote._id)).subjectName, beforeName);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const repaired = await call(alice, partialPath, "PUT", { name: `  ${afterName}  ` });
+      assert.equal(repaired.status, 200, JSON.stringify(repaired.body));
+      assert.equal(repaired.body.name, afterName);
+      const [taskRow, noteRow, sessionRow, freshRow, foreignRow] = await Promise.all([
+        Task.findById(partialTask._id), Note.findById(partialNote._id),
+        StudySession.findById(partialSession._id), Note.findById(freshNote._id), Note.findById(foreignNote._id),
+      ]);
+      for (const [row, original] of [[taskRow, partialTask], [noteRow, partialNote], [sessionRow, partialSession], [freshRow, freshNote]]) {
+        assert.equal(row.subjectName, afterName);
+        assert.equal(row.updatedAt.toISOString(), original.updatedAt.toISOString());
+      }
+      assert.equal(noteRow.content, partialNote.content);
+      assert.equal(noteRow.__v, partialNote.__v + 1, "only the actual snapshot repair advances revision");
+      assert.equal(freshRow.__v, freshNote.__v, "already-current note does not conflict on retry");
+      assert.equal(foreignRow.subjectName, beforeName);
+      assert.equal(foreignRow.__v, foreignNote.__v);
+    }
+    await Promise.all([
+      Task.deleteOne({ _id: partialTask._id }),
+      Note.deleteMany({ _id: { $in: [partialNote._id, freshNote._id, foreignNote._id] } }),
+      StudySession.deleteOne({ _id: partialSession._id }),
+      Subject.deleteOne({ _id: partialSubject._id }),
+    ]);
+    console.log("PASS partial subject rename recovery preserves note revisions, timestamps and owner scope");
+
     // Imported historical records may not have Mongoose's version field yet.
     const old = await Note.collection.insertOne({ userId: alice, title: "Legacy note", content: "Old baseline" });
     const oldPath = "/api/notes/" + old.insertedId;
