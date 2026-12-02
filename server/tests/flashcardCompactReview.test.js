@@ -114,6 +114,53 @@ test("compact review retains owner and revision isolation, reads and writes one 
     assert.equal(rename.status,200);
     assert.equal(rename.body.cards.length,500);
     assert.equal(rename.body.name,"Renamed");
+    // A stale delete must not erase newer edits/reviews, including another
+    // account's deck with the same public identifier.
+    const deletePath = (deck, overrides = {}) => "/" + deck._id + "?" + new URLSearchParams({
+      expectedRevision: String(deck.revision), expectedCreatedAt: deck.createdAt, ...overrides,
+    });
+    assert.equal((await call(alice, deletePath(final.body), "DELETE")).status, 409);
+    assert.deepEqual((await call(alice, "/large")).body, rename.body);
+    assert.equal((await call(bob, deletePath(old.body), "DELETE")).status, 404);
+    for (const query of ["expectedRevision=3", "expectedCreatedAt=" + encodeURIComponent(rename.body.createdAt),
+      "expectedRevision=3&expectedRevision=3&expectedCreatedAt=" + encodeURIComponent(rename.body.createdAt)]) {
+      assert.equal((await call(alice, "/large?" + query, "DELETE")).status, 400);
+    }
+    for (const invalid of ["-1", "3.0", "3e0", "9007199254740992", ""]) {
+      assert.equal((await call(alice, deletePath(rename.body, { expectedRevision: invalid }), "DELETE")).status, 400);
+    }
+    assert.equal((await call(alice, deletePath(rename.body, { expectedCreatedAt: "not-a-date" }), "DELETE")).status, 400);
+    assert.equal((await call(alice, deletePath(rename.body), "DELETE")).status, 200);
+    assert.equal((await call(alice, deletePath(rename.body), "DELETE")).status, 404);
+    assert.equal((await call(bob, "/large")).body.revision, 0);
+
+    const input = { _id: "reusable", name: "Original" };
+    const original = (await call(alice, "", "POST", input)).body;
+    assert.equal((await call(alice, deletePath(original), "DELETE")).status, 200);
+    // The same starter/migration identifier can be used again at revision zero.
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const replacement = (await call(alice, "", "POST", { ...input, name: "Replacement" })).body;
+    assert.equal(replacement.revision, original.revision);
+    assert.notEqual(replacement.createdAt, original.createdAt);
+    assert.equal((await call(alice, deletePath(original), "DELETE")).status, 409);
+    assert.deepEqual((await call(alice, "/reusable")).body, replacement);
+
+    // Both writes have the same baseline. Exactly one can commit.
+    const [deletion, edit] = await Promise.all([
+      call(alice, deletePath(replacement), "DELETE"),
+      call(alice, "/reusable", "PATCH", { action: "rename", name: "Concurrent edit", revision: 0 }),
+    ]);
+    assert.equal([deletion, edit].filter(r => r.status === 200).length, 1);
+    if (edit.status === 200) {
+      assert.equal(deletion.status, 409);
+      assert.equal((await call(alice, "/reusable")).body.name, "Concurrent edit");
+    } else {
+      assert([404, 409].includes(edit.status));
+      assert.equal((await call(alice, "/reusable")).status, 404);
+    }
+    // Keep older clients and account-wide reset compatible.
+    assert.equal((await call(alice, "/legacy", "DELETE")).status, 200);
+
   } finally {
     if(server.listening) await new Promise(resolve=>server.close(resolve));
     if(opened) { await mongoose.connection.dropDatabase(); await mongoose.disconnect(); }

@@ -3,6 +3,7 @@ import { chaosJourneys } from "./chaos.mjs";
 import { guestDeckStorageJourney } from "./guestDeckStorage.mjs";
 import { scheduledDatesJourney } from "./scheduledDates.mjs";
 import { flashcardLibraryDraftJourney } from "./flashcardLibraryDraft.mjs";
+import { flashcardDeckDeletionJourney } from "./flashcardDeckDeletion.mjs";
 import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
@@ -1296,6 +1297,7 @@ async function journeys() {
   await visible(a.locator(".fc-card-row").first().getByText("In 4d", { exact: true }));
   await assertNoOverflow(a);
   console.log("PASS Japanese starter deck, keyboard review, server scheduling, and reload persistence");
+  await flashcardDeckDeletionJourney({ context: aliceContext, page: a, WEB });
   await go(a, "/app/settings", "Settings");
 
   const customGreeting = label("Alice private greeting");
@@ -2331,6 +2333,16 @@ try {
     await existingGuestOnboardingJourney();
     await flashcardClockJourney();
     await flashcardLibraryDraftJourney({ newPage, WEB });
+    {
+      const { context, page } = await newPage(false);
+      try {
+        await context.addInitScript(() => {
+          localStorage.setItem("studyos_guest_mode", "true");
+          localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+        });
+        await flashcardDeckDeletionJourney({ context, page, WEB, guest: true });
+      } finally { await context.close(); }
+    }
     await guestDeckStorageJourney({ newPage, WEB, root });
     await guestFocusCompletionJourney({ newPage, WEB, root });
     await guestMigrationSnapshotJourney({ newPage, WEB, root });

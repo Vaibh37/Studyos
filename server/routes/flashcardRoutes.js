@@ -98,8 +98,30 @@ router.patch("/:id", wrap(async (req, res) => {
 }));
 
 router.delete("/:id", wrap(async (req, res) => {
-  const removed = await FlashcardDeck.deleteOne(owned(req));
-  if (!removed.deletedCount) return res.status(404).json({ message: "Deck not found." });
+  const query = owned(req);
+  const { expectedRevision, expectedCreatedAt } = req.query;
+  const conditional = expectedRevision !== undefined || expectedCreatedAt !== undefined;
+  const filter = { ...query };
+  if (conditional) {
+    const revision = typeof expectedRevision === "string" ? Number(expectedRevision) : NaN;
+    const createdAt = typeof expectedCreatedAt === "string" ? new Date(expectedCreatedAt) : null;
+    if (typeof expectedRevision !== "string" || !/^(0|[1-9]\d*)$/.test(expectedRevision) ||
+        !Number.isSafeInteger(revision) || !createdAt || !Number.isFinite(createdAt.getTime()) ||
+        createdAt.toISOString() !== expectedCreatedAt) {
+      return res.status(400).json({ message: "Invalid deck deletion precondition." });
+    }
+    filter.revision = revision;
+    filter.createdAt = createdAt;
+  }
+  // Keep older clients compatible, but new confirmations match ownership,
+  // revision and creation timestamp atomically, never a read-then-delete.
+  const removed = await FlashcardDeck.deleteOne(filter);
+  if (!removed.deletedCount) {
+    if (conditional && await FlashcardDeck.exists(query)) {
+      return res.status(409).json({ message: "This deck changed on another device. Refresh and try again." });
+    }
+    return res.status(404).json({ message: "Deck not found." });
+  }
   res.json({ deleted: true });
 }));
 router.delete("/", wrap(async (req, res) => {
