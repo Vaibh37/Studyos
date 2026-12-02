@@ -61,6 +61,7 @@ npm run dev --prefix client
 ```
 
 For authenticated browser journeys, follow
+[the browser test guide](BROWSER-E2E.md) and
 [the isolated browser workflow](../.github/workflows/browser-e2e-shard.yml):
 it uses MongoDB 7, the Firebase Auth emulator, Chromium and pinned test-only
 tools. The [security workflow](../.github/workflows/ip-ban-security-checks.yml)
@@ -76,6 +77,7 @@ Use only disposable resources; some tests perform cleanup writes.
 | Deployment, compatibility, rollback and post-release verification | [Deployment runbook](DEPLOYMENT-RUNBOOK.md) |
 | Incident triage, readiness and scheduled monitoring | [Production monitoring](PRODUCTION-MONITORING.md) |
 | Dependency review and updates | [Dependency maintenance](DEPENDENCY-MAINTENANCE.md) |
+| Data recovery and privacy follow-up | [Privacy and recovery review](PRIVACY-AND-RECOVERY-REVIEW.md) |
 | MongoDB backup/restore mechanics (synthetic CI data only) | [Isolated backup drill](../ops/verify-backup-restore.sh) |
 | Required security and browser checks | [GitHub Actions](https://github.com/Vaibh37/Studyos/actions) |
 
@@ -102,7 +104,8 @@ Before claiming disaster recovery is ready:
   including frequency, retention, encryption and restricted access.
 - Establish a separate recovery plan for Firebase identities/configuration,
   R2 objects/metadata and DNS/provider configuration. Preserve identity and
-  object relationships with database records; verify consistency.
+  object relationships with database records; verify consistency and reconcile
+  prior account deletions before any live restore.
 - Choose recovery-point and recovery-time targets based on actual requirements
   and supported backup capabilities. Do not assume a free provider plan has
   snapshots or point-in-time restore.
