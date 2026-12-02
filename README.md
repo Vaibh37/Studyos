@@ -534,9 +534,11 @@ Studyos/
 
 ## Local Development
 
+See [reproducible local development](docs/LOCAL-DEVELOPMENT.md) for the safe setup command, environment templates, and isolated service configuration.
+
 ### Prerequisites
 
-- Node.js 20.19 or later
+- Node.js 24.x
 - npm
 - Git
 - MongoDB configuration
