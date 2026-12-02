@@ -457,9 +457,39 @@ test("removing one of two group members immediately revokes all live sockets and
       outsiderUid, "DELETE")).status, 403);
     assert.equal(members()?.size, 3);
 
-    const kicked = await api("/api/groups/" + groupId + "/members/" + memberUid,
-      ownerUid, "DELETE");
-    assert.equal(kicked.status, 200, await kicked.text());
+    // Hold both requests after they read the same membership, before either
+    // deletion. The database must decide which one can change memberCount.
+    async function raceMembershipDeletes(membershipId, requests) {
+      const originalDelete = GroupMember.deleteOne;
+      let arrivals = 0;
+      let release, fail;
+      const gate = new Promise((resolve, reject) => { release = resolve; fail = reject; });
+      let timer;
+      GroupMember.deleteOne = async function(filter, ...rest) {
+        if (String(filter._id) === String(membershipId)) {
+          if (++arrivals === 2) release();
+          else timer = setTimeout(() => fail(new Error("Second membership delete did not arrive")), 3000);
+          await gate;
+        }
+        return originalDelete.call(this, filter, ...rest);
+      };
+      try {
+        const responses = await Promise.all(requests.map(send => send()));
+        assert.equal(arrivals, 2);
+        assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+        await Promise.all(responses.map(response => response.json()));
+      } finally {
+        clearTimeout(timer);
+        GroupMember.deleteOne = originalDelete;
+      }
+    }
+
+    const membership = await GroupMember.findOne({ groupId, userId: memberUid });
+    const kick = () => api("/api/groups/" + groupId + "/members/" + memberUid, ownerUid, "DELETE");
+    const leave = () => api("/api/groups/" + groupId + "/leave", memberUid, "DELETE");
+    await raceMembershipDeletes(membership._id, [kick, leave]);
+    assert.equal((await Group.findById(groupId)).memberCount, 1);
+    assert.equal(await GroupMember.countDocuments({ groupId }), 1);
 
     // Two live tabs/devices of the removed member are both immediately evicted,
     // while the owner's live subscription and socket connections stay intact.
@@ -495,6 +525,41 @@ test("removing one of two group members immediately revokes all live sockets and
     assert.equal((await api("/api/groups/" + groupId + "/messages", memberUid)).status, 403);
     assert.equal((await api(bundledPath, memberUid)).status, 403);
     assert.equal((await api("/api/groups/" + groupId + "/messages", ownerUid)).status, 200);
+
+    // Repeated leaves and repeated kicks must be safe independently, too.
+    for (const send of [leave, kick]) {
+      const retryMember = await GroupMember.create({ groupId, userId: memberUid, role: "member" });
+      await Group.updateOne({ _id: groupId }, { $set: { memberCount: 2 } });
+      await raceMembershipDeletes(retryMember._id, [send, send]);
+      assert.equal((await Group.findById(groupId)).memberCount, 1);
+      assert.equal(await GroupMember.countDocuments({ groupId }), 1);
+    }
+
+    // An admin can remove regular members, but not a target promoted after
+    // the permission check and before the conditional database write.
+    await GroupMember.create({ groupId, userId: outsiderUid, role: "admin" });
+    const promoted = await GroupMember.create({ groupId, userId: memberUid, role: "member" });
+    await Group.updateOne({ _id: groupId }, { $set: { memberCount: 3 } });
+    const originalDelete = GroupMember.deleteOne;
+    let intercepted = false;
+    GroupMember.deleteOne = async function(filter, ...rest) {
+      if (String(filter._id) === String(promoted._id)) {
+        intercepted = true;
+        await GroupMember.updateOne({ _id: promoted._id }, { $set: { role: "admin" } });
+      }
+      return originalDelete.call(this, filter, ...rest);
+    };
+    try {
+      const response = await api("/api/groups/" + groupId + "/members/" + memberUid, outsiderUid, "DELETE");
+      assert.equal(response.status, 409, await response.text());
+      assert.equal(intercepted, true);
+      assert.equal((await GroupMember.findById(promoted._id)).role, "admin");
+      assert.equal((await Group.findById(groupId)).memberCount, 3);
+      assert.equal(await GroupMember.countDocuments({ groupId }), 3);
+    } finally {
+      GroupMember.deleteOne = originalDelete;
+    }
+    console.log("PASS concurrent group kicks/leaves decrement once and admin promotion blocks stale removal");
   } finally {
     for (const client of clients) client.disconnect();
     await new Promise((resolve) => io.close(resolve));
