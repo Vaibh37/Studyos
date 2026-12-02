@@ -167,9 +167,6 @@ router.put(
         });
       }
 
-      const oldName =
-        subject.name;
-
       const {
         name,
         code,
@@ -255,9 +252,10 @@ router.put(
       // PROPAGATE NAME CHANGE
       // ===================================================
 
-      const nameChanged =
-        oldName !==
-        subject.name;
+      // Reconcile whenever the request supplies a name, even if the
+      // Subject row already has it. A previous rename may have committed
+      // that row but failed while updating some of its linked records.
+      const syncName = name !== undefined;
 
       let renamedReferences = {
         tasks: 0,
@@ -266,26 +264,22 @@ router.put(
       };
 
       if (
-        nameChanged
+        syncName
       ) {
-        const [
-          taskResult,
-          noteResult,
-          sessionResult,
-        ] =
-          await Promise.all([
+        // Only repair stale snapshots. In particular, repeating the same
+        // request must not advance the revision of already-current notes.
+        const staleReferences = {
+          userId: req.user.uid,
+          subjectId: subject._id,
+          subjectName: { $ne: subject.name },
+        };
+        const results = await Promise.allSettled([
             // -----------------------------------------------
             // TASKS
             // -----------------------------------------------
 
             Task.updateMany(
-              {
-                userId:
-                  req.user.uid,
-
-                subjectId:
-                  subject._id,
-              },
+              staleReferences,
               {
                 $set: {
                   subjectName:
@@ -303,13 +297,7 @@ router.put(
             // -----------------------------------------------
 
             Note.updateMany(
-              {
-                userId:
-                  req.user.uid,
-
-                subjectId:
-                  subject._id,
-              },
+              staleReferences,
               {
                 $set: {
                   subjectName:
@@ -328,13 +316,7 @@ router.put(
             // -----------------------------------------------
 
             StudySession.updateMany(
-              {
-                userId:
-                  req.user.uid,
-
-                subjectId:
-                  subject._id,
-              },
+              staleReferences,
               {
                 $set: {
                   subjectName:
@@ -347,6 +329,12 @@ router.put(
               }
             ),
           ]);
+
+        // Await all writes on failure as well, so a retry can't race with a
+        // still-running update from the failed request.
+        const failed = results.find(result => result.status === "rejected");
+        if (failed) throw failed.reason;
+        const [taskResult, noteResult, sessionResult] = results.map(result => result.value);
 
         renamedReferences = {
           tasks:
@@ -375,7 +363,7 @@ router.put(
       );
 
       if (
-        nameChanged
+        syncName
       ) {
         console.info("Subject references updated", renamedReferences);
       }
