@@ -313,6 +313,32 @@ const putNormalRecord = (db, storeName, value) =>
     if (storeName === DECK_STORE) writeDeckSummary(tx.objectStore(DECK_SUMMARIES), value);
   }, value);
 
+// Tabs can restore the same Focus run. Serialize the lookup and insert so
+// the first committed completion wins and every retry receives that record.
+async function saveStudySessionOnce(value) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("studySessions", "readwrite");
+    const store = tx.objectStore("studySessions");
+    let result, failure;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure || tx.error || new Error("Guest storage transaction was cancelled. Try again."));
+    tx.onerror = () => reject(failure || tx.error || new Error("Could not save guest data."));
+    try {
+      const get = store.get(value._id);
+      get.onsuccess = () => {
+        try {
+          result = get.result || value;
+          if (!get.result) store.add(value);
+        } catch (error) { failure = error; tx.abort(); }
+      };
+    } catch (error) {
+      failure = error;
+      tx.abort();
+    }
+  });
+}
+
 // =========================================================
 // UPDATE SUBJECT + PROPAGATE NAME
 //
@@ -941,6 +967,7 @@ export const localDb = {
   remove,
   clear,
   clearStudyData,
+  saveStudySessionOnce,
   mutateFlashcardDeck,
   getFlashcardDeckSummaries,
 };

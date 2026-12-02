@@ -51,10 +51,6 @@ export const createStudySession =
           .toISOString();
 
       const id = sessionData.runId ? `focus:${sessionData.runId}` : createLocalId();
-      if (sessionData.runId) {
-        const existing = await localDb.getOne("studySessions", id);
-        if (existing) return existing;
-      }
       const newSession = {
         _id: id,
 
@@ -90,6 +86,10 @@ export const createStudySession =
         updatedAt:
           now,
       };
+
+      if (sessionData.runId) {
+        return localDb.saveStudySessionOnce(newSession);
+      }
 
       await localDb.put(
         "studySessions",
