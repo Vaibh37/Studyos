@@ -596,43 +596,21 @@ function Subjects() {
         if (
           isGuest
         ) {
-          const now =
-            new Date()
-              .toISOString();
-
-          savedSubject =
-            editingSubject
-              ? {
-                  ...editingSubject,
-                  ...subjectData,
-
-                  _id:
-                    editingSubject._id,
-
-                  createdAt:
-                    editingSubject.createdAt ||
-                    now,
-
-                  updatedAt:
-                    now,
-                }
-              : {
-                  _id:
-                    createLocalId(),
-
-                  ...subjectData,
-
-                  createdAt:
-                    now,
-
-                  updatedAt:
-                    now,
-                };
-
-          await localDb.put(
-            "subjects",
-            savedSubject
-          );
+          if (editingSubject) {
+            savedSubject = await localDb.updateSubjectIfUnchanged(
+              editingSubject,
+              subjectData
+            );
+          } else {
+            const now = new Date().toISOString();
+            savedSubject = {
+              _id: createLocalId(),
+              ...subjectData,
+              createdAt: now,
+              updatedAt: now,
+            };
+            await localDb.put("subjects", savedSubject);
+          }
         } else {
           savedSubject =
             await apiRequest(

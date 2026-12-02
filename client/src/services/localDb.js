@@ -555,241 +555,69 @@ async function updateNoteIfUnchanged(original, changes) {
 // as if its content was edited just now.
 // =========================================================
 
-const putSubject =
-  async (
-    db,
-    value
-  ) => {
-    return new Promise(
-      (
-        resolve,
-        reject
-      ) => {
-        const transaction =
-          db.transaction(
-            [
-              "subjects",
-              "tasks",
-              "notes",
-              "studySessions",
-            ],
-            "readwrite"
-          );
+const putSubject = async (db, value, original) => {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["subjects", "tasks", "notes", "studySessions"], "readwrite");
+    const subjectStore = tx.objectStore("subjects");
+    let result, failure;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure || tx.error || new Error("Guest storage transaction was cancelled. Try again."));
+    tx.onerror = () => reject(failure || tx.error || new Error("Failed to save subject."));
+    const abort = error => { failure = error; tx.abort(); };
 
-        const subjectStore =
-          transaction.objectStore(
-            "subjects"
-          );
+    // A stale form must not upsert a deleted subject or propagate an obsolete
+    // name. Check the opened snapshot inside the same transaction as all
+    // linked writes, including for legacy subjects without timestamps.
+    const request = subjectStore.get(value._id);
+    request.onsuccess = () => {
+      try {
+        const current = request.result;
+        if (original) {
+          if (!current) {
+            abort(Object.assign(new Error("This subject was deleted in another tab. Close the form and refresh subjects."), { status: 404 }));
+            return;
+          }
+          if (["name", "code", "description", "color", "createdAt", "updatedAt"].some(
+            field => current[field] !== original[field]
+          )) {
+            abort(Object.assign(new Error("This subject changed in another tab. Close the form, refresh subjects and reopen it to review the latest changes."), { status: 409 }));
+            return;
+          }
+          const now = new Date().toISOString();
+          result = { ...current, ...value, _id: current._id, createdAt: current.createdAt || now, updatedAt: now };
+        } else {
+          // Imports and new subjects retain the existing unconditional put.
+          result = value;
+        }
+        subjectStore.put(result);
+        if (!current || (current.name || "") === (result.name || "")) return;
 
-        let settled =
-          false;
-
-        // ===================================================
-        // COMPLETE
-        // ===================================================
-
-        transaction.oncomplete =
-          () => {
-            if (
-              settled
-            ) {
-              return;
-            }
-
-            settled =
-              true;
-
-            resolve(
-              value
-            );
-          };
-
-        // ===================================================
-        // ERROR
-        // ===================================================
-
-        const fail =
-          (
-            error
-          ) => {
-            if (
-              settled
-            ) {
-              return;
-            }
-
-            settled =
-              true;
-
-            reject(
-              error ||
-                transaction.error ||
-                new Error(
-                  "Failed to save subject"
-                )
-            );
-          };
-
-        transaction.onerror =
-          () => {
-            fail(
-              transaction.error
-            );
-          };
-
-        transaction.onabort =
-          () => {
-            fail(
-              transaction.error
-            );
-          };
-
-        // ===================================================
-        // CHECK EXISTING SUBJECT
-        // ===================================================
-
-        const existingRequest =
-          subjectStore.get(
-            value._id
-          );
-
-        existingRequest.onerror =
-          () => {
+        // A subject rename does not edit the content or timestamps of its
+        // linked records. IndexedDB commits all four stores together.
+        const targetId = String(result._id);
+        for (const storeName of ["tasks", "notes", "studySessions"]) {
+          const cursorRequest = tx.objectStore(storeName).openCursor();
+          cursorRequest.onsuccess = () => {
             try {
-              transaction.abort();
-            } catch {
-              // Already aborting.
-            }
+              const cursor = cursorRequest.result;
+              if (!cursor) return;
+              const record = cursor.value;
+              if (getSubjectId(record?.subjectId) === targetId) {
+                cursor.update({ ...record, subjectName: result.name || "" });
+              }
+              cursor.continue();
+            } catch (error) { abort(error); }
           };
+        }
+      } catch (error) { abort(error); }
+    };
+  });
+};
 
-        existingRequest.onsuccess =
-          () => {
-            const existing =
-              existingRequest.result ||
-              null;
-
-            const oldName =
-              existing?.name ||
-              "";
-
-            const newName =
-              value?.name ||
-              "";
-
-            const nameChanged =
-              Boolean(
-                existing
-              ) &&
-              oldName !==
-                newName;
-
-            // ===============================================
-            // SAVE SUBJECT
-            // ===============================================
-
-            subjectStore.put(
-              value
-            );
-
-            // ===============================================
-            // NEW SUBJECT OR SAME NAME
-            // ===============================================
-
-            if (
-              !nameChanged
-            ) {
-              return;
-            }
-
-            const targetId =
-              String(
-                value._id
-              );
-
-            // ===============================================
-            // PROPAGATION HELPER
-            // ===============================================
-
-            const propagateName =
-              (
-                storeName
-              ) => {
-                const store =
-                  transaction.objectStore(
-                    storeName
-                  );
-
-                const cursorRequest =
-                  store.openCursor();
-
-                cursorRequest.onerror =
-                  () => {
-                    try {
-                      transaction.abort();
-                    } catch {
-                      // Already aborting.
-                    }
-                  };
-
-                cursorRequest.onsuccess =
-                  () => {
-                    const cursor =
-                      cursorRequest.result;
-
-                    if (
-                      !cursor
-                    ) {
-                      return;
-                    }
-
-                    const record =
-                      cursor.value;
-
-                    if (
-                      getSubjectId(
-                        record?.subjectId
-                      ) ===
-                      targetId
-                    ) {
-                      cursor.update({
-                        ...record,
-
-                        subjectName:
-                          newName,
-                      });
-                    }
-
-                    cursor.continue();
-                  };
-              };
-
-            // ===============================================
-            // TASKS
-            // ===============================================
-
-            propagateName(
-              "tasks"
-            );
-
-            // ===============================================
-            // NOTES
-            // ===============================================
-
-            propagateName(
-              "notes"
-            );
-
-            // ===============================================
-            // FOCUS HISTORY
-            // ===============================================
-
-            propagateName(
-              "studySessions"
-            );
-          };
-      }
-    );
-  };
+async function updateSubjectIfUnchanged(original, changes) {
+  const db = await openDb();
+  return putSubject(db, { ...changes, _id: original._id }, original);
+}
 
 // =========================================================
 // PUT
@@ -1195,6 +1023,7 @@ export const localDb = {
   updateTask,
   updateCalendarEventIfUnchanged,
   updateNoteIfUnchanged,
+  updateSubjectIfUnchanged,
   mutateFlashcardDeck,
   deleteFlashcardDeckIfUnchanged,
   getFlashcardDeckSummaries,
