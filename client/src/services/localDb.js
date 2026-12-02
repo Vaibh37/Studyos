@@ -339,6 +339,56 @@ async function saveStudySessionOnce(value) {
   });
 }
 
+// Existing tasks must be patched against the committed row, not a possibly
+// stale UI snapshot. A concurrent delete must never turn into an upsert.
+async function updateTask(id, changes) {
+  const db = await openDb();
+  const changeSubject = changes.subjectId !== undefined;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(changeSubject ? ["tasks", "subjects"] : "tasks", "readwrite");
+    const store = tx.objectStore("tasks");
+    let result, failure;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure || tx.error || new Error("Guest storage transaction was cancelled. Try again."));
+    tx.onerror = () => reject(failure || tx.error || new Error("Could not update guest task."));
+    const abort = error => { failure = error; tx.abort(); };
+    try {
+      const get = store.get(id);
+      get.onsuccess = () => {
+        try {
+          const current = get.result;
+          if (!current) {
+            abort(Object.assign(new Error("This task no longer exists."), { status: 404 }));
+            return;
+          }
+          const save = subject => {
+            try {
+              const now = new Date().toISOString();
+              result = { ...current, ...changes, _id: current._id, updatedAt: now };
+              if (changeSubject) {
+                result.subjectId = subject?._id || null;
+                result.subjectName = subject?.name || "";
+              }
+              if ((changes.dueDate !== undefined || changes.dueTime !== undefined) && !result.dueDate) {
+                result.dueTime = "";
+              }
+              if (changes.completed !== undefined) {
+                result.completedAt = changes.completed ? current.completedAt || now : null;
+              }
+              store.put(result);
+            } catch (error) { abort(error); }
+          };
+          const subjectId = changeSubject ? getSubjectId(changes.subjectId) : "";
+          if (subjectId) {
+            const subject = tx.objectStore("subjects").get(subjectId);
+            subject.onsuccess = () => save(subject.result);
+          } else save(null);
+        } catch (error) { abort(error); }
+      };
+    } catch (error) { abort(error); }
+  });
+}
+
 // =========================================================
 // UPDATE SUBJECT + PROPAGATE NAME
 //
@@ -968,6 +1018,7 @@ export const localDb = {
   clear,
   clearStudyData,
   saveStudySessionOnce,
+  updateTask,
   mutateFlashcardDeck,
   getFlashcardDeckSummaries,
 };
