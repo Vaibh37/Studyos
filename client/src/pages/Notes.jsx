@@ -321,6 +321,39 @@ export default function Notes() {
       content !== (selectedNote.content || "") ||
       subjectId !== idOf(selectedNote.subjectId));
 
+  // A 409 is a known conflict, not an uncertain write. Read the current
+  // server version directly and keep the in-memory editor draft intact.
+  // Autosave stays disabled until the user explicitly saves or discards it.
+  const loadConflictingVersion = async (originalNote) => {
+    const latest = await apiRequest(`/api/notes/${originalNote._id}`, { cache: "no-store" });
+    if (!latest || idOf(latest._id) !== idOf(originalNote._id)) {
+      throw new Error("The latest note could not be verified.");
+    }
+
+    setNotes(current => current.map(note =>
+      idOf(note._id) === idOf(latest._id) ? latest : note
+    ));
+    const recovered = selectNote(latest);
+    if (recovered) setDraftRecovery({ conflict: true });
+    setError("");
+  };
+
+  const retryConflictingVersion = async () => {
+    if (!selectedNote || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await loadConflictingVersion(selectedNote);
+    } catch (failure) {
+      setError(failure?.status === 404
+        ? "This note no longer exists on the server. Copy your draft before leaving."
+        : "Could not load the latest saved note. Your draft is still here. Try reloading the saved version.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
   const saveNote = async ({
     pinned,
     silent = false,
@@ -332,6 +365,11 @@ export default function Notes() {
       creating ||
       deleting
     ) return false;
+
+    if (draftRecovery?.needsRefresh) {
+      setError("Reload the latest saved version before resolving this conflict.");
+      return false;
+    }
 
     if (draftRecovery && silent) {
       setError("Review the recovered draft and save it, or discard the draft to use the saved note.");
@@ -379,7 +417,7 @@ export default function Notes() {
           `/api/notes/${selectedNote._id}`,
           {
             method: "PUT",
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ ...payload, expectedRevision: originalNote.__v ?? 0 }),
           }
         );
       }
@@ -420,6 +458,19 @@ export default function Notes() {
 
       return unchanged;
     } catch (failure) {
+      if (!isGuest && failure?.status === 409) {
+        try {
+          await loadConflictingVersion(originalNote);
+        } catch (loadFailure) {
+          // Never offer discard/overwrite against a stale baseline when we
+          // couldn't retrieve the version that caused the conflict.
+          setDraftRecovery({ conflict: true, needsRefresh: true });
+          setError(loadFailure?.status === 404
+            ? "This note no longer exists on the server. Copy your draft before leaving."
+            : "Could not load the latest saved note. Your draft is still here. Try reloading the saved version.");
+        }
+        return false;
+      }
       console.error("Saving note failed", failure);
       // Keep failed/uncertain writes visible for explicit recovery.
       setDraftRecovery({ conflict: false });
@@ -1076,10 +1127,14 @@ export default function Notes() {
 
                   {draftRecovery && (
                     <div className="n3-recovered-draft" role="status">
-                      <span>{draftRecovery.conflict
-                        ? "This note changed since you last edited it. Saving will keep your recovered version."
-                        : "Your unsaved draft was recovered. Save when you’re ready."}</span>
-                      <button type="button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard draft</button>
+                      <span>{draftRecovery.needsRefresh
+                        ? "This note changed on another device or tab. Reload the saved version to resolve the conflict."
+                        : draftRecovery.conflict
+                          ? "This note changed since you last edited it. Saving will replace the latest saved version with your draft."
+                          : "Your unsaved draft was recovered. Save when you’re ready."}</span>
+                      {draftRecovery.needsRefresh
+                        ? <button type="button" onClick={retryConflictingVersion} disabled={saving}>Reload saved version</button>
+                        : <button type="button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard draft</button>}
                     </div>
                   )}
                   <RecoveryBoundary key={idOf(selectedNote._id)} fallback={() => (
@@ -1116,7 +1171,7 @@ export default function Notes() {
                   type="button"
                   className="n3-save"
                   onClick={() => saveNote()}
-                  disabled={!dirty || saving}
+                  disabled={!dirty || saving || draftRecovery?.needsRefresh}
                 >
                   <Save size={17} />
 

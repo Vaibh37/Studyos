@@ -181,6 +181,60 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
       title: "stolen subject", subjectId,
     })).status, 404);
 
+    // Two tabs read the same revision. Exactly one can commit; a stale
+    // request must not silently replace the winning note, even for pin-only
+    // edits. The conflict contains no other user's data.
+    const revisionSubject = await call(alice, "/api/subjects", "POST", { name: "Revision fixture" });
+    assert.equal(revisionSubject.status, 201);
+    const revisionNote = await call(alice, "/api/notes", "POST", {
+      title: "Concurrent note", content: "Shared baseline", subjectId: revisionSubject.body._id,
+    });
+    assert.equal(revisionNote.status, 201);
+    assert.equal(revisionNote.body.__v, 0);
+    const revisionPath = "/api/notes/" + revisionNote.body._id;
+    const writes = await Promise.all(["Tab A content", "Tab B content"].map(content =>
+      call(alice, revisionPath, "PUT", { content, expectedRevision: 0 })
+    ));
+    assert.deepEqual(writes.map(result => result.status).sort(), [200, 409]);
+    const winner = writes.find(result => result.status === 200).body;
+    assert.equal(winner.__v, 1);
+    assert.equal((await call(alice, revisionPath)).body.content, winner.content);
+    assert.equal((await call(alice, revisionPath, "PUT", { pinned: true, expectedRevision: 0 })).status, 409);
+    for (const expectedRevision of [-1, 1.5, "1", null, { $ne: 1 }]) {
+      assert.equal((await call(alice, revisionPath, "PUT", { content: "Invalid", expectedRevision })).status, 400);
+    }
+    assert.equal((await call(bob, revisionPath, "PUT", { content: "Stolen", expectedRevision: 1 })).status, 404);
+    const retry = await call(alice, revisionPath, "PUT", { content: "Explicit resolution", expectedRevision: winner.__v });
+    assert.equal(retry.status, 200);
+    assert.equal(retry.body.__v, 2);
+
+    const subjectPath = "/api/subjects/" + revisionSubject.body._id;
+    assert.equal((await call(alice, subjectPath, "PUT", { name: "Renamed revision fixture" })).status, 200);
+    const renamed = (await call(alice, revisionPath)).body;
+    assert.equal(renamed.subjectName, "Renamed revision fixture");
+    assert.equal(renamed.__v, 3);
+    assert.equal((await call(alice, revisionPath, "PUT", { content: "Stale subject", expectedRevision: 2 })).status, 409);
+    assert.equal((await call(alice, subjectPath, "DELETE")).status, 200);
+    const detached = (await call(alice, revisionPath)).body;
+    assert.equal(detached.subjectId, null);
+    assert.equal(detached.__v, 4);
+    assert.equal((await call(alice, revisionPath, "PUT", { content: "Stale subject", expectedRevision: 3 })).status, 409);
+    // An older client can still save without a revision precondition.
+    const legacyWrite = await call(alice, revisionPath, "PUT", { content: "Old client" });
+    assert.equal(legacyWrite.status, 200);
+    assert.equal(legacyWrite.body.__v, 5);
+    await call(alice, revisionPath, "DELETE");
+
+    // Imported historical records may not have Mongoose's version field yet.
+    const old = await Note.collection.insertOne({ userId: alice, title: "Legacy note", content: "Old baseline" });
+    const oldPath = "/api/notes/" + old.insertedId;
+    const legacyResults = await Promise.all(["First", "Second"].map(content =>
+      call(alice, oldPath, "PUT", { content, expectedRevision: 0 })
+    ));
+    assert.deepEqual(legacyResults.map(result => result.status).sort(), [200, 409]);
+    assert.equal(legacyResults.find(result => result.status === 200).body.__v, 1);
+    await call(alice, oldPath, "DELETE");
+
     const createdTask = await call(alice, "/api/tasks", "POST", {
       title: "literal .* task", priority: "medium",
       subjectId, userId: bob,

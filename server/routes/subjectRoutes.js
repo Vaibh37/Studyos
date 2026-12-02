@@ -315,6 +315,7 @@ router.put(
                   subjectName:
                     subject.name,
                 },
+                $inc: { __v: 1 },
               },
               {
                 timestamps:
@@ -498,6 +499,7 @@ router.delete(
                 subjectName:
                   "",
               },
+              $inc: { __v: 1 },
             },
             {
               timestamps:

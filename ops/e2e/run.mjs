@@ -1348,6 +1348,78 @@ async function journeys() {
   await absent(secondTile);
   console.log("PASS rich note creation, editing, reload and save-before-switch");
 
+  // Two authenticated browser contexts edit the same note. The stale tab's
+  // autosave must stop with a 409, keep its unsaved content, and leave the
+  // latest server content intact until the user deliberately resolves it.
+  await firstTile.click();
+  await visible(noteEditor.getByText(switchBody, { exact: true }));
+  const peerNote = await newPage();
+  try {
+    await emailForm(peerNote.page, alice, false);
+    await go(peerNote.page, "/app/notes", "Notes");
+    const peerTile = peerNote.page.locator(".n3-tile").filter({ hasText: changedNote });
+    await peerTile.click();
+    const peerEditor = peerNote.page.locator('[contenteditable="true"][aria-label="Note content"]');
+    await visible(peerEditor.getByText(switchBody, { exact: true }));
+
+    const peerBody = label("Saved in another tab");
+    await saveNote(peerNote.page, changedNote, peerBody);
+    let conflict = a.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.origin === API && /^\/api\/notes\/[^/]+$/.test(url.pathname) &&
+        response.request().method() === "PUT" && response.status() === 409;
+    });
+    const localDraft = label("Unsaved competing draft");
+    await noteEditor.fill(localDraft);
+    await conflict;
+    const recovery = a.locator(".n3-recovered-draft");
+    await visible(recovery.getByText(/changed since you last edited/));
+    await visible(noteEditor.getByText(localDraft, { exact: true }));
+    await visible(peerEditor.getByText(peerBody, { exact: true }));
+    // Discard must restore the fetched winning revision, not the original
+    // stale baseline. It must not send another write.
+    await button(recovery, "Discard draft").click();
+    await button(a.getByRole("alertdialog", { name: "Discard unsaved draft?" }), "Discard draft").click();
+    await visible(noteEditor.getByText(peerBody, { exact: true }));
+    await absent(recovery);
+
+    const nextPeerBody = label("Second tab latest revision");
+    await saveNote(peerNote.page, changedNote, nextPeerBody);
+    conflict = a.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.origin === API && /^\/api\/notes\/[^/]+$/.test(url.pathname) &&
+        response.request().method() === "PUT" && response.status() === 409;
+    });
+    const resolvedDraft = label("Explicitly resolved draft");
+    // If the conflict's recovery GET also fails, the draft stays visible
+    // and the destructive discard/overwrite controls wait for a fresh read.
+    const noteDetailRoute = API + "/api/notes/*";
+    const blockLatest = route => route.request().method() === "GET"
+      ? route.abort("internetdisconnected") : route.fallback();
+    await a.route(noteDetailRoute, blockLatest);
+    try {
+      await noteEditor.fill(resolvedDraft);
+      await conflict;
+      await visible(button(recovery, "Reload saved version"));
+      assert.equal(await button(a, "Save note").isDisabled(), true);
+      await visible(noteEditor.getByText(resolvedDraft, { exact: true }));
+    } finally {
+      await a.unroute(noteDetailRoute, blockLatest);
+    }
+    await button(recovery, "Reload saved version").click();
+    await visible(recovery.getByText(/changed since you last edited/));
+    await visible(noteEditor.getByText(resolvedDraft, { exact: true }));
+    const resolution = await responseFor(a, "PUT", /^\/api\/notes\/[^/]+$/, () => button(a, "Save note").click());
+    assert.equal((await resolution.json()).content.trim(), resolvedDraft);
+    await absent(recovery);
+    await peerNote.page.reload({ waitUntil: "domcontentloaded" });
+    await visible(peerEditor.getByText(resolvedDraft, { exact: true }));
+    console.log("PASS multi-tab note conflicts preserve drafts, discard to latest, and allow explicit revisioned save");
+  } finally {
+    await peerNote.context.close();
+  }
+
+
   // Both analytics pages need note counts/links, never the rich note content.
   for (const [path, heading] of [["/app/progress", "Progress"], ["/app/subjects", "Subjects"]]) {
     const summary = await responseFor(a, "GET", /^\/api\/notes$/, () => go(a, path, heading));
