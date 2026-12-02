@@ -389,6 +389,54 @@ async function updateTask(id, changes) {
   });
 }
 
+// Compare the actual persisted editor fields instead of relying on timestamps
+// or version metadata that older guest notes/tabs may not have. The check,
+// subject lookup and write must share one transaction.
+async function updateNoteIfUnchanged(original, changes) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["notes", "subjects"], "readwrite");
+    const store = tx.objectStore("notes");
+    let result, failure;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure || tx.error || new Error("Guest storage transaction was cancelled. Try again."));
+    tx.onerror = () => reject(failure || tx.error || new Error("Could not update guest note."));
+    const abort = error => { failure = error; tx.abort(); };
+    try {
+      const read = store.get(original._id);
+      read.onsuccess = () => {
+        try {
+          const current = read.result;
+          if (!current) {
+            abort(Object.assign(new Error("This note no longer exists."), { status: 404 }));
+            return;
+          }
+          if ((current.title || "") !== (original.title || "") ||
+              (current.content || "") !== (original.content || "") ||
+              getSubjectId(current.subjectId) !== getSubjectId(original.subjectId) ||
+              Boolean(current.pinned) !== Boolean(original.pinned)) {
+            abort(Object.assign(new Error("This note changed in another tab."), { status: 409 }));
+            return;
+          }
+          const save = subject => {
+            try {
+              result = { ...current, ...changes, _id: current._id,
+                subjectId: subject?._id || null, subjectName: subject?.name || "",
+                updatedAt: new Date().toISOString() };
+              store.put(result);
+            } catch (error) { abort(error); }
+          };
+          const subjectId = getSubjectId(changes.subjectId);
+          if (subjectId) {
+            const subject = tx.objectStore("subjects").get(subjectId);
+            subject.onsuccess = () => save(subject.result);
+          } else save(null);
+        } catch (error) { abort(error); }
+      };
+    } catch (error) { abort(error); }
+  });
+}
+
 // =========================================================
 // UPDATE SUBJECT + PROPAGATE NAME
 //
@@ -1019,6 +1067,7 @@ export const localDb = {
   clearStudyData,
   saveStudySessionOnce,
   updateTask,
+  updateNoteIfUnchanged,
   mutateFlashcardDeck,
   getFlashcardDeckSummaries,
 };
