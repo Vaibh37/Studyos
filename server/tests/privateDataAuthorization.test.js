@@ -208,14 +208,27 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal(retry.status, 200);
     assert.equal(retry.body.__v, 2);
 
+    const revisionTask = await Task.create({
+      userId: alice, subjectId: revisionSubject.body._id, subjectName: revisionSubject.body.name, title: "Linked task",
+    });
     const subjectPath = "/api/subjects/" + revisionSubject.body._id;
     assert.equal((await call(alice, subjectPath, "PUT", { name: "Renamed revision fixture" })).status, 200);
     const renamed = (await call(alice, revisionPath)).body;
+    const renamedTask = await Task.findById(revisionTask._id).lean();
+    assert.equal(renamedTask.__v, revisionTask.__v + 1);
+    assert.equal(renamedTask.subjectName, "Renamed revision fixture");
+    assert.equal(renamedTask.updatedAt.toISOString(), revisionTask.updatedAt.toISOString());
     assert.equal(renamed.subjectName, "Renamed revision fixture");
     assert.equal(renamed.__v, 3);
     assert.equal((await call(alice, revisionPath, "PUT", { content: "Stale subject", expectedRevision: 2 })).status, 409);
     assert.equal((await call(alice, subjectPath, "DELETE")).status, 200);
     const detached = (await call(alice, revisionPath)).body;
+    const detachedTask = await Task.findById(revisionTask._id).lean();
+    assert.equal(detachedTask.__v, revisionTask.__v + 2);
+    assert.equal(detachedTask.subjectId, null);
+    assert.equal(detachedTask.subjectName, "");
+    assert.equal(detachedTask.updatedAt.toISOString(), revisionTask.updatedAt.toISOString());
+    await Task.deleteOne({ _id: revisionTask._id });
     assert.equal(detached.subjectId, null);
     assert.equal(detached.__v, 4);
     assert.equal((await call(alice, revisionPath, "PUT", { content: "Stale subject", expectedRevision: 3 })).status, 409);
@@ -272,6 +285,7 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
       }
       assert.equal(noteRow.content, partialNote.content);
       assert.equal(noteRow.__v, partialNote.__v + 1, "only the actual snapshot repair advances revision");
+      assert.equal(taskRow.__v, partialTask.__v + 1, "retry must not advance an already-current task revision");
       assert.equal(freshRow.__v, freshNote.__v, "already-current note does not conflict on retry");
       assert.equal(foreignRow.subjectName, beforeName);
       assert.equal(foreignRow.__v, foreignNote.__v);
