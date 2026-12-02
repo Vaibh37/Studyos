@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chaosJourneys } from "./chaos.mjs";
 import { guestDeckStorageJourney } from "./guestDeckStorage.mjs";
 import { scheduledDatesJourney } from "./scheduledDates.mjs";
+import { flashcardLibraryDraftJourney } from "./flashcardLibraryDraft.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -2063,6 +2064,7 @@ try {
   await onboardingJourney();
   await existingGuestOnboardingJourney();
   await flashcardClockJourney();
+  await flashcardLibraryDraftJourney({ newPage, WEB });
   await guestDeckStorageJourney({ newPage, WEB, root });
   await focusHistoryJourney();
   await calendarGridJourney();

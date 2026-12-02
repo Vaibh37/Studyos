@@ -95,24 +95,30 @@ function FlashcardsWorkspace({ guest }) {
       if (mounted.current) setBusy(false);
     }
   }, []);
-  const loadLibrary = useCallback(() => run(async () => {
+  const loadLibrary = useCallback(({ background = false } = {}) => run(async () => {
     const data = await listDecks(guest);
     if (!mounted.current) return;
-    setDecks(data); setDeck(null); setSession(null); setDialog(null); setStale(false); setNow(Date.now());
+    setDecks(data); setNow(Date.now());
+    // Only an intentional navigation/refresh resets the active view. A due
+    // refresh already in flight must not dismiss a newly opened dialog.
+    if (!background) {
+      setDeck(null); setSession(null); setDialog(null); setStale(false);
+    }
   }), [guest, run]);
   useEffect(() => { void loadLibrary(); }, [loadLibrary]);
 
   // Refresh summaries at the next scheduled due date, not every 15 seconds.
   // Retain the existing retry throttle if the server clock is behind or a
-  // request fails. A single watcher cannot issue multiple refreshes.
+  // request fails. A single watcher cannot issue multiple refreshes. Pause
+  // while a new-deck dialog is open; closing it resamples the due boundary.
   const libraryDue = useMemo(() => nextLibraryDue(decks), [decks]);
   useEffect(() => {
-    if (!decks || deck || busy || stale || libraryDue === null) return;
+    if (!decks || deck || dialog || busy || stale || libraryDue === null) return;
     return watchLibraryDue(libraryDue, lastAutoRefresh.current, time => {
       lastAutoRefresh.current = time;
-      void loadLibrary();
+      void loadLibrary({ background: true });
     });
-  }, [decks, deck, busy, stale, libraryDue, loadLibrary]);
+  }, [decks, deck, dialog, busy, stale, libraryDue, loadLibrary]);
 
   const remember = useCallback(value => {
     if (!mounted.current) return;
