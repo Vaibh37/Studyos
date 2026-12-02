@@ -1,12 +1,8 @@
 name: StudyOS browser journeys
 
 on:
+  # Required checks must report a result for every pull request, including docs-only changes.
   pull_request:
-    paths:
-      - "client/**"
-      - "server/**"
-      - "ops/e2e/**"
-      - ".github/workflows/browser-e2e.yml"
   push:
     branches: [main]
     paths:
