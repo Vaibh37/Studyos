@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 
 const {
   getAuthenticatedUserRoom,
+  beginGroupAccess,
+  disconnectAccountSockets,
   revokeMemberGroupAccess,
   revokeDeletedGroupAccess,
 } = require("../utils/groupRoomAccess");
@@ -16,6 +18,7 @@ function fakeIo() {
         socketsLeave(targetRoom) {
           operations.push({ sourceRoom: room, targetRoom });
         },
+        disconnectSockets() {},
       };
     },
   };
@@ -50,4 +53,39 @@ test("revocation handles missing socket server or empty IDs safely", () => {
   revokeDeletedGroupAccess(null, "group-one");
   revokeDeletedGroupAccess(io, "");
   assert.deepEqual(io.operations, []);
+});
+
+test("pending HTTP and socket operations share scoped revocation, including group ID normalization", () => {
+  const group = "507f1f77bcf86cd799439011";
+  const io = fakeIo(), other = fakeIo();
+  const stale = beginGroupAccess(io, group.toUpperCase(), "alice");
+  const peer = beginGroupAccess(io, group, "bob");
+  const separateGroup = beginGroupAccess(io, "another", "alice");
+  const separateServer = beginGroupAccess(other, group, "alice");
+  assert.equal(stale.isCurrent(), true);
+  revokeMemberGroupAccess(io, group, "alice");
+  assert.equal(stale.isCurrent(), false);
+  assert.equal(peer.isCurrent(), true);
+  assert.equal(separateGroup.isCurrent(), true);
+  assert.equal(separateServer.isCurrent(), true);
+  const rejoined = beginGroupAccess(io, group, "alice");
+  assert.equal(rejoined.isCurrent(), true, "new requests reauthorize independently");
+  revokeDeletedGroupAccess(io, group);
+  assert.equal(peer.isCurrent(), false);
+  assert.equal(rejoined.isCurrent(), false);
+  assert.equal(separateGroup.isCurrent(), true);
+  disconnectAccountSockets(io, "alice");
+  assert.equal(separateGroup.isCurrent(), false);
+  for (const access of [stale, peer, separateGroup, separateServer, rejoined]) {
+    access.release();
+    access.release();
+    assert.equal(access.isCurrent(), false);
+  }
+  const current = beginGroupAccess(io, group, "alice");
+  assert.equal(current.isCurrent(), true);
+  current.release();
+  const withoutSocketServer = beginGroupAccess(null, group, "alice");
+  assert.equal(withoutSocketServer.isCurrent(), true);
+  withoutSocketServer.release();
+  assert.equal(withoutSocketServer.isCurrent(), false);
 });

@@ -19,24 +19,39 @@ const getGroupRoom = (groupId) => {
 const pendingByServer = new WeakMap();
 const groupAccessEnded = () => ({ ok: false, message: "Your group access ended." });
 
+// The same short-lived guard covers HTTP attachment operations. No durable
+// membership state is stored: new requests still authorize from the database.
+function beginGroupAccess(io, groupId, uid) {
+  let pending = io && pendingByServer.get(io);
+  if (io && !pending) {
+    pending = new Set();
+    pendingByServer.set(io, pending);
+  }
+  const operation = { room: getGroupRoom(groupId), uid: String(uid), revoked: false };
+  pending?.add(operation);
+  let active = true;
+  return {
+    isCurrent: () => active && !operation.revoked,
+    release() {
+      if (!active) return;
+      active = false;
+      pending?.delete(operation);
+      if (pending && !pending.size && pendingByServer.get(io) === pending) pendingByServer.delete(io);
+    },
+  };
+}
+
 function registerGroupAccessHandler(io, socket, event, handler) {
   socket.on(event, async (data = {}, callback) => {
-    let pending = pendingByServer.get(io);
-    if (!pending) {
-      pending = new Set();
-      pendingByServer.set(io, pending);
-    }
-    const operation = { room: getGroupRoom(data?.groupId), uid: String(socket.user.uid), revoked: false };
-    pending.add(operation);
-    const isCurrent = () => socket.connected && !operation.revoked;
+    const access = beginGroupAccess(io, data?.groupId, socket.user.uid);
+    const isCurrent = () => socket.connected && access.isCurrent();
     const reply = typeof callback === "function"
       ? result => callback(isCurrent() ? result : groupAccessEnded())
       : undefined;
     try {
       await handler(data, reply, isCurrent);
     } finally {
-      pending.delete(operation);
-      if (!pending.size) pendingByServer.delete(io);
+      access.release();
     }
   });
 }
@@ -74,6 +89,7 @@ function disconnectAccountSockets(io, uid) {
 
 module.exports = {
   getGroupRoom,
+  beginGroupAccess,
   registerGroupAccessHandler,
   groupAccessEnded,
   getAuthenticatedUserRoom,
