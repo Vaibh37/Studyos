@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const crypto = require("node:crypto");
 const { rateLimit } = require("express-rate-limit");
 const FocusRun = require("../models/FocusRun");
+const Subject = require("../models/Subject");
 
 const StudySession = require(
   "../models/StudySession"
@@ -269,9 +270,7 @@ router.post(
 
       if (
         cleanId !== null &&
-        !mongoose.Types.ObjectId.isValid(
-          cleanId
-        )
+        (typeof cleanId !== "string" || !mongoose.Types.ObjectId.isValid(cleanId))
       ) {
         return res
           .status(400)
@@ -396,6 +395,19 @@ router.post(
       // CREATE
       // =====================================
 
+      // Resolve the link under the authenticated owner, not the supplied
+      // label. Deleted subjects (including ones removed during Focus) and
+      // foreign IDs are indistinguishable: keep personal history, not the
+      // invalid reference. A lookup error instead follows the normal retry
+      // path, including release of any pending verified-run claim.
+      const subject = cleanId === null ? null : await Subject.findOne({
+        _id: cleanId,
+        userId: req.user.uid,
+      }).select("name").lean();
+      const historicalName = typeof subjectName === "string" && subjectName.trim()
+        ? subjectName.trim()
+        : "General Study";
+
       let session;
       try {
         session = await StudySession.create({
@@ -404,14 +416,10 @@ router.post(
             req.user.uid,
 
           subjectId:
-            cleanId,
+            subject?._id ?? null,
 
           subjectName:
-            typeof subjectName ===
-              "string" &&
-            subjectName.trim()
-              ? subjectName.trim()
-              : "General Study",
+            subject?.name ?? historicalName,
 
           plannedMinutes:
             Math.round(
