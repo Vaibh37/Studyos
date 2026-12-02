@@ -3,6 +3,7 @@ import { chaosJourneys } from "./chaos.mjs";
 import { guestDeckStorageJourney } from "./guestDeckStorage.mjs";
 import { scheduledDatesJourney } from "./scheduledDates.mjs";
 import { flashcardLibraryDraftJourney } from "./flashcardLibraryDraft.mjs";
+import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
 import { guestNoteConflictsJourney } from "./guestNoteConflicts.mjs";
@@ -1118,6 +1119,78 @@ async function subjectListJourney() {
   } finally { await context.close(); }
 }
 
+// Verify the retained-data outcome in the real authenticated application,
+// separately from the deterministic storage/migration module fixture.
+async function guestMigrationDialogJourney() {
+  const { context, page } = await newPage();
+  try {
+    const second = await context.newPage();
+    const fixture = WEB + "/__guest_migration_dialog_fixture";
+    await second.route(fixture, route => route.fulfill({
+      contentType: "text/html", body: "<!doctype html><title>Guest editor fixture</title>",
+    }));
+    await second.goto(fixture);
+    await second.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("studyos_guest_db", 3);
+        request.onupgradeneeded = () => {
+          for (const name of ["tasks", "subjects", "notes", "events", "studySessions",
+            "flashcardDecks", "flashcardDeckSummaries"]) {
+            request.result.createObjectStore(name, { keyPath: "_id" });
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      window.editGuestNote = content => new Promise((resolve, reject) => {
+        const tx = db.transaction("notes", "readwrite");
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+        tx.objectStore("notes").put({
+          _id: "migration-note", title: "Migration fixture note", content,
+          updatedAt: new Date().toISOString(),
+        });
+      });
+      window.readGuestNote = () => new Promise((resolve, reject) => {
+        const request = db.transaction("notes", "readonly").objectStore("notes").get("migration-note");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await window.editGuestNote("Original guest content");
+    });
+
+    await openEmailForm(page, true);
+    await fillEmailForm(page, credentials("GuestMigration"), true);
+    await button(page, "Create Account").click();
+    await page.waitForURL(/\/app\//, { timeout: 30_000 });
+    const migration = page.getByRole("dialog", { name: "Move your guest data?" });
+    await visible(migration);
+
+    // Delay the actual cloud POST until another tab has committed a newer draft.
+    let uploads = 0;
+    await page.route(API + "/api/notes", async route => {
+      if (route.request().method() === "POST") {
+        uploads++;
+        await second.evaluate(() => window.editGuestNote("Newer guest content"));
+      }
+      await route.continue();
+    });
+    const response = await responseFor(page, "POST", /^\/api\/notes$/, () => button(migration, "Move my data").click());
+    assert.equal(response.request().postDataJSON().content, "Original guest content");
+    const retained = page.getByRole("dialog", { name: "Cloud copy complete" });
+    await visible(retained);
+    await visible(retained.getByText("Guest data kept in this browser", { exact: true }));
+    assert.equal(await button(retained, "Move my data").count(), 0);
+    assert.equal((await second.evaluate(() => window.readGuestNote())).content, "Newer guest content");
+    await button(retained, "Continue to my account").click();
+    await absent(retained);
+    assert.equal(uploads, 1);
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).some(key =>
+      key.startsWith("studyos_guest_migration_skip:") && Boolean(localStorage.getItem(key)))), true);
+    console.log("PASS migration dialog reports the cloud copy, preserves the newer guest draft, and prevents immediate duplicate import");
+  } finally { await context.close(); }
+}
+
 async function journeys() {
   await privacyJourney();
   const alice = credentials("Alice"), bob = credentials("Bob");
@@ -2198,6 +2271,7 @@ try {
   await flashcardLibraryDraftJourney({ newPage, WEB });
   await guestDeckStorageJourney({ newPage, WEB, root });
   await guestFocusCompletionJourney({ newPage, WEB, root });
+  await guestMigrationSnapshotJourney({ newPage, WEB, root });
   await guestTaskUpdatesJourney({ newPage, WEB });
   await guestNoteConflictsJourney({ newPage, WEB });
   await focusHistoryJourney();
@@ -2206,6 +2280,7 @@ try {
   await noteTileJourney();
   await dashboardFocusJourney();
   await scheduledDatesJourney({ newPage, WEB });
+  await guestMigrationDialogJourney();
   await journeys();
   // Release the happy-path clients and their sockets before running the
   // adversarial cases (all clients share a loopback IP rate-limit bucket).

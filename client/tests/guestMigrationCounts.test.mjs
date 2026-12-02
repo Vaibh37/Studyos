@@ -20,11 +20,19 @@ const storage = moduleText(`
       if (fixture.error) throw fixture.error;
       return fixture.counts;
     },
-    async getAll(store) {
-      fixture.calls.push(["getAll", store]);
-      const records = fixture.records[store];
-      fixture.afterRead?.(store);
-      return records;
+    async getStudyDataSnapshot() {
+      fixture.calls.push(["snapshot"]);
+      const snapshot = structuredClone(fixture.records);
+      fixture.afterRead?.();
+      return snapshot;
+    },
+    async clearStudyDataIfUnchanged(snapshot, checkAccount) {
+      fixture.calls.push(["conditionalClear", snapshot]);
+      fixture.beforeCleanup?.();
+      checkAccount();
+      if (JSON.stringify(snapshot) !== JSON.stringify(fixture.records)) return false;
+      fixture.records = Object.fromEntries(Object.keys(fixture.records).map(store => [store, []]));
+      return true;
     },
   };
 `);
@@ -94,7 +102,7 @@ test("actual migration still reads every complete record including note and card
   fixture.records.flashcardDecks[0].cards = [{ front: "Question", back: "Answer" }];
   fixture.calls = [];
   assert.deepEqual(await getGuestDataSnapshot(), fixture.records);
-  assert.deepEqual(fixture.calls, stores.map(name => ["getAll", name]));
+  assert.deepEqual(fixture.calls, [["snapshot"]]);
 });
 
 test("migration cleanup delegates to one atomic guest storage clear and propagates failures", async () => {
@@ -131,10 +139,10 @@ function migrationFixture() {
     flashcardDecks: [{ _id: "local-deck", cards: [{ front: "Question", back: "Answer" }] }],
   };
   fixture.calls = [];
-  fixture.afterRead = fixture.afterUpload = null;
+  fixture.afterRead = fixture.afterUpload = fixture.beforeCleanup = null;
 }
 const uploads = () => fixture.calls.filter(([type]) => type === "upload");
-const cleanupCount = () => fixture.calls.filter(([type]) => type === "clearStudyData").length;
+const cleanupCount = () => fixture.calls.filter(([type]) => type === "conditionalClear").length;
 
 test("migration rejects a stale approval before reading or uploading any guest records", async () => {
   migrationFixture();
@@ -174,7 +182,7 @@ test("unchanged account migrates all collections, preserves links and clears onl
   globalThis.window = { dispatchEvent: event => events.push(event.type) };
   try {
     const result = await migrateGuestDataToAccount({ user: alice });
-    assert.deepEqual(result, { migrated: true, totalItems: 6,
+    assert.deepEqual(result, { migrated: true, guestDataRetained: false, totalItems: 6,
       counts: { tasks: 1, subjects: 1, notes: 1, events: 1, studySessions: 1, flashcardDecks: 1 } });
     assert.deepEqual(uploads().map(([, path]) => path), uploadPaths);
     assert.ok(uploads().every(([, , user]) => user === alice));
@@ -182,10 +190,43 @@ test("unchanged account migrates all collections, preserves links and clears onl
       assert.equal(uploads().find(([, p]) => p === path)[3].subjectId, "cloud-subjects");
     }
     assert.equal(cleanupCount(), 1);
-    assert.deepEqual(fixture.calls.at(-1), ["clearStudyData"]);
+    assert.equal(fixture.calls.at(-1)[0], "conditionalClear");
+    assert.equal(fixture.calls.at(-1)[1].notes[0].content, "Lecture");
     assert.equal(events.length, 5);
   } finally {
     if (oldWindow === undefined) delete globalThis.window;
     else globalThis.window = oldWindow;
   }
+});
+
+test("migration reports a completed cloud copy with retained guest data if the source changed", async () => {
+  migrationFixture();
+  fixture.afterUpload = path => {
+    if (path === "/api/notes") fixture.records.notes[0].content = "Edited in another tab";
+  };
+  const result = await migrateGuestDataToAccount({ user: alice });
+  assert.equal(result.migrated, true);
+  assert.equal(result.guestDataRetained, true);
+  assert.equal(cleanupCount(), 1);
+  assert.equal(fixture.records.notes[0].content, "Edited in another tab");
+  assert.equal(fixture.calls.at(-1)[1].notes[0].content, "Lecture");
+  assert.equal(uploads().find(([, path]) => path === "/api/notes")[3].content, "Lecture");
+});
+
+test("a sign-in switch during cleanup prevents deletion after all uploads", async () => {
+  migrationFixture();
+  fixture.beforeCleanup = () => { fixture.auth.currentUser = bob; };
+  await assert.rejects(migrateGuestDataToAccount({ user: alice }), /sign-in changed/);
+  assert.equal(uploads().length, uploadPaths.length);
+  assert.equal(fixture.records.notes[0].content, "Lecture");
+});
+
+test("copy-only migration does not attempt cleanup", async () => {
+  migrationFixture();
+  const original = structuredClone(fixture.records);
+  const result = await migrateGuestDataToAccount({ user: alice, clearAfterSuccess: false });
+  assert.equal(result.migrated, true);
+  assert.equal(result.guestDataRetained, false);
+  assert.equal(cleanupCount(), 0);
+  assert.deepEqual(fixture.records, original);
 });
