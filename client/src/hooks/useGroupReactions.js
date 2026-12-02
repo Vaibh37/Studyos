@@ -9,66 +9,12 @@ import {
 
 
 // =========================================================
-// APPLY REACTION UPDATE TO MESSAGE ARRAY
-// =========================================================
-
-const applyReactionUpdate =
-  (
-    messages,
-    update
-  ) => {
-    if (
-      !Array.isArray(
-        messages
-      ) ||
-      !update?.messageId
-    ) {
-      return messages;
-    }
-
-
-    const messageId =
-      String(
-        update.messageId
-      );
-
-
-    return messages.map(
-      (
-        message
-      ) => {
-        if (
-          String(
-            message?._id
-          ) !==
-          messageId
-        ) {
-          return message;
-        }
-
-
-        return {
-          ...message,
-
-          reactions:
-            Array.isArray(
-              update.reactions
-            )
-              ? update.reactions
-              : [],
-        };
-      }
-    );
-  };
-
-
-// =========================================================
 // HOOK
 // =========================================================
 
 function useGroupReactions({
   selectedGroupId,
-  setMessages,
+  onReactionUpdate,
   isGuest = false,
 }) {
 
@@ -130,15 +76,7 @@ function useGroupReactions({
           }
 
 
-          setMessages(
-            (
-              current
-            ) =>
-              applyReactionUpdate(
-                current,
-                update
-              )
-          );
+          onReactionUpdate(update);
         };
 
 
@@ -196,7 +134,7 @@ function useGroupReactions({
     [
       selectedGroupId,
       isGuest,
-      setMessages,
+      onReactionUpdate,
     ]
   );
 
@@ -270,15 +208,7 @@ function useGroupReactions({
                     // duplicate event harmless.
                     // -------------------------
 
-                    setMessages(
-                      (
-                        current
-                      ) =>
-                        applyReactionUpdate(
-                          current,
-                          response.update
-                        )
-                    );
+                    onReactionUpdate(response.update);
                   }
 
 
@@ -316,7 +246,7 @@ function useGroupReactions({
       [
         selectedGroupId,
         isGuest,
-        setMessages,
+        onReactionUpdate,
       ]
     );
 

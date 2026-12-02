@@ -78,3 +78,64 @@ export function mergeMessages(current, incoming) {
   const result = entries.slice(-LIMIT).map(entry => entry.message);
   return valid ? rememberOrdered(result) : result;
 }
+
+// A history response is a snapshot, not a replacement for events delivered
+// while the request was in flight. Record only updates from this load's room;
+// never merge the previous cached history (it may contain deleted messages).
+export function createChatHistoryLoad() {
+  let pending = null;
+  return {
+    begin(groupId) {
+      pending = { groupId: String(groupId), updates: [] };
+      return pending;
+    },
+    record(groupId, update, terminal = false) {
+      if (pending?.groupId === String(groupId)) pending.updates.push({ update, terminal });
+    },
+    resolve(request, snapshot) {
+      if (pending !== request) return null;
+      pending = null;
+      // Redactions and local deletions are irreversible. Apply them once more
+      // after replay so an old reply fetch or duplicate ACK cannot restore text
+      // or a deleted message that was not yet present when the event arrived.
+      const history = request.updates.reduce((rows, event) => event.update(rows), mergeMessages([], snapshot));
+      return request.updates.reduce((rows, event) => event.terminal ? event.update(rows) : rows, history);
+    },
+    cancel(request = pending) {
+      if (pending === request) pending = null;
+    },
+  };
+}
+
+export function applyUnsentMessageUpdate(messages, update) {
+  const id = String(update._id);
+  return messages.map(message => {
+    if (String(message._id) === id) {
+      return { ...message, ...update, message: null, isUnsent: true,
+        attachments: [], reactions: [], replyTo: null };
+    }
+    if (String(message.replyTo?.messageId || "") === id) {
+      return { ...message, replyTo: { ...message.replyTo, message: null,
+        attachmentCount: 0, firstAttachmentName: null } };
+    }
+    return message;
+  });
+}
+
+export function applyReactionUpdate(messages, update) {
+  if (!update?.messageId) return messages;
+  return messages.map(message =>
+    String(message._id) === String(update.messageId) && !message.isUnsent
+      ? { ...message, reactions: Array.isArray(update.reactions) ? update.reactions : [] }
+      : message
+  );
+}
+
+// A creation event may already be in the HTTP snapshot with newer fields.
+// On replay, insert only if missing; in live state, preserve an unsent row.
+export function mergeChatArrival(messages, message, replay = false) {
+  if (messages.some(item => String(item._id) === String(message._id) && (replay || item.isUnsent))) {
+    return messages;
+  }
+  return mergeMessages(messages, [message]);
+}
