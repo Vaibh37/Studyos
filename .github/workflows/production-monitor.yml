@@ -35,7 +35,8 @@ jobs:
         run: node --test ops/check-production.test.mjs
 
   production-smoke:
-    if: github.event_name != 'pull_request'
+    # Live smoke checks must not gate a deploy of the same commit.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 9
     concurrency:
@@ -46,8 +47,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Allow Vercel and Render deployments to finish
-        if: github.event_name == 'push'
-        run: sleep 90
       - name: Probe public pages, assets, readiness and authorization
         run: node ops/check-production.mjs
