@@ -1,0 +1,36 @@
+name: StudyOS production monitor recovery
+
+on:
+  schedule:
+    # Half an hour after the primary :17 schedule. Only metadata is read
+    # when a real probe has already completed within the last hour.
+    - cron: "47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  production-smoke:
+    if: github.repository == 'Vaibh37/Studyos' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    concurrency:
+      group: studyos-production-smoke
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check recent actual production probe coverage
+        id: coverage
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node ops/monitor-recovery.mjs
+      - name: Probe public pages, assets, readiness and authorization
+        if: steps.coverage.outputs.due == 'true'
+        run: node ops/check-production.mjs
