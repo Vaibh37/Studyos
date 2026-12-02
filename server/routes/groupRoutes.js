@@ -502,24 +502,38 @@ router.post(
             req.user.picture,
         });
 
-      try {
-        await Group.findByIdAndUpdate(
-          group._id,
-          {
-            $inc: {
-              memberCount:
-                1,
-            },
-          }
-        );
-      } catch (
-        countError
-      ) {
-        await GroupMember.findByIdAndDelete(
-          member._id
-        );
+      // Only roll back the membership this request created. A concurrent
+      // kick/leave followed by a new join must not lose its newer membership.
+      const rollbackMembership = async () => {
+        const removed = await GroupMember.deleteOne({
+          _id: member._id,
+          groupId: group._id,
+          userId: req.user.uid,
+        });
+        if (removed.deletedCount) {
+          revokeMemberGroupAccess(req.app.get("io"), group._id, req.user.uid);
+        }
+      };
 
+      let updatedGroup;
+      try {
+        // Recheck the invitation at the count write, and use its returned
+        // state instead of adding one to a potentially stale read snapshot.
+        updatedGroup = await Group.findOneAndUpdate(
+          { _id: group._id, inviteCode: normalizedCode },
+          { $inc: { memberCount: 1 } },
+          { returnDocument: "after" }
+        );
+      } catch (countError) {
+        await rollbackMembership();
         throw countError;
+      }
+
+      // A group may be deleted or its invite rotated after the first lookup.
+      // A matched write is required for a successful join.
+      if (!updatedGroup) {
+        await rollbackMembership();
+        return res.status(404).json({ message: "Invalid invite code" });
       }
 
       return res
@@ -529,11 +543,7 @@ router.post(
             "Joined group successfully",
 
           group: {
-            ...group.toObject(),
-
-            memberCount:
-              group.memberCount +
-              1,
+            ...updatedGroup.toObject(),
 
             role:
               "member",
