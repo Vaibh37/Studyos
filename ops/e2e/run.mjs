@@ -1609,6 +1609,62 @@ async function journeys() {
   await b.waitForFunction(id => document.querySelector(`[data-message-id="${id}"]`)?.classList.contains("is-reply-target"), sourceId);
   console.log("PASS two-user live Socket.IO chat, message menu, reaction toggles and reply navigation");
 
+  // Hold an actual authenticated API snapshot while the other browser mutates
+  // the room. Live events must survive the late response, including an unsend
+  // of a quoted message and a reaction on a message already in the snapshot.
+  const historyUrl = API + "/api/groups/" + created._id + "/messages?include=receipts";
+  const capturedHistory = Promise.withResolvers();
+  const releaseHistory = Promise.withResolvers();
+  const holdHistory = async route => {
+    try {
+      const snapshot = await route.fetch();
+      assert(snapshot.ok());
+      const data = await snapshot.json();
+      assert(data.messages.some(message => message._id === sourceId && message.message === first));
+      capturedHistory.resolve();
+      await releaseHistory.promise;
+      await route.fulfill({ response: snapshot });
+    } catch (error) {
+      capturedHistory.reject(error);
+      throw error;
+    }
+  };
+  await a.route(historyUrl, holdHistory);
+  try {
+    await button(a, "Refresh chats").click();
+    await Promise.race([capturedHistory.promise, delay(20_000).then(() => { throw Error("History snapshot was not captured"); })]);
+
+    await button(reply, "Message options").click();
+    await button(b, "React with 👍").click();
+    await visible(button(reply, "👍 reaction, 1"));
+
+    await button(source(b), "Message options").click();
+    await button(b, "Unsend").click();
+    await button(b.getByRole("dialog", { name: "Unsend message?" }), "Unsend").click();
+    await visible(source(b).getByText("This message was unsent", { exact: true }));
+
+    const duringRefresh = label("Message during delayed history");
+    await composer(b).fill(duringRefresh);
+    await button(b, "Send message").click();
+    // The sidebar preview is rendered even while the history skeleton is
+    // visible. This is an observable barrier for Alice's real socket delivery.
+    await visible(a.locator(".chats-room-item.is-active").getByText(duringRefresh, { exact: true }));
+
+    releaseHistory.resolve();
+    const viewport = a.locator(".chats-message-viewport");
+    await visible(viewport.getByText(duringRefresh, { exact: true }));
+    assert.equal(await viewport.getByText(duringRefresh, { exact: true }).count(), 1);
+    await visible(source(a).getByText("This message was unsent", { exact: true }));
+    const aliceReply = a.locator(".chats-message-block").filter({ hasText: second });
+    await visible(aliceReply.locator(".chats-message-reply-quote").getByText("Message unavailable", { exact: true }));
+    await visible(button(aliceReply, "👍 reaction, 1"));
+    await absent(viewport.getByText(first, { exact: true }));
+    console.log("PASS delayed chat history preserves live delivery, reactions, unsend and reply redaction");
+  } finally {
+    releaseHistory.resolve();
+    await a.unroute(historyUrl, holdHistory);
+  }
+
   const bytes = Buffer.from(label("StudyOS local file bytes") + "\n");
   const file = "studyos-e2e.txt";
   await a.locator('input[type="file"]').setInputFiles({ name: file, mimeType: "text/plain", buffer: bytes });

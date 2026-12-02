@@ -47,7 +47,7 @@ import {
 import ChatAttachmentButton from "../components/chat/ChatAttachmentButton";
 
 import ChatMessageList from "../components/chat/ChatMessageList";
-import { mergeMessages } from "../services/chatHistory";
+import { mergeChatArrival, createChatHistoryLoad, applyUnsentMessageUpdate, applyReactionUpdate } from "../services/chatHistory";
 import { mergeChatReceipt } from "../services/chatReceipts";
 import { getInitial, getReplyPreviewText, getSeenMessageIds, getSeenReaders, REACTION_OPTIONS } from "../services/chatMessagePresentation";
 
@@ -215,6 +215,29 @@ function Chats() {
   const messageRequestRef =
     useRef(0);
 
+  const [historyLoad] = useState(createChatHistoryLoad);
+
+  // Keep the ref and rendered state in sync, even if multiple socket events
+  // arrive before React commits. Also replay these pure updates on a pending
+  // history snapshot so a late HTTP response cannot undo them.
+  const updateChatMessages = useCallback((groupId, update, replay = update, terminal = false) => {
+    if (!groupId || String(groupId) !== String(selectedGroupIdRef.current)) return null;
+    historyLoad.record(groupId, replay, terminal);
+    const next = update(messagesRef.current);
+    messagesRef.current = next;
+    setMessages(next);
+    return next;
+  }, [historyLoad]);
+
+  const appendChatMessage = useCallback((groupId, message) => {
+    return updateChatMessages(groupId, current => mergeChatArrival(current, message),
+      current => mergeChatArrival(current, message, true));
+  }, [updateChatMessages]);
+
+  const onReactionUpdate = useCallback(update => {
+    updateChatMessages(update?.groupId, current => applyReactionUpdate(current, update));
+  }, [updateChatMessages]);
+
   const messageViewportRef =
     useRef(null);
 
@@ -261,7 +284,7 @@ function Chats() {
   } = useGroupReactions({
     selectedGroupId,
 
-    setMessages,
+    onReactionUpdate,
 
     isGuest,
   });
@@ -496,16 +519,6 @@ function Chats() {
     ]
   );
 
-
-  useEffect(
-    () => {
-      messagesRef.current =
-        messages;
-    },
-    [
-      messages,
-    ]
-  );
 
   useEffect(
     () => {
@@ -1266,43 +1279,8 @@ function Chats() {
             ""
         );
 
-      if (
-        groupId ===
-        activeGroupId
-      ) {
-        const nextMessages =
-          messagesRef.current.map(
-            (
-              message
-            ) => {
-              if (
-                String(
-                  message._id
-                ) !==
-                messageId
-              ) {
-                return message;
-              }
-
-              return {
-                ...message,
-                ...updatedMessage,
-
-                message:
-                  null,
-
-                isUnsent:
-                  true,
-              };
-            }
-          );
-
-        messagesRef.current =
-          nextMessages;
-
-        setMessages(
-          nextMessages
-        );
+      if (groupId === activeGroupId) {
+        updateChatMessages(groupId, current => applyUnsentMessageUpdate(current, updatedMessage), undefined, true);
       }
 
       setLastMessageByGroup(
@@ -1360,23 +1338,11 @@ function Chats() {
           groupId
         );
 
-      const nextMessages =
-        messagesRef.current.filter(
-          (
-            message
-          ) =>
-            String(
-              message._id
-            ) !==
-            id
-        );
-
-      messagesRef.current =
-        nextMessages;
-
-      setMessages(
-        nextMessages
+      const nextMessages = updateChatMessages(targetGroupId, current =>
+        current.filter(message => String(message._id) !== id), undefined, true
       );
+
+      if (!nextMessages) return;
 
       const latest =
         nextMessages[
@@ -1735,6 +1701,7 @@ function Chats() {
       ) {
         messageRequestRef.current +=
           1;
+        historyLoad.cancel();
 
         messagesRef.current =
           [];
@@ -1754,6 +1721,7 @@ function Chats() {
 
       messageRequestRef.current =
         requestId;
+      const historyRequest = historyLoad.begin(groupId);
 
       try {
         setLoadingMessages(
@@ -1779,11 +1747,8 @@ function Chats() {
           return nextMessages;
         }
 
-        const merged =
-          mergeMessages(
-            [],
-            nextMessages
-          );
+        const merged = historyLoad.resolve(historyRequest, nextMessages);
+        if (!merged) return nextMessages;
 
         messagesRef.current =
           merged;
@@ -1846,6 +1811,7 @@ function Chats() {
 
         return [];
       } finally {
+        historyLoad.cancel(historyRequest);
         if (
           messageRequestRef.current ===
           requestId
@@ -2026,6 +1992,7 @@ function Chats() {
         isGuest
       ) {
         messageRequestRef.current += 1;
+        historyLoad.cancel();
         messagesRef.current =
           [];
 
@@ -2079,10 +2046,15 @@ function Chats() {
       loadMessages(
         selectedGroupId
       );
+      return () => {
+        messageRequestRef.current += 1;
+        historyLoad.cancel();
+      };
     },
     [
       selectedGroupId,
       isGuest,
+      historyLoad,
     ]
   );
 
@@ -2351,20 +2323,7 @@ function Chats() {
               true;
           }
 
-          const nextMessages =
-            mergeMessages(
-              messagesRef.current,
-              [
-                incomingMessage,
-              ]
-            );
-
-          messagesRef.current =
-            nextMessages;
-
-          setMessages(
-            nextMessages
-          );
+          appendChatMessage(incomingGroupId, incomingMessage);
 
           if (
             (
@@ -2408,63 +2367,6 @@ function Chats() {
           );
 
 
-          const unsentMessageId =
-            String(
-              unsentMessage._id
-            );
-
-
-          setMessages(
-            (
-              currentMessages
-            ) => {
-              const nextMessages =
-                currentMessages.map(
-                  (
-                    currentMessage
-                  ) => {
-                    const replyMessageId =
-                      String(
-                        currentMessage.replyTo?.messageId ||
-                          ""
-                      );
-
-
-                    if (
-                      replyMessageId !==
-                      unsentMessageId
-                    ) {
-                      return currentMessage;
-                    }
-
-
-                    return {
-                      ...currentMessage,
-
-                      replyTo: {
-                        ...currentMessage.replyTo,
-
-                        message:
-                          null,
-
-                        attachmentCount:
-                          0,
-
-                        firstAttachmentName:
-                          null,
-                      },
-                    };
-                  }
-                );
-
-
-              messagesRef.current =
-                nextMessages;
-
-
-              return nextMessages;
-            }
-          );
         };
 
 
@@ -2578,6 +2480,7 @@ function Chats() {
     [
       groups,
       isGuest,
+      appendChatMessage,
     ]
   );
 
@@ -2632,7 +2535,8 @@ function Chats() {
     ) => {
       if (
         !uploadedMessage?._id ||
-        !selectedGroupId
+        !selectedGroupId ||
+        String(selectedGroupId) !== String(selectedGroupIdRef.current)
       ) {
         return;
       }
@@ -2645,23 +2549,7 @@ function Chats() {
         true;
 
 
-      const nextMessages =
-        mergeMessages(
-          messagesRef.current,
-          [
-            uploadedMessage,
-          ]
-        );
-
-
-      messagesRef.current =
-        nextMessages;
-
-
-      setMessages(
-        nextMessages
-      );
-
+      if (!appendChatMessage(selectedGroupId, uploadedMessage)) return;
 
       setLastMessageByGroup(
         (
@@ -3546,23 +3434,7 @@ function Chats() {
         if (
           response?.message?._id
         ) {
-          const nextMessages =
-            mergeMessages(
-              messagesRef.current,
-              [
-                response.message,
-              ]
-            );
-
-
-          messagesRef.current =
-            nextMessages;
-
-
-          setMessages(
-            nextMessages
-          );
-
+          appendChatMessage(selectedGroupId, response.message);
 
           setLastMessageByGroup(
             (
@@ -3581,14 +3453,10 @@ function Chats() {
         }
 
 
-        setInput(
-          ""
-        );
-
-
-        setReplyingTo(
-          null
-        );
+        if (String(selectedGroupId) === String(selectedGroupIdRef.current)) {
+          setInput("");
+          setReplyingTo(null);
+        }
       } catch (
         sendError
       ) {
@@ -3714,6 +3582,8 @@ function Chats() {
           );
 
 
+        if (safeGroupId !== String(selectedGroupIdRef.current)) return;
+
         const sourceMessage =
           data?.message;
 
@@ -3739,22 +3609,7 @@ function Chats() {
           false;
 
 
-        const nextMessages =
-          mergeMessages(
-            messagesRef.current,
-            [
-              sourceMessage,
-            ]
-          );
-
-
-        messagesRef.current =
-          nextMessages;
-
-        setMessages(
-          nextMessages
-        );
-
+        if (!appendChatMessage(safeGroupId, sourceMessage)) return;
 
         // Wait for React to render the fetched message.
         window.requestAnimationFrame(
@@ -3786,7 +3641,7 @@ function Chats() {
             "Original message is unavailable."
         );
       }
-    }, [selectedGroupId, isGuest]
+    }, [selectedGroupId, isGuest, appendChatMessage]
   );
 
   const startReply =
