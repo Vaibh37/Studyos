@@ -33,11 +33,51 @@ const GroupMessage = require(
 const { deleteStoredObject } = require("../services/r2Storage");
 
 const {
+  beginGroupAccess,
+  groupAccessEnded,
   revokeMemberGroupAccess,
   revokeDeletedGroupAccess,
 } = require("../utils/groupRoomAccess");
 
 const router = express.Router();
+
+// A read can outlive its initial membership check. Track local revocation
+// until the HTTP response finishes, then recheck the exact membership ID
+// against the database before disclosing any private group data.
+function trackGroupReads(req, res, next) {
+  const accesses = new Map();
+  let closed = false;
+  const release = () => {
+    closed = true;
+    for (const access of accesses.values()) access.release();
+    accesses.clear();
+  };
+  req.groupReadAccess = {
+    track(groupId) {
+      const id = String(groupId);
+      if (!closed && !accesses.has(id)) {
+        accesses.set(id, beginGroupAccess(req.app.get("io"), id, req.user.uid));
+      }
+    },
+    isCurrent: groupId => !closed && accesses.get(String(groupId))?.isCurrent() === true,
+  };
+  if (req.params.groupId) req.groupReadAccess.track(req.params.groupId);
+  res.once("finish", release);
+  res.once("close", release);
+  next();
+}
+
+async function sendGroupRead(req, res, membership, body, status = 200) {
+  const { groupId } = req.params;
+  const isCurrent = () => req.groupReadAccess.isCurrent(groupId);
+  if (isCurrent()) {
+    const current = await GroupMember.exists({ _id: membership._id, groupId, userId: req.user.uid });
+    if (current && isCurrent()) return res.status(status).json(body);
+  }
+  if (!res.destroyed && !res.writableEnded) {
+    return res.status(403).json({ message: groupAccessEnded().message });
+  }
+}
 
 
 // =========================================================
@@ -263,6 +303,7 @@ router.post(
 router.get(
   "/mine",
   firebaseAuth,
+  trackGroupReads,
   async (
     req,
     res
@@ -291,6 +332,8 @@ router.get(
             membership.groupId
         );
 
+      for (const groupId of groupIds) req.groupReadAccess.track(groupId);
+
       const groups =
         await Group.find({
           _id: {
@@ -304,12 +347,20 @@ router.get(
           })
           .lean();
 
+      // Recheck in one indexed query rather than one round trip per group.
+      // A removed/rejoined membership has a new ID and cannot validate the
+      // old snapshot. Use the current role rather than the original one.
+      const currentMemberships = await GroupMember.find({
+        userId: req.user.uid,
+        _id: { $in: memberships.map(membership => membership._id) },
+      }).select("_id groupId role").lean();
+
       const roleByGroupId =
         new Map();
 
       for (
         const membership
-        of memberships
+        of currentMemberships
       ) {
         roleByGroupId.set(
           membership
@@ -321,7 +372,9 @@ router.get(
       }
 
       const result =
-        groups.map(
+        groups.filter(group =>
+          roleByGroupId.has(String(group._id)) && req.groupReadAccess.isCurrent(group._id)
+        ).map(
           (
             group
           ) => ({
@@ -520,6 +573,7 @@ router.post(
 router.get(
   "/:groupId/messages",
   firebaseAuth,
+  trackGroupReads,
   async (
     req,
     res
@@ -615,7 +669,7 @@ router.get(
         newestMessages.reverse().map(publicGroupMessage);
 
 
-      return res.json({
+      return await sendGroupRead(req, res, membership, {
         group: {
           _id:
             group._id,
@@ -667,6 +721,7 @@ router.get(
 router.get(
   "/:groupId/messages/:messageId",
   firebaseAuth,
+  trackGroupReads,
   async (
     req,
     res
@@ -740,21 +795,15 @@ router.get(
           )
           .lean();
 
-
       if (!message) {
-        return res
-          .status(404)
-          .json({
-            message:
-              "Message not found",
-          });
+        return await sendGroupRead(req, res, membership, { message: "Message not found" }, 404);
       }
 
 
       const safeMessage = publicGroupMessage(message);
 
 
-      return res.json({
+      return await sendGroupRead(req, res, membership, {
         message:
           safeMessage,
       });
@@ -795,6 +844,7 @@ router.get(
 router.get(
   "/:groupId/leaderboard",
   firebaseAuth,
+  trackGroupReads,
   async (
     req,
     res
@@ -1030,7 +1080,7 @@ router.get(
             })
           );
 
-      return res.json({
+      return await sendGroupRead(req, res, requesterMembership, {
         group: {
           _id:
             group._id,
@@ -1089,6 +1139,7 @@ router.get(
 router.get(
   "/:groupId/members",
   firebaseAuth,
+  trackGroupReads,
   async (
     req,
     res
@@ -1142,7 +1193,7 @@ router.get(
           .select("_id groupId userId role displayName picture joinedAt lastReadMessageId lastReadAt")
           .lean();
 
-      return res.json({
+      return await sendGroupRead(req, res, requesterMembership, {
         group: {
           _id:
             group._id,
