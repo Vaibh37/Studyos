@@ -179,7 +179,7 @@ export const updateCalendarEvent =
     isGuest,
     id,
     eventData,
-    existingEvent = null
+    originalEvent
   ) => {
     // =====================================================
     // TASK DEADLINES ARE NOT CALENDAR EVENTS
@@ -197,65 +197,19 @@ export const updateCalendarEvent =
       );
     }
 
-    // =====================================================
-    // GUEST EVENT
-    // =====================================================
-
-    if (isGuest) {
-      let currentEvent =
-        existingEvent;
-
-      if (!currentEvent) {
-        currentEvent =
-          await localDb.getOne(
-            "events",
-            id
-          );
-      }
-
-      if (!currentEvent) {
-        throw new Error(
-          "Event not found"
-        );
-      }
-
-      const updatedEvent = {
-        ...currentEvent,
-
-        ...eventData,
-
-        _id:
-          currentEvent._id,
-
-        updatedAt:
-          new Date()
-            .toISOString(),
-      };
-
-      await localDb.put(
-        "events",
-        updatedEvent
-      );
-
-      return updatedEvent;
+    if (!originalEvent || String(originalEvent._id) !== String(id)) {
+      throw new Error("Reopen the event before saving its changes.");
     }
 
-    // =====================================================
-    // ACCOUNT EVENT
-    // =====================================================
+    if (isGuest) {
+      return localDb.updateCalendarEventIfUnchanged(originalEvent, eventData);
+    }
 
-    return apiRequest(
-      `/api/events/${id}`,
-      {
-        method:
-          "PUT",
-
-        body:
-          JSON.stringify(
-            eventData
-          ),
-      }
-    );
+    // The form's revision, not a refreshed list row, is the precondition.
+    return apiRequest(`/api/events/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ ...eventData, expectedRevision: originalEvent.__v ?? 0 }),
+    });
   };
 
 // =========================================================

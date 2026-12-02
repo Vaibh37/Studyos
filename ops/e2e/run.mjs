@@ -6,6 +6,7 @@ import { flashcardLibraryDraftJourney } from "./flashcardLibraryDraft.mjs";
 import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
+import { guestCalendarConflictsJourney } from "./guestCalendarConflicts.mjs";
 import { guestNoteConflictsJourney } from "./guestNoteConflicts.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -1191,11 +1192,65 @@ async function guestMigrationDialogJourney() {
   } finally { await context.close(); }
 }
 
+// The authenticated form uses the same open-time baseline, even when
+// an independent tab updates MongoDB and a manual refresh replaces the list.
+async function accountCalendarConflictsJourney({ context, page: first }) {
+  const second = await context.newPage();
+  const title = page => exact(page, "textbox", "Event title");
+  const original = label("Cloud calendar conflict");
+  const winning = label("Cloud calendar winner");
+  const draft = label("Unsaved calendar edit");
+  try {
+    await go(first, "/app/calendar", "Calendar");
+    await button(first.locator(".v2c-header"), "Add event").click();
+    await title(first).fill(original);
+    const created = await responseFor(first, "POST", /^\/api\/events$/, () =>
+      button(first.locator(".v2c-form"), "Add event").click());
+    const event = await created.json();
+    assert.equal(event.__v, 0);
+    await visible(button(first, "Edit " + original));
+    await go(second, "/app/calendar", "Calendar");
+    for (const page of [first, second]) await button(page, "Edit " + original).click();
+    await title(first).fill(draft);
+    await title(second).fill(winning);
+    await responseFor(second, "PUT", /^\/api\/events\/[^/]+$/, () => button(second, "Save changes").click());
+    await visible(button(second, "Edit " + winning));
+    await button(first, "Refresh calendar").click();
+    await visible(button(first, "Edit " + winning));
+    assert.equal(await title(first).inputValue(), draft);
+    const attempt = first.waitForResponse(response => response.url() === API + "/api/events/" + event._id &&
+      response.request().method() === "PUT");
+    await button(first, "Save changes").click();
+    const conflict = await attempt;
+    assert.equal(conflict.status(), 409);
+    assert.equal(conflict.request().postDataJSON().expectedRevision, 0);
+    await visible(first.locator(".v2c-message.is-error").getByText(/changed in another tab or device/));
+    assert.equal(await title(first).inputValue(), draft);
+    await button(first, "Cancel").click();
+    await button(first, "Edit " + winning).click();
+    await title(first).fill("Draft after cloud deletion");
+    await button(second, "Delete " + winning).click();
+    await responseFor(second, "DELETE", /^\/api\/events\/[^/]+$/, () =>
+      button(second.getByRole("dialog", { name: "Delete event?" }), "Delete event").click());
+    const retry = first.waitForResponse(response => response.url() === API + "/api/events/" + event._id &&
+      response.request().method() === "PUT");
+    await button(first, "Save changes").click();
+    const missing = await retry;
+    assert.equal(missing.status(), 404);
+    await visible(first.locator(".v2c-message.is-error").getByText(/no longer exists/));
+    assert.equal(await title(first).inputValue(), "Draft after cloud deletion");
+    await button(first, "Cancel").click();
+    await absent(button(first, "Edit " + winning));
+    console.log("PASS signed-in Calendar keeps the form revision across refresh, rejects stale saves and preserves deleted-event drafts");
+  } finally { await second.close(); }
+}
+
 async function journeys() {
   await privacyJourney();
   const alice = credentials("Alice"), bob = credentials("Bob");
-  const { page: a } = await newPage();
+  const { context: aliceContext, page: a } = await newPage();
   await emailForm(a, alice, true);
+  await accountCalendarConflictsJourney({ context: aliceContext, page: a });
   await go(a, "/app/settings", "Settings");
   await visible(a.getByText(alice.email, { exact: true }));
   await a.reload({ waitUntil: "domcontentloaded" });
@@ -2274,6 +2329,7 @@ try {
   await guestMigrationSnapshotJourney({ newPage, WEB, root });
   await guestTaskUpdatesJourney({ newPage, WEB });
   await guestNoteConflictsJourney({ newPage, WEB });
+  await guestCalendarConflictsJourney({ newPage, WEB });
   await focusHistoryJourney();
   await calendarGridJourney();
   await subjectListJourney();

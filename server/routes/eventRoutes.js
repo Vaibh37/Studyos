@@ -192,95 +192,51 @@ router.put(
           });
       }
 
-      const event =
-        await Event.findOne({
-          _id: id,
-
-          userId:
-            req.user.uid,
-        });
-
-      if (!event) {
-        return res
-          .status(404)
-          .json({
-            message:
-              "Event not found",
-          });
+      const { title, date, type, expectedRevision } = req.body;
+      if (expectedRevision !== undefined &&
+          (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0)) {
+        return res.status(400).json({ message: "Invalid event revision" });
       }
-
-      const {
-        title,
-        date,
-        type,
-      } = req.body;
-
-      // =====================================
-      // TITLE
-      // =====================================
-
-      if (
-        title !== undefined
-      ) {
-        if (
-          typeof title !==
-            "string" ||
-          !title.trim()
-        ) {
-          return res
-            .status(400)
-            .json({
-              message:
-                "Event title cannot be empty",
-            });
+      const changes = {};
+      if (title !== undefined) {
+        if (typeof title !== "string" || !title.trim()) {
+          return res.status(400).json({ message: "Event title cannot be empty" });
         }
-
-        event.title =
-          title.trim();
+        changes.title = title.trim();
       }
-
-      // =====================================
-      // DATE
-      // =====================================
-
-      if (
-        date !== undefined
-      ) {
-        if (
-          !isValidDate(
-            date
-          )
-        ) {
-          return res
-            .status(400)
-            .json({
-              message:
-                "Invalid event date",
-            });
+      if (date !== undefined) {
+        if (!isValidDate(date)) {
+          return res.status(400).json({ message: "Invalid event date" });
         }
-
-        event.date =
-          date;
+        changes.date = date;
       }
+      if (type !== undefined) changes.type = normalizeEventType(type);
 
-      // =====================================
-      // TYPE
-      // =====================================
-
-      if (
-        type !== undefined
-      ) {
-        event.type =
-          normalizeEventType(
-            type
-          );
+      // Retain compatibility with older clients while incrementing the
+      // revision on every write. A conditional save must match both owner and
+      // the form's initial revision in the same atomic database operation.
+      const owner = { _id: id, userId: req.user.uid };
+      const filter = { ...owner };
+      if (expectedRevision === 0) {
+        filter.$or = [{ __v: 0 }, { __v: { $exists: false } }];
+      } else if (expectedRevision !== undefined) {
+        filter.__v = expectedRevision;
       }
-
-      await event.save();
-
-      res.status(200).json(
-        event
+      const event = await Event.findOneAndUpdate(
+        filter,
+        { $set: changes, $inc: { __v: 1 } },
+        { returnDocument: "after", runValidators: true }
       );
+      if (!event) {
+        // Do not reveal the existence/revision of another user's event.
+        if (expectedRevision !== undefined && await Event.exists(owner)) {
+          return res.status(409).json({
+            message: "This event changed in another tab or device. Review the latest version before saving.",
+          });
+        }
+        return res.status(404).json({ message: "Event not found" });
+      }
+      return res.status(200).json(event);
     } catch (error) {
       logError("UPDATE EVENT ERROR:", error);
 

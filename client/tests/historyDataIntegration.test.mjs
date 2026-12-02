@@ -12,13 +12,19 @@ const storage = moduleText(`
   const fixture = globalThis[Symbol.for("studyos-test-history-data")];
   export const createLocalId = () => "unused";
   export const localDb = {
-    async getAll(store) { fixture.reads.push(["guest", store]); return fixture.stores[store]; }
+    async getAll(store) { fixture.reads.push(["guest", store]); return fixture.stores[store]; },
+    async updateCalendarEventIfUnchanged(original, changes) {
+      fixture.reads.push(["guest-update", original, changes]);
+      return fixture.responses.updated;
+    }
   };
 `);
 const api = moduleText(`
   const fixture = globalThis[Symbol.for("studyos-test-history-data")];
-  export default async function apiRequest(path) {
-    fixture.reads.push(["api", path]); return fixture.responses[path];
+  export default async function apiRequest(path, options) {
+    if (options) fixture.reads.push(["api-write", path, options.method, JSON.parse(options.body)]);
+    else fixture.reads.push(["api", path]);
+    return fixture.responses[path];
   }
   export async function readStudyData(path, options) {
     fixture.reads.push(["cache", path, options]); return fixture.responses[path];
@@ -35,9 +41,9 @@ const hooks = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-let getCalendarEvents, getCalendarStudySessions, getStudySessions;
+let getCalendarEvents, getCalendarStudySessions, getStudySessions, updateCalendarEvent;
 try {
-  ({ getCalendarEvents, getCalendarStudySessions } = await import("../src/services/calendarData.js"));
+  ({ getCalendarEvents, getCalendarStudySessions, updateCalendarEvent } = await import("../src/services/calendarData.js"));
   ({ getStudySessions } = await import("../src/services/studySessionData.js"));
 } finally {
   hooks.deregister();
@@ -94,4 +100,28 @@ test("session service applies only its guest ordering while preserving authentic
     ["guest", "studySessions"], ["guest", "studySessions"],
     ["cache", "/api/study-sessions", { fresh: true }], ["api", "/api/study-sessions"],
   ]);
+});
+
+test("calendar edits use the original form baseline for both local and account writes", async () => {
+  const original = { _id: "e", title: "Original", date: "2026-12-02", type: "exam", __v: 3 };
+  const changes = { title: "Edited", date: "2026-12-03", type: "study" };
+  const saved = { ...original, ...changes, __v: 4 };
+  fixture.responses = { updated: saved, "/api/events/e": saved };
+  fixture.reads = [];
+  assert.equal(await updateCalendarEvent(true, "e", changes, original), saved);
+  assert.equal(await updateCalendarEvent(false, "e", changes, original), saved);
+  const { __v, ...legacy } = original;
+  assert.equal(await updateCalendarEvent(false, "e", changes, legacy), saved);
+  assert.deepEqual(fixture.reads, [
+    ["guest-update", original, changes],
+    ["api-write", "/api/events/e", "PUT", { ...changes, expectedRevision: 3 }],
+    ["api-write", "/api/events/e", "PUT", { ...changes, expectedRevision: 0 }],
+  ]);
+  fixture.reads = [];
+  for (const guest of [true, false]) {
+    await assert.rejects(updateCalendarEvent(guest, "e", changes), /Reopen the event/);
+    await assert.rejects(updateCalendarEvent(guest, "other", changes, original), /Reopen the event/);
+    await assert.rejects(updateCalendarEvent(guest, "task:e", changes, original), /Task deadlines/);
+  }
+  assert.deepEqual(fixture.reads, [], "Unapproved event updates cannot reach storage or the API");
 });
