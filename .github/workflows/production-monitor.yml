@@ -9,6 +9,7 @@ on:
     paths:
       - "ops/**"
       - ".github/workflows/production-monitor.yml"
+      - ".github/workflows/production-monitor-recovery.yml"
   push:
     branches:
       - main
@@ -17,6 +18,7 @@ on:
       - "client/**"
       - "ops/**"
       - ".github/workflows/production-monitor.yml"
+      - ".github/workflows/production-monitor-recovery.yml"
 
 permissions:
   contents: read
@@ -32,7 +34,7 @@ jobs:
         with:
           node-version: "24"
       - name: Test production smoke checks using isolated HTTP fixtures
-        run: node --test ops/check-production.test.mjs
+        run: node --test ops/*.test.mjs
 
   production-smoke:
     # Live smoke checks must not gate a deploy of the same commit.
