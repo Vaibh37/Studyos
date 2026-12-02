@@ -1,0 +1,40 @@
+# Dependency maintenance
+
+StudyOS uses committed npm lockfiles in `client/` and `server/` and installs
+them with `npm ci` in CI and production. The daily security workflow and every
+PR run audit production dependencies at moderate severity or higher.
+
+## Routine updates
+
+[Dependabot configuration](../.github/dependabot.yml) schedules routine
+version-update checks for the frontend, backend and GitHub Actions on Monday,
+Tuesday and Wednesday at 07:00 Asia/Kolkata respectively. It permits one open
+routine update PR per ecosystem/directory, groups minor and patch version
+updates, and leaves major version updates separate for deliberate review. New
+versions age for seven days before routine proposals. The first scan may run
+when the configuration is merged.
+
+Dependabot security alerts and security updates are separate GitHub repository
+settings; enable them if available. Security PRs are not subject to the routine
+version-update limits or cooldown. Check the Security tab for advisories and
+do not wait for the weekly maintenance window to fix a verified vulnerability.
+
+## Review and release
+
+- Review the changelog, affected dependencies and manifest/lockfile diff.
+  Check major updates and any authentication, storage or runtime change for
+  API compatibility; a minor/patch label is not a correctness guarantee.
+- Require current `security-checks` and the aggregate `browser-journeys`
+  result to succeed. The latter requires both independently isolated browser
+  suites. Review the Vercel preview for client changes; if the bot cannot build
+  a preview, validate the same diff on a trusted review branch.
+- Merge only after review. There is no automatic merge or production deployment
+  bypass for bot PRs. Apply the [deployment runbook](DEPLOYMENT-RUNBOOK.md).
+- The pinned Playwright and Firebase CLI versions in the browser shard
+  workflow are currently installed outside application manifests; review
+  those pins separately rather than assuming Dependabot tracks them.
+- If a routine update fails or conflicts with another PR, leave it unmerged
+  until the branch has current main and passing checks. Do not disable
+  protection or loosen an audit threshold to make a bot PR green.
+
+Reference: [Dependabot configuration options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference).
