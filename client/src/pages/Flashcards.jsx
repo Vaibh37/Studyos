@@ -177,7 +177,16 @@ function FlashcardsWorkspace({ guest }) {
         const value = await createDeck(guest, { name: form.name, language: form.japanese ? "ja" : "" });
         remember(value); setSearch("");
       } else if (dialog.type === "delete-deck") {
-        await deleteDeck(guest, deck._id);
+        try { await deleteDeck(guest, deck); }
+        catch (error) {
+          if (error?.status !== 404) throw error;
+          // Another tab already deleted this deck; don't leave a dead detail
+          // view or a confirmation that can be submitted again.
+          const data = await listDecks(guest);
+          if (mounted.current) setDecks(data);
+          setDeck(null); setSession(null); setDialog(null);
+          return;
+        }
         setDecks(values => values.filter(d => d._id !== deck._id)); setDeck(null); setSession(null);
       } else {
         let action;
