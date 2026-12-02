@@ -6,8 +6,8 @@ Visitors can explicitly load recent completed scheduled production monitor runs 
 
 ## Scheduled checks
 
-- [Production monitor](https://github.com/Vaibh37/Studyos/actions/workflows/production-monitor.yml): hourly at minute 17 UTC (:47 IST), after relevant main-branch deployments, and on manual dispatch. It probes the public Vercel and Render endpoints and confirms a failure once after a 20-second pause. A cold API start has up to 90 seconds. A failed run has a concise check-by-check summary and a nonzero exit code.
-- [Security checks](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml): daily at 03:43 UTC (09:13 IST), on applicable PRs and pushes, and on manual dispatch. These run lockfile vulnerability audits, secret detection, frontend build/unit tests, and backend authorization, socket, data isolation and integrity regressions against isolated CI MongoDB. They do not modify the production database.
+- [Production monitor](https://github.com/Vaibh37/Studyos/actions/workflows/production-monitor.yml): hourly at minute 17 UTC (:47 IST) and on manual dispatch. Relevant pull requests and main-branch pushes run isolated monitor fixtures, not live production probes, so a probe cannot wait for the deployment it would otherwise gate. It probes the public Vercel and Render endpoints and confirms a failure once after a 20-second pause. A cold API start has up to 90 seconds. A failed run has a concise check-by-check summary and a nonzero exit code.
+- [Security checks](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml): daily at 03:43 UTC (09:13 IST), on every PR and main-branch push, and on manual dispatch. These run lockfile vulnerability audits, secret detection, frontend build/unit tests, and backend authorization, socket, data isolation and integrity regressions against isolated CI MongoDB. They do not modify the production database.
 
 GitHub schedules are best effort; runner delays are possible. Enable notifications for failed Actions runs in your GitHub notification preferences. Open the failing run's summary to identify the affected check.
 
@@ -29,4 +29,4 @@ Search backend logs for `studyos_http_window`. Active five-minute windows contai
 2. If readiness fails, check both MongoDB connections and Firebase Admin setup. Check the platform for an incident; do not expose connection strings or provider errors.
 3. In Render, examine consecutive aggregate windows. Investigate repeated non-system 5xx errors (for example, at least five errors and at least 5% of completed non-system requests within an hour), increasing latency, sustained resource saturation or repeated restarts. A normal cold start, an expected 401/403 probe, or a single rate-limit response is not by itself an incident.
 4. If security CI fails, inspect the failing test or vulnerability advisory before deploying further changes. Fix and retest in isolation; never weaken auth or run destructive production tests to make a check pass.
-5. Verify recovery using the production monitor. If a deployment caused the incident, use the normal reviewed rollback or fix-forward process.
+5. Verify recovery using the production monitor. If a deployment caused the incident, use the [deployment and rollback runbook](DEPLOYMENT-RUNBOOK.md).
