@@ -24,7 +24,8 @@ import { createLocalId, localDb } from "../services/localDb";
 import { getCalendarEvents } from "../services/calendarData";
 import { getStudySessions } from "../services/studySessionData";
 import { getDashboardFocusSummary } from "../services/dashboardWeek";
-import { dashboardDateKey as dateKey, getDashboardTaskPreview, getDashboardEventPreview } from "../services/dashboardPreview";
+import { dashboardDateKey as dateKey, dashboardEventDateKey, getDashboardTaskPreview, getDashboardEventPreview } from "../services/dashboardPreview";
+import { getTaskDateKey } from "../services/taskLibrary";
 import { calculateGamification } from "../services/gamification";
 import "../styles/mobile/mobile-dashboard.css";
 import "../styles/dashboard-clean.css";
@@ -342,7 +343,7 @@ function Dashboard() {
               <div className="ds-empty"><CheckCircle2 size={22} /><div><strong>You're all caught up</strong><p>No tasks need your attention.</p></div></div> :
               <ul className="ds-list">
                 {todayTasks.map((task, index) => {
-                  const due = dateKey(task.dueDate);
+                  const due = getTaskDateKey(task.dueDate);
                   return <li key={task._id || task.id || index} className="ds-task-row">
                     <button type="button" className="ds-task-check" disabled={disabled || !(task._id || task.id)}
                       aria-label={`Mark ${task.title} as complete`} onClick={() => saveTask(task)}><span><Check size={12} weight="bold" /></span></button>
@@ -395,7 +396,7 @@ function Dashboard() {
           <div className="ds-panel-heading"><h2 id="ds-upcoming-heading">Upcoming <span className="ds-count">{ready ? upcomingCount : "—"}</span></h2><Link to="/app/calendar" className="ds-text-link">Calendar <ArrowUpRight size={15} /></Link></div>
           {loading ? <WorkspaceSkeleton label="calendar events" count={2} /> : error ? <p className="ds-placeholder">Calendar temporarily unavailable.</p> : upcomingCount === 0 ?
             <div className="ds-empty"><CalendarDays size={22} /><div><strong>No upcoming events</strong><p>Your schedule is clear.</p></div><Link to="/app/calendar" className="ds-text-link ds-event-add" aria-label="Add event"><Plus size={19} /></Link></div> :
-            <><ul className="ds-list">{upcoming.map((event, index) => <li key={event._id || event.id || index} className="ds-event-row"><CalendarDays size={17} /><div className="ds-item-copy"><strong>{event.title}</strong><span>{new Date(`${dateKey(event.date)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{event.subjectName ? ` · ${event.subjectName}` : ""}</span></div>{dateKey(event.date) === today && <span className="ds-today">Today</span>}</li>)}</ul>
+            <><ul className="ds-list">{upcoming.map((event, index) => <li key={event._id || event.id || index} className="ds-event-row"><CalendarDays size={17} /><div className="ds-item-copy"><strong>{event.title}</strong><span>{new Date(`${dashboardEventDateKey(event.date)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{event.subjectName ? ` · ${event.subjectName}` : ""}</span></div>{dashboardEventDateKey(event.date) === today && <span className="ds-today">Today</span>}</li>)}</ul>
               <div className="ds-task-footer"><Link to="/app/calendar" className="ds-text-link"><Plus size={16} /> Add event</Link>{upcomingCount > 4 && <Link to="/app/calendar" className="ds-text-link">View {upcomingCount - 4} more</Link>}</div></>}
         </section>
 

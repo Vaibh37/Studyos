@@ -19,6 +19,17 @@ export const getTaskDateKey = value => {
   }
 };
 
+// Date-only deadlines are stored as UTC dates; formatting must not shift
+// them to yesterday (or tomorrow) in the viewer’s local time zone.
+export function formatTaskDueDate(value, locale) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString(locale, {
+    timeZone: "UTC", day: "numeric", month: "short",
+  });
+}
+
 function compareEntries(first, second) {
   if (first.completed !== second.completed) return first.completed ? 1 : -1;
   if (first.dueDateKey && !second.dueDateKey) return -1;

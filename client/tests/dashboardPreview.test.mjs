@@ -3,13 +3,22 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { dashboardDateKey as key, getDashboardTaskPreview, getDashboardEventPreview } from "../src/services/dashboardPreview.js";
 
-// Reference the previous Dashboard page's complete filter/sort/preview.
+// Reference full filter/sort/preview with the corrected date-only schedule semantics.
+const taskKey = value => {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+};
+const eventKey = value => {
+  const match = typeof value === "string" && value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? key(new Date(+match[1], +match[2] - 1, +match[3])) : key(value);
+};
 const priorityOrder = { high: 0, medium: 1, low: 2 };
 function previousTasks(tasks, today) {
   const pending = tasks.filter(task => !task.completed);
   const completedToday = tasks.filter(task => task.completed && key(task.completedAt) === today).length;
-  const eligible = pending.filter(task => !task.dueDate || key(task.dueDate) <= today).sort((a, b) => {
-    const firstDate = key(a.dueDate), secondDate = key(b.dueDate);
+  const eligible = pending.filter(task => !task.dueDate || taskKey(task.dueDate) <= today).sort((a, b) => {
+    const firstDate = taskKey(a.dueDate), secondDate = taskKey(b.dueDate);
     if (firstDate && secondDate && firstDate !== secondDate) return firstDate.localeCompare(secondDate);
     if (firstDate !== secondDate) return firstDate ? -1 : 1;
     return (priorityOrder[a.priority] ?? 1) - (priorityOrder[b.priority] ?? 1);
@@ -18,7 +27,7 @@ function previousTasks(tasks, today) {
 }
 
 function previousEvents(events, today) {
-  const eligible = events.filter(event => key(event.date) >= today)
+  const eligible = events.filter(event => eventKey(event.date) >= today)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   return { items: eligible.slice(0, 4), count: eligible.length };
 }

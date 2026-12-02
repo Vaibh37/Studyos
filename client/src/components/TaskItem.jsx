@@ -26,6 +26,7 @@ import StudySelect from "./StudySelect";
 import StudyTimePicker from "./StudyTimePicker";
 import {
   getTaskDateKey as getDateKey,
+  formatTaskDueDate,
   getTaskSubjectId as getSubjectId,
   normalizeTaskPriority as normalizePriority,
 } from "../services/taskLibrary";
@@ -33,39 +34,6 @@ import {
 // =========================================================
 // HELPERS
 // =========================================================
-
-const formatDueDate = (
-  value, { locale, timeZone }
-) => {
-  if (!value) {
-    return "";
-  }
-
-  const date =
-    new Date(
-      value
-    );
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return "";
-  }
-
-  return date.toLocaleDateString(
-    locale,
-    {
-      timeZone,
-      day:
-        "numeric",
-
-      month:
-        "short",
-    }
-  );
-};
 
 const formatDueTime = (
   value, { locale, timeZone }
@@ -1043,8 +1011,8 @@ function TaskItem({
                     ? "Today · "
                     : ""}
 
-                {formatDueDate(
-                  task.dueDate, dateContext
+                {formatTaskDueDate(
+                  task.dueDate, dateContext.locale
                 )}
 
               </span>

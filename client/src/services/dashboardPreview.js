@@ -1,3 +1,6 @@
+import { getDateKey, parseEventDate } from "./calendarIndex.js";
+import { getTaskDateKey } from "./taskLibrary.js";
+
 export const dashboardDateKey = (input) => {
   if (!input) return "";
 
@@ -17,6 +20,13 @@ export const dashboardDateKey = (input) => {
 
   return `${year}-${month}-${day}`;
 };
+
+// Calendar events are scheduled days, not instants. Use the same day as the
+// Calendar page (including its legacy ISO-prefix interpretation).
+export function dashboardEventDateKey(value) {
+  const date = parseEventDate(value);
+  return date && !Number.isNaN(date.getTime()) ? getDateKey(date) : "";
+}
 
 const priorityOrder = {
   high: 0,
@@ -58,7 +68,7 @@ export function getDashboardTaskPreview(tasks, today) {
     }
     pendingCount++;
     const dueDate = task.dueDate;
-    const key = dashboardDateKey(dueDate);
+    const key = getTaskDateKey(dueDate);
     if (dueDate && key > today) continue;
     count++;
     offer(top, 5, task, key, priorityOrder[task.priority] ?? 1, compareTask);
@@ -71,7 +81,7 @@ export function getDashboardEventPreview(events, today) {
   const top = [];
   for (const event of events) {
     const date = event.date;
-    if (dashboardDateKey(date) < today) continue;
+    if (dashboardEventDateKey(date) < today) continue;
     count++;
     // Preserve the former raw-string ordering for equal local dates.
     offer(top, 4, event, String(date), 0, compareEvent);
