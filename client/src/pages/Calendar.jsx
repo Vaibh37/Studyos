@@ -485,9 +485,10 @@ function Calendar() {
   ] = useState(false);
 
   const [
-    editingEventId,
-    setEditingEventId,
+    editingEvent,
+    setEditingEvent,
   ] = useState(null);
+  const editingEventId = editingEvent?._id;
 
   const [
     title,
@@ -885,7 +886,7 @@ function Calendar() {
         false
       );
 
-      setEditingEventId(
+      setEditingEvent(
         null
       );
     };
@@ -937,7 +938,7 @@ function Calendar() {
         false
       );
 
-      setEditingEventId(
+      setEditingEvent(
         null
       );
 
@@ -959,7 +960,7 @@ function Calendar() {
         return;
       }
 
-      setEditingEventId(
+      setEditingEvent(
         null
       );
 
@@ -1007,9 +1008,9 @@ function Calendar() {
             "other"
         ).toLowerCase();
 
-      setEditingEventId(
-        calendarEvent._id
-      );
+      // Retain the row as it was when the form opened. Refreshing the list
+      // must not silently approve an unseen revision.
+      setEditingEvent(calendarEvent);
 
       setTitle(
         calendarEvent.title ||
@@ -1114,14 +1115,7 @@ function Calendar() {
                 isGuest,
                 editingEventId,
                 eventData,
-                events.find(
-                  (
-                    calendarEvent
-                  ) =>
-                    calendarEvent._id ===
-                    editingEventId
-                ) ||
-                  null
+                editingEvent
               )
             : await createCalendarEvent(
                 isGuest,
@@ -1191,10 +1185,21 @@ function Calendar() {
           saveError
         );
 
-        showError(
-          saveError?.message ||
-            "Couldn't save the event."
-        );
+        if (saveError?.status === 409 || saveError?.status === 404) {
+          // Never replace the form with a newer row or retry automatically.
+          // Refresh the list separately, so the user can review and reopen it.
+          try {
+            const latest = await getCalendarEvents(isGuest, { cache: true, fresh: true });
+            setEvents(latest);
+          } catch (refreshError) {
+            console.error("Could not refresh conflicting event:", refreshError);
+          }
+          showError(saveError.status === 409
+            ? "This event changed in another tab or device. Your unsaved edits are still here. Cancel and reopen the event to review the latest version."
+            : "This event no longer exists. Your unsaved edits are still here. Cancel and add a new event if needed.");
+        } else {
+          showError(saveError?.message || "Couldn't save the event.");
+        }
       } finally {
         setSaving(
           false

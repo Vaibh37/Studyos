@@ -452,6 +452,40 @@ async function updateTask(id, changes) {
   });
 }
 
+// Calendar form fields may have changed while another tab kept the editor
+// open. Use the original form baseline and never upsert a deleted event.
+async function updateCalendarEventIfUnchanged(original, changes) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("events", "readwrite");
+    const store = tx.objectStore("events");
+    let result, failure;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure || tx.error || new Error("Guest storage transaction was cancelled. Try again."));
+    tx.onerror = () => reject(failure || tx.error || new Error("Could not update guest event."));
+    const abort = error => { failure = error; tx.abort(); };
+    try {
+      const request = store.get(original._id);
+      request.onsuccess = () => {
+        try {
+          const current = request.result;
+          if (!current) {
+            abort(Object.assign(new Error("This event no longer exists."), { status: 404 }));
+            return;
+          }
+          if (current.title !== original.title || String(current.date) !== String(original.date) ||
+              current.type !== original.type) {
+            abort(Object.assign(new Error("This event changed in another tab or device."), { status: 409 }));
+            return;
+          }
+          result = { ...current, ...changes, _id: current._id, updatedAt: new Date().toISOString() };
+          store.put(result);
+        } catch (error) { abort(error); }
+      };
+    } catch (error) { abort(error); }
+  });
+}
+
 // Compare the actual persisted editor fields instead of relying on timestamps
 // or version metadata that older guest notes/tabs may not have. The check,
 // subject lookup and write must share one transaction.
@@ -1132,6 +1166,7 @@ export const localDb = {
   clearStudyData,
   saveStudySessionOnce,
   updateTask,
+  updateCalendarEventIfUnchanged,
   updateNoteIfUnchanged,
   mutateFlashcardDeck,
   getFlashcardDeckSummaries,

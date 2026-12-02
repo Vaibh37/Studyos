@@ -274,6 +274,49 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal((await call(bob, "/api/events/" + eventId, "DELETE")).status, 404);
     assert.equal((await call(bob, "/api/events")).body.length, 0);
 
+    {
+      // Two clients editing the same calendar revision cannot both commit.
+      const eventUrl = "/api/events/" + eventId;
+      assert.equal(aliceEvent.body.__v, 0);
+      const attempts = await Promise.all([
+        call(alice, eventUrl, "PUT", { title: "First event edit", expectedRevision: 0 }),
+        call(alice, eventUrl, "PUT", { title: "Second event edit", expectedRevision: 0 }),
+      ]);
+      assert.deepEqual(attempts.map(result => result.status).sort(), [200, 409]);
+      const winner = attempts.find(result => result.status === 200).body;
+      assert.equal(winner.__v, 1);
+      assert.equal((await Event.findById(eventId)).title, winner.title);
+      assert.equal((await call(bob, eventUrl, "PUT", { title: "Stolen", expectedRevision: 1 })).status, 404);
+      assert.equal((await call(alice, eventUrl, "PUT", { title: "Stale", expectedRevision: 0 })).status, 409);
+      for (const invalid of [-1, 1.2, "1", null, { $ne: 1 }]) {
+        assert.equal((await call(alice, eventUrl, "PUT", {
+          title: "Invalid revision", expectedRevision: invalid,
+        })).status, 400);
+      }
+      assert.equal((await Event.findById(eventId)).title, winner.title);
+
+      // Legacy clients can still update, but must invalidate newer clients'
+      // form baselines. Legacy records with no version begin at revision zero.
+      const legacyUpdate = await call(alice, eventUrl, "PUT", { title: "Alice private event" });
+      assert.equal(legacyUpdate.status, 200);
+      assert.equal(legacyUpdate.body.__v, 2);
+      assert.equal((await call(alice, eventUrl, "PUT", { title: "Stale after legacy write", expectedRevision: 1 })).status, 409);
+      const legacyRow = await Event.collection.insertOne({
+        userId: alice, title: "Legacy event", date: new Date("2026-12-02T00:00:00Z"), type: "exam",
+      });
+      const legacyUrl = "/api/events/" + legacyRow.insertedId;
+      const firstVersionedSave = await call(alice, legacyUrl, "PUT", {
+        title: "Legacy event updated", expectedRevision: 0,
+      });
+      assert.equal(firstVersionedSave.status, 200);
+      assert.equal(firstVersionedSave.body.__v, 1);
+      assert.equal((await call(alice, legacyUrl, "DELETE")).status, 200);
+      assert.equal((await call(alice, legacyUrl, "PUT", {
+        title: "Deleted event", expectedRevision: 1,
+      })).status, 404);
+      assert.equal(await Event.exists({ _id: legacyRow.insertedId }), null);
+    }
+
     const now = Date.now();
     const session = await call(alice, "/api/study-sessions", "POST", {
       subjectName: "Alice study", plannedMinutes: 3,
