@@ -31,68 +31,7 @@ const GUEST_STORES = [
 // READ COMPLETE GUEST SNAPSHOT
 // =========================================================
 
-export const getGuestDataSnapshot =
-  async () => {
-    const [
-      tasks,
-      subjects,
-      notes,
-      events,
-      studySessions,
-      flashcardDecks,
-    ] = await Promise.all([
-      localDb.getAll(
-        "tasks"
-      ),
-
-      localDb.getAll(
-        "subjects"
-      ),
-
-      localDb.getAll(
-        "notes"
-      ),
-
-      localDb.getAll(
-        "events"
-      ),
-
-      localDb.getAll(
-        "studySessions"
-      ),
-      localDb.getAll("flashcardDecks"),
-    ]);
-
-    return {
-      tasks:
-        Array.isArray(tasks)
-          ? tasks
-          : [],
-
-      subjects:
-        Array.isArray(subjects)
-          ? subjects
-          : [],
-
-      notes:
-        Array.isArray(notes)
-          ? notes
-          : [],
-
-      events:
-        Array.isArray(events)
-          ? events
-          : [],
-
-      studySessions:
-        Array.isArray(
-          studySessions
-        )
-          ? studySessions
-          : [],
-      flashcardDecks: Array.isArray(flashcardDecks) ? flashcardDecks : [],
-    };
-  };
+export const getGuestDataSnapshot = () => localDb.getStudyDataSnapshot();
 
 // =========================================================
 // COUNT GUEST DATA
@@ -473,9 +412,8 @@ export const migrateGuestDataToAccount =
     }
 
     checkAccount();
-    if (clearAfterSuccess) {
-      await clearGuestData();
-    }
+    const guestDataRetained = clearAfterSuccess &&
+      !(await localDb.clearStudyDataIfUnchanged(guestData, checkAccount));
 
     // =====================================================
     // SYNC OPEN STUDYOS PAGES
@@ -499,6 +437,7 @@ export const migrateGuestDataToAccount =
 
     return {
       migrated: true,
+      guestDataRetained,
       totalItems,
       counts:
         migratedCounts,

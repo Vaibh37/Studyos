@@ -184,6 +184,69 @@ async function getCounts(storeNames) {
   });
 }
 
+// Migration needs the full records from one consistent workspace snapshot.
+async function getStudyDataSnapshot() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAMES, "readonly");
+    const snapshot = {};
+    tx.oncomplete = () => resolve(snapshot);
+    tx.onabort = () => reject(tx.error || new Error("Guest snapshot read was cancelled."));
+    tx.onerror = () => reject(tx.error || new Error("Could not read guest data."));
+    for (const name of STORE_NAMES) {
+      const request = tx.objectStore(name).getAll();
+      request.onsuccess = () => { snapshot[name] = request.result; };
+    }
+  });
+}
+
+// Compare the actual structured records, not counts, timestamps or serialized
+// property order. Unknown object types are conservatively treated as changed.
+function sameSnapshotValue(left, right) {
+  if (Object.is(left, right)) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false;
+  } else if (Object.getPrototypeOf(left) !== Object.prototype ||
+             Object.getPrototypeOf(right) !== Object.prototype) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length &&
+    keys.every(key => Object.hasOwn(right, key) && sameSnapshotValue(left[key], right[key]));
+}
+
+// Comparison and deletion must share a write transaction. A second tab's
+// committed edit can neither slip between the check and clear nor cause a
+// partial deletion of linked records. Derived summaries are not source data.
+async function clearStudyDataIfUnchanged(snapshot, checkAccount = () => {}) {
+  const db = await openDb();
+  const stores = [...STORE_NAMES, DECK_SUMMARIES];
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, "readwrite");
+    let remaining = STORE_NAMES.length;
+    let unchanged = true, cleared = false, failure;
+    tx.oncomplete = () => resolve(cleared);
+    tx.onabort = () => reject(failure || tx.error || new Error("Guest migration cleanup was cancelled."));
+    tx.onerror = () => reject(failure || tx.error || new Error("Could not clear guest data."));
+    for (const name of STORE_NAMES) {
+      const request = tx.objectStore(name).getAll();
+      request.onsuccess = () => {
+        try {
+          unchanged = unchanged && sameSnapshotValue(request.result, snapshot?.[name]);
+          if (--remaining !== 0 || !unchanged) return;
+          // The write transaction may have waited behind another tab's writes.
+          // Revalidate the approved account immediately before queuing clears.
+          checkAccount();
+          for (const store of stores) tx.objectStore(store).clear();
+          cleared = true;
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      };
+    }
+  });
+}
+
 // A derived record and its source always share a transaction. This also keeps
 // direct localDb.put/delete/clear callers (including migration) consistent.
 function writeDeckSummary(store, deck) {
@@ -1060,6 +1123,8 @@ async function mutateFlashcardDeck(id, transform) {
 export const localDb = {
   getAll,
   getCounts,
+  getStudyDataSnapshot,
+  clearStudyDataIfUnchanged,
   getOne,
   put,
   remove,
