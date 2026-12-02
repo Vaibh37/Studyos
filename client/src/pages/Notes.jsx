@@ -322,10 +322,16 @@ export default function Notes() {
       subjectId !== idOf(selectedNote.subjectId));
 
   // A 409 is a known conflict, not an uncertain write. Read the current
-  // server version directly and keep the in-memory editor draft intact.
+  // saved version directly and keep the in-memory editor draft intact.
   // Autosave stays disabled until the user explicitly saves or discards it.
   const loadConflictingVersion = async (originalNote) => {
-    const latest = await apiRequest(`/api/notes/${originalNote._id}`, { cache: "no-store" });
+    const latest = isGuest ? await localDb.getOne("notes", originalNote._id)
+      : await apiRequest(`/api/notes/${originalNote._id}`, { cache: "no-store" });
+    if (isGuest && !latest) {
+      setDraftRecovery({ conflict: true, missing: true });
+      setError("This note was deleted in another tab. Copy your draft before discarding it.");
+      return;
+    }
     if (!latest || idOf(latest._id) !== idOf(originalNote._id)) {
       throw new Error("The latest note could not be verified.");
     }
@@ -335,7 +341,7 @@ export default function Notes() {
     ));
     const recovered = selectNote(latest);
     if (recovered) setDraftRecovery({ conflict: true });
-    setError("");
+    setError(isGuest && !recovered ? "This note changed in another tab. Review the saved note and try again." : "");
   };
 
   const retryConflictingVersion = async () => {
@@ -371,6 +377,11 @@ export default function Notes() {
       return false;
     }
 
+    if (draftRecovery?.missing) {
+      setError("This note was deleted in another tab. Copy your draft before discarding it.");
+      return false;
+    }
+
     if (draftRecovery && silent) {
       setError("Review the recovered draft and save it, or discard the draft to use the saved note.");
       return false;
@@ -403,15 +414,7 @@ export default function Notes() {
       let updated;
 
       if (isGuest) {
-        updated = {
-          ...selectedNote,
-          ...payload,
-          subjectName:
-            subjectsById.get(subjectId)?.name || "",
-          updatedAt: new Date().toISOString(),
-        };
-
-        await localDb.put("notes", updated);
+        updated = await localDb.updateNoteIfUnchanged(originalNote, payload);
       } else {
         updated = await apiRequest(
           `/api/notes/${selectedNote._id}`,
@@ -458,7 +461,7 @@ export default function Notes() {
 
       return unchanged;
     } catch (failure) {
-      if (!isGuest && failure?.status === 409) {
+      if (failure?.status === 409 || (isGuest && failure?.status === 404)) {
         try {
           await loadConflictingVersion(originalNote);
         } catch (loadFailure) {
@@ -1127,7 +1130,9 @@ export default function Notes() {
 
                   {draftRecovery && (
                     <div className="n3-recovered-draft" role="status">
-                      <span>{draftRecovery.needsRefresh
+                      <span>{draftRecovery.missing
+                        ? "This note was deleted in another tab. Copy your unsaved text or discard the draft."
+                        : draftRecovery.needsRefresh
                         ? "This note changed on another device or tab. Reload the saved version to resolve the conflict."
                         : draftRecovery.conflict
                           ? "This note changed since you last edited it. Saving will replace the latest saved version with your draft."
@@ -1171,7 +1176,7 @@ export default function Notes() {
                   type="button"
                   className="n3-save"
                   onClick={() => saveNote()}
-                  disabled={!dirty || saving || draftRecovery?.needsRefresh}
+                  disabled={!dirty || saving || draftRecovery?.needsRefresh || draftRecovery?.missing}
                 >
                   <Save size={17} />
 
@@ -1191,12 +1196,19 @@ export default function Notes() {
             aria-labelledby="n3-discard-heading" aria-describedby="n3-discard-description"
             onDismiss={() => setConfirmDiscard(false)}>
             <h2 id="n3-discard-heading">Discard unsaved draft?</h2>
-            <p id="n3-discard-description">Your saved note will be restored. Unsaved changes in this draft will be lost.</p>
+            <p id="n3-discard-description">{draftRecovery?.missing
+              ? "This note was deleted in another tab. Unsaved changes in this draft will be lost."
+              : "Your saved note will be restored. Unsaved changes in this draft will be lost."}</p>
             <div>
               <button type="button" onClick={() => setConfirmDiscard(false)}>Cancel</button>
               <button className="is-danger" type="button" onClick={() => {
                 noteDrafts.remove(draftScope, selectedNote._id);
-                selectNote(selectedNote);
+                if (draftRecovery?.missing) {
+                  const remaining = notes.filter(note => idOf(note._id) !== idOf(selectedNote._id));
+                  setNotes(remaining);
+                  selectNote(remaining[0] || null);
+                  setEditorOpen(false);
+                } else selectNote(selectedNote);
                 setError("");
                 setConfirmDiscard(false);
               }}>Discard draft</button>
