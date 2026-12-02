@@ -14,7 +14,6 @@ const liveSessionSchema =
       userId: {
         type: String,
         required: true,
-        index: true,
       },
 
       groupId: {
