@@ -297,6 +297,9 @@ function StudyApp() {
     ""
   );
 
+  const [retainedFor, setRetainedFor] = useState(null);
+  const migrationRetained = Boolean(firebaseUser && retainedFor === firebaseUser);
+
   // The automatic tour is restricted to a fresh workspace's first dashboard
   // entry. Wait for guest migration to settle so the dialogs never compete.
   const tourKey = onboardingKey(firebaseUser, isGuest);
@@ -643,7 +646,7 @@ function StudyApp() {
   const moveGuestData =
     async () => {
       if (
-        migratingGuestData
+        migratingGuestData || migrationRetained
       ) {
         return;
       }
@@ -657,7 +660,7 @@ function StudyApp() {
           ""
         );
 
-        await migrateGuestDataToAccount({
+        const result = await migrateGuestDataToAccount({
           user: firebaseUser,
           clearAfterSuccess:
             true,
@@ -665,6 +668,24 @@ function StudyApp() {
 
         // An old workspace must not navigate or dismiss the new account’s UI.
         if (auth.currentUser !== firebaseUser) return;
+
+        if (result.guestDataRetained) {
+          // All approved uploads succeeded, but the local workspace changed.
+          // Don't offer another import in the same dialog: it could duplicate
+          // records that are already in this account.
+          setRetainedFor(firebaseUser);
+          setGuestDataSignature("");
+          try {
+            const current = await getGuestDataSnapshot();
+            if (auth.currentUser !== firebaseUser) return;
+            setGuestDataCount(getSnapshotCount(current));
+            setGuestDataSignature(buildGuestSignature(current));
+          } catch (error) {
+            // A failed refresh does not undo a successful cloud copy.
+            console.error("Could not refresh retained guest data:", error);
+          }
+          return;
+        }
 
         if (
           firebaseUser?.uid
@@ -888,9 +909,21 @@ function StudyApp() {
             </div>
 
             <h2 id="guest-migration-heading">
-              Move your guest data?
+              {migrationRetained ? "Cloud copy complete" : "Move your guest data?"}
             </h2>
 
+            {migrationRetained ? (
+              <div className="settings-v2-notice settings-v2-notice-success" role="status">
+                <div>
+                  <strong>Guest data kept in this browser</strong>
+                  <span>
+                    The uploaded snapshot is now in your account. Guest data changed
+                    during the transfer, so StudyOS did not remove any local records.
+                    Review your account before importing again to avoid duplicates.
+                  </span>
+                </div>
+              </div>
+            ) : <>
             <p>
               StudyOS found{" "}
 
@@ -939,6 +972,8 @@ function StudyApp() {
               </div>
             )}
 
+            </>}
+
             <div className="settings-v2-modal-actions">
 
               <button
@@ -951,10 +986,10 @@ function StudyApp() {
                   startFresh
                 }
               >
-                Start fresh
+                {migrationRetained ? "Continue to my account" : "Start fresh"}
               </button>
 
-              <button
+              {!migrationRetained && <button
                 type="button"
                 className="settings-v2-primary-button"
                 disabled={
@@ -967,15 +1002,15 @@ function StudyApp() {
                 {migratingGuestData
                   ? "Moving data..."
                   : "Move my data"}
-              </button>
+              </button>}
 
             </div>
 
-            <p className="app-shell-v2-migration-note">
+            {!migrationRetained && <p className="app-shell-v2-migration-note">
               “Start fresh” does not
               delete your guest data.
               It stays in this browser.
-            </p>
+            </p>}
 
           </DialogSurface>
 
