@@ -46,6 +46,17 @@ It does not prove real-provider integration.
 
 ## Start and verify
 
+After filling the development environment files, run the offline configuration
+checker before starting services:
+
+```sh
+node ops/check-local-config.mjs
+```
+
+It reports missing settings and common isolation mistakes without printing
+credentials or connecting to providers. See [configuration diagnostics](LOCAL-CONFIG-CHECK.md)
+for the checks and limitations.
+
 From two terminals in the repository root:
 
 ```sh
@@ -59,7 +70,7 @@ local files and service availability without printing secrets. The examples
 mirror the app's runtime settings but are not themselves live credentials.
 
 ```sh
-node --test ops/setup-local.test.mjs
+node --test ops/setup-local.test.mjs ops/check-local-config.test.mjs ops/local-bootstrap-integration.test.mjs
 node --test client/tests/*.test.mjs
 npm run build:budget --prefix client
 ```
