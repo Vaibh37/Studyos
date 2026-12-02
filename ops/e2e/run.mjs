@@ -4,6 +4,7 @@ import { guestDeckStorageJourney } from "./guestDeckStorage.mjs";
 import { scheduledDatesJourney } from "./scheduledDates.mjs";
 import { flashcardLibraryDraftJourney } from "./flashcardLibraryDraft.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
+import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -2196,6 +2197,7 @@ try {
   await flashcardLibraryDraftJourney({ newPage, WEB });
   await guestDeckStorageJourney({ newPage, WEB, root });
   await guestFocusCompletionJourney({ newPage, WEB, root });
+  await guestTaskUpdatesJourney({ newPage, WEB });
   await focusHistoryJourney();
   await calendarGridJourney();
   await subjectListJourney();

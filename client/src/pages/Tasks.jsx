@@ -509,7 +509,7 @@ function Tasks() {
 
     try {
       const updatedTask = isGuest
-        ? await localDb.put("tasks", optimistic)
+        ? await localDb.updateTask(id, { completed: nextCompleted })
         : await apiRequest(`/api/tasks/${id}`, {
             method: "PATCH",
             body: JSON.stringify({ completed: nextCompleted }),
@@ -518,7 +518,11 @@ function Tasks() {
       replaceTask(updatedTask);
       window.dispatchEvent(new Event("studyos-tasks-updated"));
     } catch (error) {
-      replaceTask(task);
+      if (isGuest && error?.status === 404) {
+        setTasks(current => current.filter(item => String(item._id) !== key));
+      } else {
+        replaceTask(task);
+      }
       setError(error?.message || "Could not update task. The previous state was restored.");
     } finally {
       toggleLocks.current.delete(key);
@@ -544,136 +548,21 @@ function Tasks() {
         if (
           isGuest
         ) {
-          const existing =
-            tasks.find(
-              (
-                task
-              ) =>
-                String(
-                  task._id
-                ) ===
-                String(id)
-            );
-
-          if (
-            !existing
-          ) {
-            throw new Error(
-              "Task not found"
-            );
+          const nextUpdates = { ...updates };
+          if (updates.title !== undefined) {
+            const cleanTitle = String(updates.title).trim();
+            if (!cleanTitle) throw new Error("Task title cannot be empty");
+            nextUpdates.title = cleanTitle;
           }
-
-          const nextUpdates = {
-            ...updates,
-          };
-
-          if (
-            updates.title !==
-            undefined
-          ) {
-            const cleanTitle =
-              String(
-                updates.title
-              ).trim();
-
-            if (
-              !cleanTitle
-            ) {
-              throw new Error(
-                "Task title cannot be empty"
-              );
-            }
-
-            nextUpdates.title =
-              cleanTitle;
+          if (updates.priority !== undefined) {
+            nextUpdates.priority = normalizePriority(updates.priority);
           }
-
-          if (
-            updates.priority !==
-            undefined
-          ) {
-            nextUpdates.priority =
-              normalizePriority(
-                updates.priority
-              );
+          if (updates.dueDate !== undefined) {
+            nextUpdates.dueDate = updates.dueDate
+              ? new Date(updates.dueDate).toISOString()
+              : null;
           }
-
-          if (
-            updates.subjectId !==
-            undefined
-          ) {
-            const subject =
-              getSubjectById(
-                updates.subjectId
-              );
-
-            nextUpdates.subjectId =
-              subject?._id ||
-              null;
-
-            nextUpdates.subjectName =
-              subject?.name ||
-              "";
-          }
-
-          if (
-            updates.dueDate !==
-            undefined
-          ) {
-            nextUpdates.dueDate =
-              updates.dueDate
-                ? new Date(
-                    updates.dueDate
-                  ).toISOString()
-                : null;
-
-            if (
-              !updates.dueDate
-            ) {
-              nextUpdates.dueTime =
-                "";
-            }
-          }
-
-          if (
-            updates.dueTime !==
-            undefined
-          ) {
-            nextUpdates.dueTime =
-              nextUpdates.dueDate ||
-              existing.dueDate
-                ? updates.dueTime
-                : "";
-          }
-
-          if (
-            updates.completed !==
-            undefined
-          ) {
-            nextUpdates.completedAt =
-              updates.completed
-                ? existing.completedAt ||
-                  new Date()
-                    .toISOString()
-                : null;
-          }
-
-          updatedTask = {
-            ...existing,
-            ...nextUpdates,
-
-            _id:
-              existing._id,
-
-            updatedAt:
-              new Date()
-                .toISOString(),
-          };
-
-          await localDb.put(
-            "tasks",
-            updatedTask
-          );
+          updatedTask = await localDb.updateTask(id, nextUpdates);
         } else {
           updatedTask =
             await apiRequest(

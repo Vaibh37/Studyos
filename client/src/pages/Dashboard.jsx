@@ -96,9 +96,8 @@ function Dashboard() {
         ? { completed: true }
         : { title, subjectId: null, priority: "medium", dueDate: null, dueTime: "" };
       const saved = isGuest
-        ? await localDb.put("tasks", task
-          ? { ...task, ...payload, completedAt: timestamp, updatedAt: timestamp }
-          : { ...payload, _id: createLocalId(), subjectName: "", completed: false,
+        ? task ? await localDb.updateTask(id, payload)
+          : await localDb.put("tasks", { ...payload, _id: createLocalId(), subjectName: "", completed: false,
             completedAt: null, createdAt: timestamp, updatedAt: timestamp })
         : await apiRequest(task ? `/api/tasks/${encodeURIComponent(id)}` : "/api/tasks", {
           method: task ? "PATCH" : "POST", body: JSON.stringify(payload),
@@ -112,6 +111,10 @@ function Dashboard() {
       if (!task) { setTaskTitle(""); setAddingTask(false); }
       window.dispatchEvent(new Event("studyos-tasks-updated"));
     } catch (cause) {
+      if (isGuest && task && cause?.status === 404) {
+        setTasks(current => current.filter(item => String(item._id || item.id) !== String(id)));
+        window.dispatchEvent(new Event("studyos-tasks-updated"));
+      }
       setTaskError(cause?.message || "Could not save task. Please retry.");
     } finally {
       taskLock.current = false;
