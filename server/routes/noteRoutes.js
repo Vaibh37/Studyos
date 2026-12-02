@@ -556,8 +556,22 @@ router.put(
         content,
         subjectId,
         pinned,
+        expectedRevision,
       } =
         req.body;
+
+      // Full note reads already expose Mongoose's revision (__v). Accept
+      // older clients without a precondition, but always use atomic CAS for
+      // the server-side read/validate/write sequence.
+      const revision = note.__v ?? 0;
+      if (expectedRevision !== undefined &&
+          (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0)) {
+        throw createHttpError(400, "Invalid note revision");
+      }
+      const conflictMessage = "This note changed on another device or tab. Review the latest version before saving.";
+      if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw createHttpError(409, conflictMessage);
+      }
 
       // ===================================================
       // TITLE
@@ -686,13 +700,20 @@ router.put(
       // SAVE
       // ===================================================
 
-      await note.save();
+      // Use the original revision in the write predicate, not just the
+      // preceding read. Two overlapping saves based on the same revision
+      // cannot both succeed. Legacy documents without __v start at zero.
+      const saved = await Note.findOneAndUpdate(
+        { _id: note._id, userId: req.user.uid,
+          __v: note.__v == null ? { $exists: false } : note.__v },
+        { $set: { title: note.title, content: note.content,
+          subjectId: note.subjectId, subjectName: note.subjectId ? note.subjectName : "",
+          pinned: note.pinned }, $inc: { __v: 1 } },
+        { returnDocument: "after", runValidators: true }
+      );
+      if (!saved) throw createHttpError(409, conflictMessage);
 
-      return res
-        .status(200)
-        .json(
-          note
-        );
+      return res.status(200).json(saved);
     } catch (error) {
       return sendRouteError(
         res,
