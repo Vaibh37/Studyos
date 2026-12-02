@@ -148,6 +148,10 @@ jobs:
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
         run: node --test server/tests/taskXpIntegrity.test.js
+      - name: Verify unique live session indexes and legacy conversion
+        env:
+          STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
+        run: node --test server/tests/liveSessionIndex.test.js
       - name: Verify live Socket.IO flood protections across accounts and tabs
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci

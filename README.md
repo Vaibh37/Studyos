@@ -1,31 +1,26 @@
-
 <div align="center">
 
 # StudyOS
 
-### Plan. Focus. Study together.
+**Plan. Focus. Study together.**
 
-A full-stack study platform for productivity, deep work,
-progress tracking, and collaborative learning.
+An open-source study workspace for organizing your work, building consistent
+study habits, and focusing alongside other learners.
 
-Manage your tasks, organize notes, track study sessions,
-and collaborate with others in one connected workspace.
+[Open StudyOS](https://studyos37.space) · [Help Center](https://studyos37.space/help) · [Changelog](https://studyos37.space/changelog) · [System Status](https://studyos37.space/status)
 
-<br />
-
-[![Website](https://img.shields.io/badge/Website-studyos37.space-FFFFFF?style=for-the-badge&labelColor=111111&logo=vercel&logoColor=white)](https://studyos37.space)
-[![Version](https://img.shields.io/badge/Version-4.0.0-242424?style=for-the-badge)](https://github.com/Vaibh37/Studyos/releases)
-[![License](https://img.shields.io/badge/License-Apache%202.0-007EC6?style=for-the-badge)](./LICENSE)
-
-<br />
+[![Latest release](https://img.shields.io/github/v/release/Vaibh37/Studyos?style=flat-square&label=release)](https://github.com/Vaibh37/Studyos/releases)
+[![Security checks](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml/badge.svg?branch=main)](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml)
+[![Browser journeys](https://github.com/Vaibh37/Studyos/actions/workflows/browser-e2e.yml/badge.svg?branch=main)](https://github.com/Vaibh37/Studyos/actions/workflows/browser-e2e.yml)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](LICENSE)
 
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)
-![Express](https://img.shields.io/badge/Express-5-000000?style=flat-square&logo=express&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-24-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express-5-222222?style=flat-square&logo=express)
 ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-FFCA28?style=flat-square&logo=firebase&logoColor=black)
-![Socket.IO](https://img.shields.io/badge/Socket.IO-010101?style=flat-square&logo=socketdotio&logoColor=white)
-![Cloudflare](https://img.shields.io/badge/Cloudflare_R2-F38020?style=flat-square&logo=cloudflare&logoColor=white)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-222222?style=flat-square&logo=socketdotio)
 
 </div>
 
@@ -33,502 +28,239 @@ and collaborate with others in one connected workspace.
 
 ## Overview
 
-StudyOS is an open-source study management platform
-designed to help users organize their work and maintain
-consistent study habits.
+StudyOS brings personal productivity, structured study and real-time collaboration
+into one responsive web application. Start without an account using browser-local
+storage for your study data, or sign in to sync your workspace and join other learners.
 
-It combines productivity tools and collaborative features
-within a unified workspace.
+This README describes the current source on the default branch, which has evolved
+beyond the latest tagged **v4.0.0** release. Study Rooms V6 is a feature milestone,
+not a new version of the entire application.
 
-Users can manage tasks, subjects, notes, calendar events,
-focus sessions, and study statistics without switching
-between multiple applications.
+- [Workspace](#workspace)
+- [Focus and Zen](#focus-and-zen)
+- [Live Study Rooms](#live-study-rooms)
+- [Study Groups and chat](#study-groups-and-chat)
+- [Architecture](#architecture)
+- [Engineering and reliability](#engineering-and-reliability)
+- [Local development](#local-development)
+- [Operations and documentation](#operations-and-documentation)
 
-StudyOS also supports collaborative study rooms,
-real-time messaging, and optional weekly competition.
+## Workspace
 
-**Live website:** https://studyos37.space
+| Feature | What you can do |
+| --- | --- |
+| Dashboard | See daily focus, weekly activity, XP, streaks, pending tasks and upcoming events. |
+| Tasks | Create, prioritize, filter and complete assignments; set subject links and deadlines. |
+| Subjects | Organize tasks and notes by color-coded subject and review subject-level study metrics. |
+| Notes | Write rich-text and Markdown notes with TipTap, pinned notes, search, filters, sorting and draft recovery. |
+| Calendar | Manage events and task deadlines, and review study sessions by date. |
+| Flashcards | Create private decks, import tab-separated cards and review with scheduled spaced repetition. |
+| Progress | Explore study history, focus duration, completed tasks, daily/weekly activity and subject breakdowns. |
+| Leaderboard | Choose whether to participate in weekly rankings based on eligible study activity. |
+| Settings | Manage appearance, privacy, notifications, backups, study-data reset and account deletion. |
 
----
+The workspace includes a guided interactive onboarding tour, illustrated appearance
+themes (including Coffee, Cloud, Rain and Stargaze), responsive mobile navigation,
+keyboard-accessible controls and reduced-motion support.
 
-## What's New in V4
-
-StudyOS v4 introduces major improvements to mobile
-usability, interface design, and daily engagement.
-
-### Redesigned Dashboard
-
-The dashboard now provides a more focused overview
-of daily study activity.
-
-Improvements include:
-
-- Focus-first mobile experience
-- Compact daily Focus progress
-- Improved XP and level indicators
-- More accessible streak information
-- Simplified task summaries
-- Upcoming event previews
-- Improved typography and spacing
-- Reduced unnecessary scrolling
-- Responsive desktop and mobile layouts
-
-### Redesigned Notes Workspace
-
-The Notes interface has been redesigned around
-a visual card-based library.
-
-Features include:
-
-- Grid-based note organization
-- Masonry-style note cards
-- Note content previews
-- Pinned notes
-- Subject linking
-- Subject color indicators
-- Search and filtering
-- Sorting controls
-- Mobile note editor
-- Save and delete actions
-
-The mobile interface separates note browsing
-from note editing.
-
-### Improved Study Groups
-
-Study Groups now provide a more structured
-experience for creating and joining rooms.
-
-Improvements include:
-
-- Updated group creation interface
-- Dedicated invitation-code entry
-- Public and private group options
-- Improved mobile forms
-- Responsive room management
-- Group member information
-- Group study activity
-- Group-specific leaderboards
-- Easier navigation between rooms and chats
-
-### Animated Daily Streaks
-
-StudyOS v4 introduces daily visit streak tracking.
-
-Features include:
-
-- Automatic daily check-ins
-- Consecutive-day tracking
-- Animated flame indicator
-- Layered SVG flame movement
-- Full-screen streak celebrations
-- Interactive animation replay
-- Best-streak tracking
-- Guest streak persistence
-- Account-based streak persistence
-
-The streak celebration appears when a daily
-check-in is recorded and returns to a compact
-indicator in the top-right corner.
-
-Daily visit streaks are separate from
-Focus-based study streaks.
-
-Opening the application does not award study XP.
-
-### Interface Improvements
-
-V4 also introduces broader visual improvements:
-
-- Consistent typography
-- Standardized spacing
-- More compact layouts
-- Improved button and form styling
-- Cleaner empty states
-- Improved mobile navigation
-- Better responsive behavior
-- Reduced visual clutter
-- More consistent dark-theme styling
-
-### New Domain
-
-StudyOS is now available through its own domain.
-
-**https://studyos37.space**
-
----
-
-## Features
-
-### Dashboard
-
-The dashboard brings important study information
-into one place.
-
-- Daily focus time
-- Focus goals
-- Level progression
-- XP tracking
-- Study streaks
-- Daily visit streaks
-- Pending tasks
-- Upcoming events
-- Quick navigation
-
-### Task Management
-
-Manage study tasks and track their completion.
-
-- Create, edit, and delete tasks
-- Set priorities
-- Assign subjects
-- Add due dates
-- Mark tasks complete
-- Search and filter tasks
-- View task deadlines in Calendar
-
-### Subjects
-
-Organize study material by subject.
-
-- Custom subject names
-- Subject colors
-- Descriptions
-- Linked tasks
-- Linked notes
-- Subject-specific statistics
-
-### Notes
-
-Save and organize study information.
-
-- Create and edit notes
-- Grid-based note library
-- Content previews
-- Pin important notes
-- Link notes to subjects
-- Search and filter
-- Sort by different properties
-- Responsive mobile editor
+[Browse repository screenshots](docs/screenshots) or [explore the live workspace](https://studyos37.space).
 
 ### Flashcards
 
-- Spaced repetition with Again, Hard, Good and Easy ratings, due-card scheduling, and review progress.
-- Optional Japanese starter library (hidden until users choose Browse starter decks): 230 cards across Hiragana, Katakana, N5 vocabulary, kanji, and grammar.
-- Create private decks for any subject, edit/search cards, and import tab-separated lists.
-- Keyboard shortcuts (Space to reveal, 1–4 to rate) and Japanese pronunciation using installed device voices.
-- Account-scoped synchronization with revision conflict protection; guest decks stay in IndexedDB and can migrate into an account.
-- Flashcard decks and review state are included in JSON backups and data/account deletion.
-- The starter selections are not a complete JLPT syllabus. The scheduler is a lightweight spaced-repetition implementation, not Anki's FSRS algorithm.
+- Four review ratings: Again, Hard, Good and Easy.
+- Custom decks, card editing, search, due-card scheduling and review progress.
+- Optional Japanese starter library: 230 original cards across hiragana, katakana,
+  N5 vocabulary, kanji and grammar.
+- Keyboard shortcuts and Japanese pronunciation using installed device voices.
+- Guest IndexedDB support, account-scoped synchronization, backup/restore and
+  revision-aware edits, reviews and deletion.
 
-### Calendar
+The starter library is not a complete JLPT syllabus. The lightweight scheduler
+is not Anki's FSRS algorithm.
 
-Manage scheduled work and review previous activity.
+## Focus and Zen
 
-- Monthly calendar
-- Custom events
-- Task deadlines
-- Selected-date details
-- Study session history
-- Event management
+- Preset or custom timer durations in minutes or hours, optional subjects, pause
+  and resume, persistent timer state and session history.
+- Cinematic Zen mode for distraction-free focus, plus a completion receipt after
+  a successful session save.
+- Live browser-tab countdown and recovery of completed sessions after failures.
+- Signed-in server-issued Focus runs provide verified timing and single-use
+  leaderboard credit; guest sessions use local persistence.
+- Study streaks reward eligible study activity; daily visit streaks track check-ins
+  independently. Simply opening the application does not award study XP.
 
-### Focus Timer
+## Live Study Rooms
 
-Track meaningful study sessions.
+Study Rooms are quiet, synchronous study spaces, separate from group chat.
+There is no webcam or microphone.
 
-- Preset durations
-- Custom session durations
-- Subject selection
-- Pause and resume
-- Timer persistence
-- Session history
-- Focus statistics
+**Study Rooms V6** includes:
 
-### Progress Tracking
-
-Review study activity over time.
-
-- Focus duration
-- Completed tasks
-- Weekly activity
-- Subject distribution
-- XP progression
-- Study consistency
-- Study streak history
-
-### Global Leaderboard
-
-StudyOS provides optional weekly competition.
-
-- Weekly rankings
-- Study-based scoring
-- Public display names
-- Weekly XP
-- Focus statistics
-- Opt-in participation
-- Privacy controls
-
-Users can keep their leaderboard profiles private.
-
----
-
-## Study Groups
-
-Study Groups provide shared spaces for collaborative
-learning.
-
-### Group Management
-
-- Create study groups
-- Join using invitation codes
-- Public groups
-- Private groups
-- Group descriptions
-- Group ownership
-- Member lists
-- Group activity
-- Group leaderboards
-
-### Real-Time Study Presence
-
-Socket.IO enables real-time communication
-between connected users.
-
-Group members can view active shared Focus sessions.
-
-### Real-Time Chat
-
-StudyOS provides messaging inside study groups.
-
-Features include:
-
-- Instant messaging
-- Message replies
-- Reply previews
-- Message reactions
-- Typing indicators
-- Message grouping
-- Read-state handling
-- Message deletion controls
-- Responsive chat layouts
-
-### File Attachments
-
-StudyOS supports file attachments through
-Cloudflare R2.
-
-The backend handles:
-
-- Upload authorization
-- Signed upload URLs
-- File verification
-- Attachment metadata
-- Signed download URLs
-
-File storage is managed separately from
-the primary application database.
-
----
-
-## Gamification
-
-StudyOS uses progress indicators to encourage
-consistent learning.
-
-### XP and Levels
-
-Qualifying study activity contributes to XP
-and level progression.
-
-Examples include:
-
-| Activity | XP |
-| --- | ---: |
-| Focus session | 1 XP per minute |
-| Completed task | 15 XP |
-| Eligible priority tasks | Additional bonus |
-| Eligible study streak activity | Streak rewards |
-
-XP also contributes to eligible leaderboard scores.
-
-### Study Streak vs Daily Visit Streak
-
-StudyOS maintains two separate streak systems.
-
-| Study Streak | Daily Visit Streak |
+| Capability | Description |
 | --- | --- |
-| Based on study activity | Based on daily visits |
-| Encourages productive work | Encourages consistency |
-| Connected to study progress | Connected to daily check-ins |
-| Part of study gamification | Separate activity indicator |
+| Live discovery | Four public rooms (Quiet Room, Rain Room, Cloud Room and Night Study), aggregate occupancy, plus member-only group rooms. |
+| Persistent presence | Live desk status, independent Focus timers, remembered room selection and a mini dock that persists across workspace navigation. |
+| Shared Zen | Full-screen scenery, live participant desks and uninterrupted ambient audio. |
+| Living Desks | Customize illustrated characters, lamps, activities and accessories; unlock plants with verified study sessions. |
+| Dynamic Environments | Animated rain, mist, stars and snowfall; automatic day/night scenery based on the device clock. |
+| Sound mixer | Blend four locally synthesized ambient sounds with separate volume levels and a master control. No autoplay. |
+| Quiet encouragement | Optional consent-based reactions, milestones and subject sharing. |
+| Invitations | Share room links with explicit join confirmation; private-room links never grant group membership. |
 
-Daily visit streaks do not automatically
-increase XP or study time.
+[Study Rooms technical documentation](docs/STUDY-ROOMS.md)
 
----
+## Study Groups and chat
 
-## Authentication
+- Create public or private groups, join by invitation code or link, manage
+  membership and view group activity and leaderboards.
+- Real-time messaging with replies, reactions, typing indicators, read receipts,
+  deletion controls and attachment sharing.
+- Authorized direct uploads to Cloudflare R2 with signed URLs, metadata verification
+  and access checks before downloads.
+- Immediate live access revocation when membership ends, with authorization
+  rechecks around asynchronous reads and attachment operations.
 
-StudyOS supports two usage modes.
+## Guest and account modes
 
-### Guest Mode
+| | Guest | Signed in |
+| --- | --- | --- |
+| Core private workspace | IndexedDB on the current browser | Owner-scoped MongoDB records |
+| Authentication | Not required | Firebase (Google or email/password) |
+| Collaboration | Not available | Groups, chat and live rooms |
+| Progress | Local study history | Account-based history and optional rankings |
+| Data control | Local export/import, reset and guest-to-account migration | Export/import, confirmed study-data reset and account deletion |
 
-Users can access core study tools
-without creating an account.
+Atomic guest task writes and Focus completion protect against cross-tab races;
+notes, calendar events, subjects and flashcard decks also have stale-edit safeguards. Account migration is tied to
+the approving identity. Private study data is not intended for public display,
+and analytics are opt-in.
 
-Guest data is stored locally.
-
-- Study data uses IndexedDB
-- Visit streaks use local storage
-- Guest data remains tied to the browser
-  unless migrated through a supported workflow
-
-### Account Mode
-
-Firebase Authentication is used for
-registered users.
-
-Supported authentication methods include:
-
-- Google
-- Email and password
-
-Authenticated application data is managed
-through the StudyOS backend and MongoDB.
-
-Signed-in users can access account-based
-features and real-time collaboration tools.
-
----
-
-## Technology Stack
-
-### Frontend
-
-| Technology | Purpose |
-| --- | --- |
-| React 19 | Interface development |
-| JavaScript / JSX | Application logic |
-| Vite 8 | Development and builds |
-| React Router | Navigation |
-| CSS | Responsive styling |
-| Lucide React | Icons |
-| Firebase SDK | Authentication |
-| Socket.IO Client | Real-time communication |
-| IndexedDB | Guest study data |
-| SVG animations | Streak flame animation |
-
-### Backend
-
-| Technology | Purpose |
-| --- | --- |
-| Node.js | JavaScript runtime |
-| Express 5 | REST API |
-| MongoDB Atlas | Application databases |
-| Mongoose | Database models |
-| Firebase Admin | Authentication verification |
-| Socket.IO | Real-time communication |
-| Cloudflare R2 | File storage |
-| AWS SDK for S3 | R2 integration |
-| express-rate-limit | API rate limiting |
-
-### Infrastructure
-
-| Service | Purpose |
-| --- | --- |
-| Vercel | Frontend hosting |
-| Render | Backend hosting |
-| MongoDB Atlas | Database hosting |
-| Firebase | Authentication |
-| Cloudflare R2 | Attachment storage |
-| studyos37.space | Custom domain |
-
----
+The Android internal preview has server-side native App Check support for HTTP,
+Socket.IO and group actions. The native app source and a public Android
+distribution are not part of this repository.
 
 ## Architecture
 
 ```mermaid
-flowchart TD
-    USER[User]
-
-    subgraph Frontend
-        UI[React + Vite]
-        AUTH[Firebase Authentication]
-        LOCAL[IndexedDB / Local Storage]
-        SOCKETCLIENT[Socket.IO Client]
+flowchart LR
+    U[Web browser] --> WEB[React 19 / Vite 8]
+    WEB --> LOCAL[(IndexedDB / local preferences)]
+    WEB --> AUTH[Firebase Authentication]
+    WEB -->|REST + ID token / App Check| API[Express API / Node 24]
+    WEB <-->|Socket.IO| RT[Realtime server]
+    API --> ADMIN[Firebase Admin]
+    RT --> ADMIN
+    API --> CORE[(MongoDB core)]
+    API --> SOCIAL[(MongoDB social)]
+    RT --> SOCIAL
+    API -->|Signed URLs| R2[(Cloudflare R2)]
+    WEB <-->|Authorized object transfer| R2
+    subgraph Vercel
+        WEB
     end
-
-    subgraph Backend
-        API[Express REST API]
-        VERIFY[Firebase Admin]
-        SOCKETSERVER[Socket.IO Server]
+    subgraph Render
+        API
+        RT
     end
-
-    CORE[(Core MongoDB)]
-    SOCIAL[(Social MongoDB)]
-    R2[(Cloudflare R2)]
-
-    USER --> UI
-    UI --> AUTH
-    UI --> LOCAL
-    UI --> API
-    UI --> SOCKETCLIENT
-
-    API --> VERIFY
-    API --> CORE
-    API --> SOCIAL
-    API --> R2
-
-    SOCKETCLIENT <--> SOCKETSERVER
-    SOCKETSERVER --> SOCIAL
 ```
 
-The frontend is deployed on Vercel.
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 19, Vite 8, React Router, JavaScript/JSX, CSS, Phosphor icons, Geist fonts, TipTap |
+| Local data and audio | IndexedDB, browser storage, SVG, Web Audio |
+| API | Node.js 24.x, Express 5, Mongoose |
+| Authentication and abuse protection | Firebase Auth/Admin, optional configured Firebase App Check and Cloudflare Turnstile, IP/account/socket rate limits |
+| Realtime | Socket.IO |
+| Persistence | MongoDB Atlas (separate core and social databases) |
+| Attachments | Cloudflare R2 via S3-compatible SDK and presigned URLs |
+| Delivery | Vercel frontend, Render backend, GitHub Actions |
 
-The backend runs on Render.
+StudyOS currently uses a single backend instance with process-local Study Room
+presence. Multi-instance operation would require shared presence state and a
+compatible Socket.IO adapter. See the [Study Rooms documentation](docs/STUDY-ROOMS.md)
+for boundaries.
 
-MongoDB Atlas provides persistent database storage,
-and Cloudflare R2 handles file attachments.
-
----
-
-## Repository Structure
+### Repository structure
 
 ```text
 Studyos/
-|
-|-- client/
-|   |-- src/
-|   |   |-- components/
-|   |   |-- context/
-|   |   |-- hooks/
-|   |   |-- pages/
-|   |   |-- services/
-|   |   |-- styles/
-|   |   |-- App.jsx
-|   |   `-- main.jsx
-|   |
-|   `-- package.json
-|
-|-- server/
-|   |-- config/
-|   |-- middleware/
-|   |-- models/
-|   |-- routes/
-|   |-- services/
-|   |-- socket/
-|   |-- utils/
-|   |-- server.js
-|   `-- package.json
-|
-|-- docs/
-|   `-- screenshots/
-|
-|-- .gitignore
-|-- LICENSE
-|-- NOTICE
-`-- README.md
+├── client/                 React workspace and public site
+│   ├── src/                Pages, components, hooks, services and styles
+│   ├── scripts/            Asset synchronization and bundle budgets
+│   └── tests/              Frontend regression tests
+├── server/                 Express API and Socket.IO
+│   ├── config/             Database and service configuration
+│   ├── middleware/         Auth, request safety and abuse protection
+│   ├── models/             Core and social data models
+│   ├── routes/             REST endpoints
+│   ├── services/           Application services
+│   ├── socket/             Realtime events and room authorization
+│   └── tests/              Backend and integration tests
+├── ops/                    Isolated E2E, benchmarks, monitoring and recovery
+├── docs/                   Technical documentation and operational runbooks
+├── .github/                GitHub Actions workflows and Dependabot
+├── LICENSE
+└── README.md
 ```
+
+## Engineering and reliability
+
+### Security and data integrity
+
+- Firebase identity and revocation checks, owner-scoped records, request validation,
+  rate limiting, persistent IP bans and privacy-safe error responses.
+- Configurable web App Check and Turnstile defenses, plus enrolled Android
+  attestation. These complement authentication; they do not replace authorization.
+- Verified Focus run receipts, task XP integrity checks and account-scoped
+  flashcard revisions.
+- Conflict-aware note and calendar writes, safe guest migrations, atomic local
+  Focus completions and recovery from interrupted saves.
+- Group membership checks, signed attachment authorization and orphan-cleanup
+  safeguards; live sockets lose access when authorization is revoked.
+- Private study-data reset requires explicit confirmation and uses scoped deletion
+  operations. It is not a multi-collection atomic transaction.
+
+See [security review](docs/FINAL-DEFENSE-REVIEW.md),
+[bot protection](docs/BOT-PROTECTION.md) and
+[privacy and recovery](docs/PRIVACY-AND-RECOVERY-REVIEW.md).
+
+### Performance
+
+StudyOS uses route-level code splitting, bounded list reads, cached dashboard
+data, indexed MongoDB queries, compact flashcard summaries, optimized chat
+history, lazy attachment previews and memoized workspace components. Timer and
+ambient effects avoid unnecessary background work. Bundle budgets are checked
+in CI.
+
+A controlled local mobile Chromium comparison measured a reduction from
+261.5 kB to 191.2 kB in gzip-equivalent JS/CSS loaded during dashboard startup
+([PR #67](https://github.com/Vaibh37/Studyos/pull/67)). These are local build
+measurements, not live-user performance metrics.
+
+An isolated API benchmark completed 1,200/1,200 mixed operations successfully.
+At 20 concurrent synthetic journeys, it measured approximately 388 successful
+requests/second and 69 ms p95 latency. This used disposable local services and
+emulated authentication, not production traffic or a production capacity guarantee.
+
+[Performance notes](docs/PERFORMANCE.md) · [Capacity benchmark and reproduction](docs/CAPACITY-BENCHMARK.md)
+
+### CI/CD and operational readiness
+
+| Area | Implementation |
+| --- | --- |
+| Required checks | Security checks and browser journeys run on every PR; protected main requires passing gates. |
+| Browser regression | Parallel guest/adversarial and authenticated Playwright Chromium suites using disposable MongoDB, Firebase Auth Emulator and loopback object storage. |
+| Security verification | Locked dependency audits, tracked-secret detection, unit and integration tests, isolated MongoDB backup/restore drills. |
+| Deployment | Vercel PR previews and main builds; Render deploys applicable changes after CI checks pass. Node 24 and `npm ci` keep installs aligned. |
+| Monitoring | Hourly public read-only production checks, a staggered recovery schedule and privacy-safe aggregate backend metrics. |
+| Maintenance | Bounded weekly Dependabot proposals, rollback and disaster recovery runbooks, a graceful backend shutdown path. |
+
+Production probes are separate from deployment gates. GitHub schedule delivery
+is best effort, and isolated backup drills do not verify real provider backup
+availability, recovery objectives or uptime guarantees.
+
+[GitHub Actions](https://github.com/Vaibh37/Studyos/actions) · [Production status](https://studyos37.space/status)
 
 ---
 
@@ -609,6 +341,7 @@ R2_SECRET_ACCESS_KEY=your_r2_secret_key
 R2_BUCKET_NAME=your_bucket_name
 ```
 
+Use separate development services and credentials; never reuse production settings.
 Never commit environment files containing credentials.
 
 ### Start Backend
@@ -652,248 +385,99 @@ The production frontend is generated in `client/dist`.
 
 ## API
 
-StudyOS uses REST endpoints for its
-main application features.
+The Express backend provides REST resources under `/api`, including:
 
-```text
-/api/auth
-/api/tasks
-/api/subjects
-/api/notes
-/api/events
-/api/study-sessions
-/api/leaderboard
-/api/groups
-/api/health
-/api/status
-/api/uptime
-```
-
-Daily visit tracking uses:
-
-```http
-POST /api/auth/streak/check-in
-```
-
-Authenticated requests are verified through
-Firebase authentication.
-
-Real-time study presence and group messaging
-use Socket.IO.
-
----
-
-## Security and Privacy
-
-StudyOS includes security controls across
-authentication, data access, and communication.
-
-- Firebase authentication
-- Backend identity verification
-- User-scoped data access
-- Configurable CORS
-- API rate limiting
-- Socket message rate limiting
-- Authorized file uploads
-- Signed attachment URLs
-- Private group access controls
-- Optional leaderboard participation
-
-Private study content is not intended
-for public leaderboard display.
-
-Security improvements and testing remain
-ongoing development priorities.
-
----
-
-## Deployment
-
-**Production website:** https://studyos37.space
-
-### Frontend
-
-Deployed using Vercel.
-
-The production frontend is connected
-to the GitHub repository.
-
-### Backend
-
-Hosted using Render.
-
-The backend provides:
-
-- REST API
-- Database operations
-- Socket.IO connections
-- Authentication verification
-- File attachment operations
-- Daily streak persistence
-
-### Supporting Services
-
-- MongoDB Atlas
-- Firebase Authentication
-- Cloudflare R2
-
-Production environment variables are configured
-separately for each hosting service.
-
----
-
-## Development History
-
-| Version | Main Focus |
+| Resources | Purpose |
 | --- | --- |
-| V1 | Initial study management |
-| V2 | Expanded productivity workspace |
-| V3 | Real-time collaboration and Study Groups |
-| V4 | Mobile redesign, improved Notes, group UX, and daily streaks |
+| `/api/auth`, `/api/account` | Account, streak and data management |
+| `/api/dashboard`, `/api/tasks`, `/api/subjects`, `/api/notes`, `/api/events` | Personal workspace |
+| `/api/flashcards`, `/api/study-sessions`, `/api/leaderboard` | Review, Focus and study progress |
+| `/api/groups` | Membership, messaging history and authorized attachments |
+| `/api/health`, `/api/status`, `/api/uptime` | Public service health and readiness |
 
----
+Authenticated requests require Firebase identity verification. Realtime chat
+and presence use Socket.IO, with independent event and authorization checks.
+
+## Testing
+
+After installing both sets of locked dependencies:
+
+```bash
+node --test client/tests/*.test.mjs
+npm run lint --prefix client
+npm run build:budget --prefix client
+```
+
+Run the backend integration and full browser journeys on disposable local
+services only; follow [Browser E2E](docs/BROWSER-E2E.md) and the
+[security workflow](.github/workflows/ip-ban-security-checks.yml) for the exact
+commands and test infrastructure. Never point integration tests or
+backup/restore drills at production databases.
+
+## Operations and documentation
+
+| Guide | Description |
+| --- | --- |
+| [Study Rooms](docs/STUDY-ROOMS.md) | Presence, timers, desk personalization and ambient environments |
+| [Browser E2E](docs/BROWSER-E2E.md) | Isolated end-to-end verification |
+| [Edge cases and chaos](docs/EDGE-CASE-CHAOS.md) | Failure injection and recovery journeys |
+| [Performance](docs/PERFORMANCE.md) | Build, request and startup optimizations |
+| [Capacity benchmark](docs/CAPACITY-BENCHMARK.md) | Reproducible, synthetic API load measurement |
+| [Bot protection](docs/BOT-PROTECTION.md) · [IP bans](docs/IP-BANS.md) | Abuse prevention configuration |
+| [R2 orphan cleanup](docs/R2-ORPHAN-CLEANUP.md) | Attachment lifecycle and cleanup |
+| [Live session index](docs/LIVE-SESSION-INDEX.md) | Uniqueness and safe legacy index conversion |
+| [Production monitoring](docs/PRODUCTION-MONITORING.md) | Public smoke probes, recovery scheduling and metrics |
+| [Deployment and rollback](docs/DEPLOYMENT-RUNBOOK.md) | CI-aligned Vercel and Render deployment guidance |
+| [Disaster recovery](docs/DISASTER-RECOVERY-RUNBOOK.md) | Isolated restoration and provider recovery procedures |
+| [Dependency maintenance](docs/DEPENDENCY-MAINTENANCE.md) | Safe, reviewed update workflow |
 
 ## Roadmap
 
-Future development areas include:
+- Keep expanding security, concurrency, accessibility and failure-recovery tests.
+- Continue improving mobile ergonomics and validating on real devices.
+- Measure performance under larger representative workloads before scaling infrastructure.
+- Maintain deployment, recovery and contributor documentation.
+- Refresh product screenshots as the interface evolves.
 
-- [ ] Automated frontend testing
-- [ ] Automated backend testing
-- [ ] End-to-end testing
-- [ ] Accessibility improvements
-- [ ] Performance optimization
-- [ ] Additional group management tools
-- [ ] Expanded study analytics
-- [ ] Mobile experience improvements
-- [ ] PWA support
-- [ ] Updated screenshots and documentation
+Optional commercial services or premium features may be developed separately;
+they are not a promise of currently available functionality.
 
-### Future Premium Features
+## Contributing
 
-StudyOS may introduce optional commercial
-features in future releases.
+Issues and focused pull requests are welcome.
 
-Possible areas include:
+1. Describe the problem, expected behavior and intended scope.
+2. Create a branch from the current `main`; avoid unrelated changes.
+3. Use separate development services and never commit credentials or private user data.
+4. Add regression coverage for behavior changes and run relevant local tests.
+5. Review CI checks and the Vercel preview before merging.
 
-- Premium themes
-- Additional personalization
-- Advanced analytics
-- Additional productivity tools
-
-The core open-source application can remain
-available while separately developed premium
-components use different license terms.
-
-Premium features are not part of the
-current v4 release unless separately announced.
-
----
-
-## Open Source and Commercial Use
-
-StudyOS Core is distributed under the
-Apache License, Version 2.0.
-
-The Apache 2.0 license permits:
-
-- Personal use
-- Commercial use
-- Modification
-- Distribution
-- Private use
-- Redistribution under the license terms
-
-Users must comply with the conditions
-of the Apache License 2.0.
-
-This includes preserving required copyright
-and license notices and identifying modified files
-when distributing changes.
-
-The license does not grant unrestricted rights
-to third-party intellectual property or trademarks.
-
-### Commercial Development
-
-StudyOS may offer paid services or premium
-features in the future.
-
-The open-source license does not prevent
-the project owner from commercializing StudyOS.
-
-Future proprietary modules, services, and
-premium assets may be distributed under
-separate terms.
-
-Code already released under Apache 2.0
-remains subject to that license.
-
----
+[Open issues](https://github.com/Vaibh37/Studyos/issues) · [Pull requests](https://github.com/Vaibh37/Studyos/pulls) · [Releases](https://github.com/Vaibh37/Studyos/releases)
 
 ## License
 
 Copyright 2026 Vaibh37.
 
-Licensed under the
-[Apache License, Version 2.0](./LICENSE).
+StudyOS Core is distributed under the [Apache License 2.0](LICENSE). It permits
+personal and commercial use, modification and redistribution subject to its
+conditions, including required license and attribution notices. See [NOTICE](NOTICE).
 
-See the [LICENSE](./LICENSE) file for the
-complete legal terms.
-
-See [NOTICE](./NOTICE) for project attribution.
-
-Third-party libraries, images, and other assets
-remain subject to their respective licenses.
-
-The Apache License 2.0 does not grant
-trademark rights to the StudyOS name
-or branding.
+Third-party libraries and assets remain subject to their respective licenses.
+The Apache License does not grant trademark rights to the StudyOS name or
+branding. Future separately developed proprietary modules or commercial services
+may use other terms; code already released under Apache 2.0 remains subject to
+that license.
 
 ---
-
-## Contributing
-
-Contributions, issue reports, and suggestions
-are welcome.
-
-When submitting contributions:
-
-1. Explain the problem or feature.
-2. Keep changes focused.
-3. Avoid committing credentials or private data.
-4. Follow the existing project structure.
-5. Test relevant functionality before submitting.
-6. Ensure submitted code can be distributed
-   under the repository license.
-
-Contributions are reviewed before merging.
-
----
-
-## Releases
-
-Versioned releases are published through GitHub.
-
-[View GitHub Releases](https://github.com/Vaibh37/Studyos/releases)
-
----
-
-## Author
 
 <div align="center">
 
-### Built by Vaibh37
+**Built by [Vaibh37](https://github.com/Vaibh37).**
 
-An independent software project focused on
-building a connected study experience.
+[StudyOS](https://studyos37.space) · [Source](https://github.com/Vaibh37/Studyos)
 
-[GitHub](https://github.com/Vaibh37) |
-[StudyOS](https://studyos37.space)
+If StudyOS helps you learn, consider starring the repository.
 
-<br />
-
-**If you find StudyOS useful, consider starring the repository.**
-
-### Plan. Focus. Study together.
+**Plan. Focus. Study together.**
 
 </div>
