@@ -1,3 +1,4 @@
+import { auth } from "../firebase";
 import { restoreDecks } from "./flashcards";
 import apiRequest from "./api";
 
@@ -127,10 +128,27 @@ export const clearGuestData = () => localDb.clearStudyData();
 
 export const migrateGuestDataToAccount =
   async ({
+    user,
     clearAfterSuccess = true,
   } = {}) => {
+    // Bind the entire multi-request transfer to the Firebase User that
+    // approved it, not whichever user is signed in when the next request starts.
+    // The API client also checks this identity while each request is in flight.
+    const checkAccount = () => {
+      if (!user || auth.currentUser !== user) {
+        throw new Error("Your sign-in changed. Migration stopped; your guest data has not been cleared.");
+      }
+    };
+    const upload = async (operation, ...args) => {
+      checkAccount();
+      const result = await operation(...args);
+      checkAccount();
+      return result;
+    };
+    checkAccount();
     const guestData =
       await getGuestDataSnapshot();
+    checkAccount();
 
     const totalItems =
       guestData.tasks.length +
@@ -176,7 +194,7 @@ export const migrateGuestDataToAccount =
       of guestData.subjects
     ) {
       const createdSubject =
-        await apiRequest(
+        await upload(apiRequest,
           "/api/subjects",
           {
             method:
@@ -241,7 +259,7 @@ export const migrateGuestDataToAccount =
             null
           : null;
 
-      await apiRequest(
+      await upload(apiRequest,
         "/api/notes",
         {
           method:
@@ -280,7 +298,7 @@ export const migrateGuestDataToAccount =
       const calendarEvent
       of guestData.events
     ) {
-      await createCalendarEvent(
+      await upload(createCalendarEvent,
         false,
         {
           title:
@@ -346,7 +364,7 @@ export const migrateGuestDataToAccount =
           : "";
 
       const createdTask =
-        await apiRequest(
+        await upload(apiRequest,
           "/api/tasks",
           {
             method:
@@ -374,7 +392,7 @@ export const migrateGuestDataToAccount =
         );
 
       if (task.completed) {
-        await apiRequest(
+        await upload(apiRequest,
           `/api/tasks/${createdTask._id}`,
           {
             method:
@@ -411,7 +429,7 @@ export const migrateGuestDataToAccount =
             null
           : null;
 
-      await createStudySession(
+      await upload(createStudySession,
         false,
         {
           subjectId:
@@ -450,10 +468,11 @@ export const migrateGuestDataToAccount =
     // =====================================================
 
     if (guestData.flashcardDecks.length) {
-      await restoreDecks(false, guestData.flashcardDecks, { migration: true });
+      await upload(restoreDecks, false, guestData.flashcardDecks, { migration: true });
       migratedCounts.flashcardDecks = guestData.flashcardDecks.length;
     }
 
+    checkAccount();
     if (clearAfterSuccess) {
       await clearGuestData();
     }
