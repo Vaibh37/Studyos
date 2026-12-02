@@ -266,6 +266,8 @@ availability, recovery objectives or uptime guarantees.
 
 ## Local Development
 
+See [reproducible local development](docs/LOCAL-DEVELOPMENT.md) for the safe setup command, environment templates, and isolated service configuration.
+
 ### Prerequisites
 
 - Node.js 24.x
