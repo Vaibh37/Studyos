@@ -391,6 +391,53 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal((await call(bob, "/api/study-sessions")).body.length, 0);
     assert.equal((await call(alice, "/api/study-sessions")).body.length, 1);
 
+    // New study sessions may only link to an owned, existing subject.
+    // A stale label from an old tab is replaced with the current name.
+    const sessionPath = "/api/study-sessions";
+    const sessionPayload = {
+      plannedMinutes: 3, durationSeconds: 60,
+      startedAt: new Date(now - 70_000).toISOString(),
+      endedAt: new Date(now).toISOString(),
+    };
+    const linked = await call(alice, sessionPath, "POST", {
+      ...sessionPayload, subjectId, subjectName: "Name before rename",
+    });
+    assert.equal(linked.status, 201);
+    assert.equal(linked.body.subjectId, subjectId);
+    assert.equal(linked.body.subjectName, aliceSubject.body.name);
+
+    const removed = await Subject.create({ userId: alice, name: "Retired subject" });
+    await removed.deleteOne();
+    for (const unavailableId of [String(removed._id), bobSubject.body._id]) {
+      const detached = await call(alice, sessionPath, "POST", {
+        ...sessionPayload, subjectId: unavailableId, subjectName: "  Historical label  ",
+      });
+      assert.equal(detached.status, 201);
+      assert.equal(detached.body.subjectId, null);
+      assert.equal(detached.body.subjectName, "Historical label");
+      assert.equal(detached.body.verified, false);
+      const stored = await StudySession.findById(detached.body._id).lean();
+      assert.equal(stored.subjectId, null);
+      assert.equal(stored.subjectName, "Historical label");
+      await StudySession.deleteOne({ _id: detached.body._id, userId: alice });
+    }
+    const general = await call(alice, sessionPath, "POST", sessionPayload);
+    assert.equal(general.status, 201);
+    assert.equal(general.body.subjectName, "General Study");
+    assert.equal(general.body.subjectId, null);
+    for (const invalidId of ["not-an-id", { $ne: null }, [subjectId]]) {
+      const invalid = await call(alice, sessionPath, "POST", {
+        ...sessionPayload, subjectId: invalidId,
+      });
+      assert.equal(invalid.status, 400);
+    }
+    const storedLink = await StudySession.findById(linked.body._id).lean();
+    assert.equal(String(storedLink.subjectId), subjectId);
+    assert.equal(storedLink.subjectName, aliceSubject.body.name);
+    await StudySession.deleteMany({ userId: alice, _id: { $in: [linked.body._id, general.body._id] } });
+    assert.equal(await StudySession.countDocuments({ userId: alice }), 1);
+    console.info("Focus subject ownership and historical fallback verified");
+
     // A bundled read has exactly the original owner-scoped response shapes.
     assert.equal((await call("guest", "/api/dashboard")).status, 401);
     const aliceBundle = await call(alice, "/api/dashboard?userId=" + bob);
