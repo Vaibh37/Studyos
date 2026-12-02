@@ -11,6 +11,7 @@ const GroupMember = require("../models/social/GroupMember");
 const GroupMessage = require("../models/social/GroupMessage");
 const GroupAttachmentUpload = require("../models/social/GroupAttachmentUpload");
 const { attachmentMetadataBatches } = require("../utils/attachmentMetadataBatches");
+const { revokeMemberGroupAccess } = require("../utils/groupRoomAccess");
 
 test("attachment metadata requests overlap in bounded waves, retaining input order and stopping after rejection", async () => {
   const files = Array.from({ length: 10 }, (_, i) => ({ storageKey: `file-${i}` }));
@@ -53,18 +54,37 @@ test("group attachments enforce original uploader, single-use finalization and p
   const stored = new Map();
   const headKeys = [];
   let activeHeads = 0, peakHeads = 0;
+  const pauses = new Map();
+  function pause(stage) {
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    pauses.set(stage, { entered, release });
+    return {
+      reached: async request => Promise.race([entered.promise, request.then(result => {
+        throw Error(`Request returned ${result.status} before ${stage} was reached`);
+      })]),
+      release: () => release.resolve(),
+    };
+  }
+  async function waitAt(stage) {
+    const gate = pauses.get(stage);
+    if (!gate) return;
+    pauses.delete(stage);
+    gate.entered.resolve();
+    await gate.release.promise;
+  }
   const fakeR2 = {
     sanitizeFileName: (name) => String(name).trim(),
     createGroupStorageKey: (groupId, name) =>
       ["groups", String(groupId), crypto.randomUUID(), name].join("/"),
-    createUploadUrl: async () => ({
-      uploadUrl: "https://r2-test.invalid/signed-put",
-      expiresIn: 300,
-    }),
+    createUploadUrl: async () => {
+      await waitAt("upload");
+      return { uploadUrl: "https://r2-test.invalid/signed-put", expiresIn: 300 };
+    },
     getStoredObjectMetadata: async (key) => {
       headKeys.push(key);
       peakHeads = Math.max(peakHeads, ++activeHeads);
       try {
+        await waitAt("metadata");
         await new Promise(resolve => setTimeout(resolve, 10));
         if (!stored.has(key)) {
           const error = new Error("Object not found");
@@ -77,10 +97,10 @@ test("group attachments enforce original uploader, single-use finalization and p
         activeHeads--;
       }
     },
-    createDownloadUrl: async ({ storageKey }) => ({
-      downloadUrl: "https://r2-test.invalid/signed-get/" + encodeURIComponent(storageKey),
-      expiresIn: 600,
-    }),
+    createDownloadUrl: async ({ storageKey }) => {
+      await waitAt("download");
+      return { downloadUrl: "https://r2-test.invalid/signed-get/" + encodeURIComponent(storageKey), expiresIn: 600 };
+    },
   };
 
   const fakeAuth = (req, res, next) => {
@@ -110,7 +130,10 @@ test("group attachments enforce original uploader, single-use finalization and p
 
   const app = express();
   app.use(express.json());
-  app.set("io", { to: () => ({ emit() {} }) });
+  const broadcasts = [];
+  const fakeIo = { to: room => ({ emit: (event, value) => broadcasts.push({ room, event, value }) }),
+    in: () => ({ socketsLeave() {} }) };
+  app.set("io", fakeIo);
   app.use("/api/groups", router);
   const server = http.createServer(app);
 
@@ -266,6 +289,96 @@ test("group attachments enforce original uploader, single-use finalization and p
     const multiReuse = await call(owner, "/attachments/finalize", "POST", { attachments: multiple });
     assert.ok([403, 409].includes(multiReuse.status));
     assert.equal(headKeys.length, 0);
+
+    async function removeMember({ notify = true, rejoin = true } = {}) {
+      await GroupMember.deleteOne({ groupId, userId: member });
+      if (notify) revokeMemberGroupAccess(fakeIo, groupId, member);
+      if (rejoin) await GroupMember.create({ groupId, userId: member, role: "member" });
+    }
+    async function pausedRequest(stage, request, change) {
+      const gate = pause(stage);
+      const pending = request();
+      try {
+        await gate.reached(pending);
+        await change();
+      } finally {
+        gate.release();
+      }
+      return pending;
+    }
+
+    // Membership can be revoked and re-created while the storage signer runs.
+    // New operations may authorize again; the older request must not succeed.
+    const grantsBefore = await GroupAttachmentUpload.countDocuments({ groupId, userId: member });
+    const staleUpload = await pausedRequest("upload", () => issue(member, "revoked-upload.pdf"), removeMember);
+    assert.equal(staleUpload.status, 403);
+    assert.equal(staleUpload.body.uploadUrl, undefined);
+    assert.equal(await GroupAttachmentUpload.countDocuments({ groupId, userId: member }), grantsBefore);
+
+    const issuedForMember = await issue(member, "revoked-finalize.pdf");
+    assert.equal(issuedForMember.status, 200);
+    const memberFile = issuedForMember.body.attachment;
+    stored.set(memberFile.storageKey, { size: memberFile.size, mimeType: memberFile.mimeType });
+    const messagesBefore = await GroupMessage.countDocuments({ groupId });
+    const broadcastsBefore = broadcasts.length;
+    const staleFinalize = await pausedRequest("metadata",
+      () => call(member, "/attachments/finalize", "POST", { attachments: [memberFile] }),
+      removeMember);
+    assert.equal(staleFinalize.status, 403);
+    assert.equal(await GroupMessage.countDocuments({ groupId }), messagesBefore);
+    assert.equal(broadcasts.length, broadcastsBefore);
+    assert.equal(await GroupAttachmentUpload.countDocuments({
+      storageKey: memberFile.storageKey, claimId: null, consumedAt: null,
+    }), 1);
+
+    // Cover a revocation observed only through MongoDB: the membership ID
+    // changes even though a different server's revocation signal wasn't seen.
+    const dbOnlyFinalize = await pausedRequest("metadata",
+      () => call(member, "/attachments/finalize", "POST", { attachments: [memberFile] }),
+      () => removeMember({ notify: false }));
+    assert.equal(dbOnlyFinalize.status, 403);
+    assert.equal(await GroupMessage.countDocuments({ groupId }), messagesBefore);
+    assert.equal(await GroupAttachmentUpload.countDocuments({
+      storageKey: memberFile.storageKey, claimId: null, consumedAt: null,
+    }), 1, "a stale finalize must release its claimed grant");
+
+    // Revoke after the claim has actually committed, before the message write.
+    const originalUpdateMany = GroupAttachmentUpload.updateMany;
+    GroupAttachmentUpload.updateMany = async function(filter, update, ...args) {
+      const result = await originalUpdateMany.call(this, filter, update, ...args);
+      if (typeof update?.$set?.claimId === "string") await waitAt("claim");
+      return result;
+    };
+    try {
+      const duringClaim = await pausedRequest("claim",
+        () => call(member, "/attachments/finalize", "POST", { attachments: [memberFile] }),
+        removeMember);
+      assert.equal(duringClaim.status, 403);
+      assert.equal(await GroupMessage.countDocuments({ groupId }), messagesBefore);
+      assert.equal(await GroupAttachmentUpload.countDocuments({
+        storageKey: memberFile.storageKey, claimId: null, consumedAt: null,
+      }), 1);
+    } finally {
+      GroupAttachmentUpload.updateMany = originalUpdateMany;
+    }
+    assert.equal(broadcasts.length, broadcastsBefore);
+
+    const multiId = String(multiSuccess.body.message._id);
+    const privateDownload = `/messages/${multiId}/attachments/download-url?storageKey=${encodeURIComponent(keys[0])}`;
+    const staleDownload = await pausedRequest("download", () => call(member, privateDownload), removeMember);
+    assert.equal(staleDownload.status, 403);
+    assert.equal(staleDownload.body.downloadUrl, undefined);
+    assert.equal((await call(member, privateDownload)).status, 200, "fresh request can use a new membership");
+
+    const hiddenDownload = await pausedRequest("download", () => call(member, privateDownload),
+      () => GroupMessage.updateOne({ _id: multiId }, { $addToSet: { deletedFor: member } }));
+    assert.equal(hiddenDownload.status, 404);
+    assert.equal(hiddenDownload.body.downloadUrl, undefined);
+    const unsentDownload = await pausedRequest("download", () => call(owner, privateDownload),
+      () => GroupMessage.updateOne({ _id: multiId }, { $set: { isUnsent: true } }));
+    assert.equal(unsentDownload.status, 404);
+    assert.equal(unsentDownload.body.downloadUrl, undefined);
+    console.log("PASS in-flight attachment revocation, claim release, delete-for-me and unsend signing checks");
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise((resolve) => server.close(resolve));

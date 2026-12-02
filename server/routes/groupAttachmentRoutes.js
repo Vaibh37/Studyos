@@ -99,7 +99,7 @@ const ALLOWED_MIME_TYPES =
 // GROUP ROOM
 // =========================================================
 
-const { getGroupRoom } = require("../utils/groupRoomAccess");
+const { getGroupRoom, beginGroupAccess, groupAccessEnded } = require("../utils/groupRoomAccess");
 
 
 // =========================================================
@@ -117,6 +117,28 @@ async function getMembership(
 }
 
 
+// Start tracking before the first async membership read. Revocation on this
+// server invalidates in-flight requests, even if a former member rejoins.
+function trackAttachmentAccess(req, res, next) {
+  const access = beginGroupAccess(req.app.get("io"), req.params.groupId, req.user.uid);
+  req.attachmentAccess = access;
+  res.once("finish", access.release);
+  res.once("close", access.release);
+  next();
+}
+
+function accessEnded(res) {
+  return res.status(403).json({ message: groupAccessEnded().message });
+}
+
+// Also re-read the authoritative membership after slow external/DB work.
+// Compare membership IDs so a new membership is not used for an old grant.
+async function stillMember(req, original) {
+  if (!req.attachmentAccess.isCurrent()) return false;
+  const current = await getMembership(req.params.groupId, req.user.uid);
+  return req.attachmentAccess.isCurrent() && current && String(current._id) === String(original._id);
+}
+
 // =========================================================
 // CREATE PRESIGNED UPLOAD URL
 //
@@ -128,6 +150,7 @@ router.post(
   "/:groupId/attachments/upload-url",
   firebaseAuth,
   attachmentUploadLimiter,
+  trackAttachmentAccess,
   async (
     req,
     res
@@ -175,7 +198,7 @@ router.post(
         );
 
 
-      if (!membership) {
+      if (!membership || !req.attachmentAccess.isCurrent()) {
         return res
           .status(403)
           .json({
@@ -304,6 +327,8 @@ router.post(
         });
 
 
+      if (!req.attachmentAccess.isCurrent()) return accessEnded(res);
+
       // An issued upload belongs only to the requesting Firebase UID.
       // URL expiration is 5 minutes; allow 1 hour to finish processing.
       await GroupAttachmentUpload.create({
@@ -315,6 +340,13 @@ router.post(
         size: numericSize,
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
       });
+
+      if (!await stillMember(req, membership) || !req.attachmentAccess.isCurrent()) {
+        // The target was never returned, so no browser could have uploaded
+        // using this grant. Remove just the authorization created above.
+        await GroupAttachmentUpload.deleteOne({ groupId, userId: req.user.uid, storageKey });
+        return accessEnded(res);
+      }
 
       // -----------------------------------------
       // RESPONSE
@@ -385,6 +417,7 @@ router.post(
   "/:groupId/attachments/finalize",
   firebaseAuth,
   attachmentFinalizeLimiter,
+  trackAttachmentAccess,
   async (
     req,
     res
@@ -441,7 +474,7 @@ router.post(
         );
 
 
-      if (!membership) {
+      if (!membership || !req.attachmentAccess.isCurrent()) {
         return res
           .status(403)
           .json({
@@ -845,6 +878,7 @@ router.post(
 
 
       for await (const { requested, result } of attachmentMetadataBatches(normalizedAttachments, getStoredObjectMetadata)) {
+        if (!req.attachmentAccess.isCurrent()) return accessEnded(res);
         let storedObject;
 
 
@@ -986,6 +1020,8 @@ router.post(
       // CREATE ONE GROUP MESSAGE
       // -----------------------------------------
 
+      if (!req.attachmentAccess.isCurrent()) return accessEnded(res);
+
       // Claim every issued object once before creating the group message.
       // Concurrent finalize calls cannot reuse a claimed upload.
       const claimId = crypto.randomUUID();
@@ -1015,6 +1051,10 @@ router.post(
 
       let savedMessage;
       try {
+        if (!await stillMember(req, membership) || !req.attachmentAccess.isCurrent()) {
+          await GroupAttachmentUpload.updateMany({ claimId }, { $set: { claimId: null } });
+          return accessEnded(res);
+        }
         savedMessage = await GroupMessage.create({
           groupId,
 
@@ -1098,6 +1138,8 @@ router.post(
       // RESPONSE
       // -----------------------------------------
 
+      if (!await stillMember(req, membership) || !req.attachmentAccess.isCurrent()) return accessEnded(res);
+
       return res
         .status(201)
         .json({
@@ -1159,6 +1201,7 @@ router.post(
 router.get(
   "/:groupId/messages/:messageId/attachments/download-url",
   firebaseAuth,
+  trackAttachmentAccess,
   async (
     req,
     res
@@ -1219,7 +1262,7 @@ router.get(
         );
 
 
-      if (!membership) {
+      if (!membership || !req.attachmentAccess.isCurrent()) {
         return res
           .status(403)
           .json({
@@ -1331,6 +1374,18 @@ router.get(
             attachment.fileName,
         });
 
+
+      // The message may have been unsent or hidden while the R2 signer
+      // awaited credentials. Do not hand out a new link for stale visibility.
+      const [authorized, visible] = await Promise.all([
+        stillMember(req, membership),
+        GroupMessage.exists({
+          _id: messageId, groupId, deletedFor: { $ne: req.user.uid },
+          isUnsent: { $ne: true }, "attachments.storageKey": storageKey,
+        }),
+      ]);
+      if (!authorized || !req.attachmentAccess.isCurrent()) return accessEnded(res);
+      if (!visible) return res.status(404).json({ message: "Attachment not found" });
 
       // -----------------------------------------
       // RESPONSE
