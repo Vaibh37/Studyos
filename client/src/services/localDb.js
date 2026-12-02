@@ -1119,6 +1119,33 @@ async function clearStudyData() {
   });
 }
 
+// The confirmation describes a specific revision, not whatever deck happens
+// to have this ID when the user clicks Delete. Reusable starter IDs also need
+// their original creation timestamp checked.
+async function deleteFlashcardDeckIfUnchanged(original) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([DECK_STORE, DECK_SUMMARIES], "readwrite");
+    const store = tx.objectStore(DECK_STORE);
+    let failure;
+    tx.oncomplete = () => resolve({ deleted: true });
+    tx.onabort = () => reject(failure || tx.error || new Error("Deck deletion was cancelled."));
+    tx.onerror = () => reject(failure || tx.error || new Error("Could not delete deck."));
+    const get = store.get(original._id);
+    get.onsuccess = () => {
+      try {
+        const current = get.result;
+        if (!current) throw Object.assign(new Error("Deck no longer exists. Return to All decks."), { status: 404 });
+        if (current.revision !== original.revision || current.createdAt !== original.createdAt) {
+          throw Object.assign(new Error("This deck changed on another device. Refresh and try again."), { status: 409 });
+        }
+        store.delete(original._id);
+        tx.objectStore(DECK_SUMMARIES).delete(original._id);
+      } catch (error) { failure = error; tx.abort(); }
+    };
+  });
+}
+
 // Guest flashcard revisions are checked and committed in one transaction.
 async function mutateFlashcardDeck(id, transform) {
   const db = await openDb();
@@ -1169,6 +1196,7 @@ export const localDb = {
   updateCalendarEventIfUnchanged,
   updateNoteIfUnchanged,
   mutateFlashcardDeck,
+  deleteFlashcardDeckIfUnchanged,
   getFlashcardDeckSummaries,
 };
 
