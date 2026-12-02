@@ -5,13 +5,8 @@ on:
     # Daily dependency and security regression check; avoid the busy top of hour.
     - cron: "43 3 * * *"
   workflow_dispatch:
+  # Required checks must report a result for every pull request, including docs-only changes.
   pull_request:
-    paths:
-      - "server/**"
-      - "client/**"
-      - "docs/IP-BANS.md"
-      - "ops/verify-backup-restore.sh"
-      - ".github/workflows/ip-ban-security-checks.yml"
   push:
     branches:
       - "main"
