@@ -1421,10 +1421,20 @@ router.delete(
           });
       }
 
-      await GroupMember.deleteOne({
+      // Only the request that actually deletes this membership may revoke
+      // its live access and decrement the group's count. Match the allowed
+      // target roles at write time as well, in case an admin's target was
+      // promoted while the request was in flight.
+      const removed = await GroupMember.deleteOne({
         _id:
           target._id,
+        role: requester.role === "admin" ? "member" : { $in: ["admin", "member"] },
       });
+      if (!removed.deletedCount) {
+        return res.status(409).json({
+          message: "Membership changed. Refresh the group and try again.",
+        });
+      }
 
       // Removed members must stop receiving live group broadcasts immediately.
       revokeMemberGroupAccess(req.app.get("io"), groupId, targetUserId);
@@ -1633,10 +1643,18 @@ router.delete(
           });
       }
 
-      await GroupMember.deleteOne({
+      // A simultaneous kick, leave, or retry may have already removed the
+      // same membership. Do not decrement again or revoke a newer join.
+      const removed = await GroupMember.deleteOne({
         _id:
           membership._id,
+        role: { $in: ["admin", "member"] },
       });
+      if (!removed.deletedCount) {
+        return res.status(409).json({
+          message: "Membership changed. Refresh the group and try again.",
+        });
+      }
 
       // Leaving members must stop receiving live group broadcasts immediately.
       revokeMemberGroupAccess(req.app.get("io"), groupId, req.user.uid);
