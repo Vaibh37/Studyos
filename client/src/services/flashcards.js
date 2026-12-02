@@ -56,8 +56,15 @@ export async function changeDeck(guest, deck, action) {
     return applyDeckAction(current, payload);
   });
 }
-export const deleteDeck = (guest, id) => guest
-  ? localDb.remove(STORE, id) : send(`${PATH}/${id}`, "DELETE");
+export function deleteDeck(guest, deck) {
+  if (!validDeck(deck) || !Number.isSafeInteger(deck.revision) || deck.revision < 0 ||
+      typeof deck.createdAt !== "string" || !Number.isFinite(Date.parse(deck.createdAt))) {
+    throw new Error("Incomplete deck received. Refresh and try again.");
+  }
+  if (guest) return localDb.deleteFlashcardDeckIfUnchanged(deck);
+  const query = new URLSearchParams({ expectedRevision: String(deck.revision), expectedCreatedAt: deck.createdAt });
+  return send(`${PATH}/${deck._id}?${query}`, "DELETE");
+}
 export const clearDecks = guest => guest ? localDb.clear(STORE) : send(PATH, "DELETE");
 
 export async function exportDecks(guest) {

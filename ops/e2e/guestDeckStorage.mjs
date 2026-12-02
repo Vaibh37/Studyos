@@ -98,6 +98,43 @@ export async function guestDeckStorageJourney({ newPage, WEB, root }) {
       finalCounts: { flashcardDecks: 0, flashcardDeckSummaries: 0 } });
     assert.deepEqual(await second.evaluate(() => window.fixtureDb.getFlashcardDeckSummaries()), []);
     console.log("PASS guest deck summary transactions, two-tab review CAS, rollback, restore, delete and clear");
+    const conditionalDelete = await page.evaluate(async () => {
+      const db = window.fixtureDb, core = window.fixtureCore;
+      const original = core.makeDeck({ _id: "reusable", name: "Original" }, 1000);
+      const replacement = core.makeDeck({ _id: "reusable", name: "Replacement" }, 2000);
+      await db.put("flashcardDecks", original);
+      await db.deleteFlashcardDeckIfUnchanged(original);
+      const missing = await db.deleteFlashcardDeckIfUnchanged(original).catch(error => error.status);
+      await db.put("flashcardDecks", replacement);
+      const conflict = await db.deleteFlashcardDeckIfUnchanged(original).catch(error => error.status);
+      // Abort after both delete requests have been queued. The source and
+      // its summary must both survive, and a fresh retry can commit.
+      const remove = IDBObjectStore.prototype.delete;
+      IDBObjectStore.prototype.delete = function (...args) {
+        const request = remove.apply(this, args);
+        if (this.name === "flashcardDeckSummaries") {
+          request.addEventListener("success", () => this.transaction.abort(), { once: true });
+        }
+        return request;
+      };
+      let rolledBack = false;
+      try { await db.deleteFlashcardDeckIfUnchanged(replacement); }
+      catch { rolledBack = true; }
+      finally { IDBObjectStore.prototype.delete = remove; }
+      const saved = await db.getOne("flashcardDecks", replacement._id);
+      const summaries = await db.getFlashcardDeckSummaries();
+      await db.deleteFlashcardDeckIfUnchanged(replacement);
+      return { missing, conflict, rolledBack, saved, replacement, summaries,
+        counts: await db.getCounts(["flashcardDecks", "flashcardDeckSummaries"]) };
+    });
+    assert.equal(conditionalDelete.missing, 404);
+    assert.equal(conditionalDelete.conflict, 409);
+    assert(conditionalDelete.rolledBack);
+    assert.deepEqual(conditionalDelete.saved, conditionalDelete.replacement);
+    assert.equal(conditionalDelete.summaries[0].name, "Replacement");
+    assert.deepEqual(conditionalDelete.counts, { flashcardDecks: 0, flashcardDeckSummaries: 0 });
+    console.log("PASS guest conditional deck deletion protects replacement IDs and rolls back both stores");
+
     // Workspace resets and post-migration cleanup must clear all primary
     // stores plus the derived summary in one actual IndexedDB transaction.
     const seededWorkspace = await page.evaluate(async () => {
