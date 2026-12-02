@@ -9,7 +9,7 @@ const { registerSocketInboundProtection } = require("../utils/socketInboundProte
 const { createSocketRateLimiter } = require("../utils/socketRateLimiter");
 const { createSocketAdmission } = require("../utils/socketAdmission");
 const { publicGroupMessage } = require("../utils/publicGroupMessage");
-const { getGroupRoom, revokeMemberGroupAccess } = require("../utils/groupRoomAccess");
+const { getAuthenticatedUserRoom, getGroupRoom, revokeMemberGroupAccess, revokeDeletedGroupAccess, disconnectAccountSockets, registerGroupAccessHandler } = require("../utils/groupRoomAccess");
 const { validAuthToken } = require("../utils/authToken");
 
 const id = "507f1f77bcf86cd799439011";
@@ -382,6 +382,7 @@ test("typing and reaction events read only the current membership profile withou
     const handlers = new Map(), updates = [];
     const broadcaster = { emit: (event, update) => updates.push({ event, update }) };
     const socket = {
+      connected: true,
       user: { uid: "typing-test-member", name: "Fallback name", picture: "https://example.invalid/fallback.png" },
       on: (event, handler) => handlers.set(event, handler),
       to: () => broadcaster, join: () => {},
@@ -431,6 +432,7 @@ test("typing applies the newest received intent even when membership reads finis
   const reads = [], handlers = new Map(), updates = [], joined = [];
   GroupMember.findOne = filter => ({ select: () => ({ lean: () => new Promise(resolve => reads.push({ filter, resolve })) }) });
   const socket = {
+    connected: true,
     user: { uid: "typing-race" }, on: (event, handler) => handlers.set(event, handler),
     to: () => ({ emit: (_, update) => updates.push(update) }), join: room => joined.push(room),
   };
@@ -527,4 +529,194 @@ test("read receipts compare-and-set across tabs, retry conflicts, and preserve m
   GroupMember.updateOne = async () => { attempts++; return { matchedCount: 0 }; };
   assert.equal((await read(ids[1])).ok, false);
   assert.equal(attempts, 4);
+});
+
+
+test("revocation invalidates in-flight group subscriptions and private replies on real sockets", async t => {
+  const GroupMember = require("../models/social/GroupMember");
+  const GroupMessage = require("../models/social/GroupMessage");
+  const LiveSession = require("../models/social/LiveSession");
+  const load = Module._load;
+  Module._load = function(request, parent, isMain) {
+    if (request === "../services/r2Storage" && parent?.filename?.endsWith("liveStudySocket.js")) {
+      return { deleteStoredObject: async () => {} };
+    }
+    return load.call(this, request, parent, isMain);
+  };
+  let registerLive;
+  try { registerLive = require("../socket/liveStudySocket"); }
+  finally { Module._load = load; }
+  const registerTyping = require("../socket/groupTypingSocket");
+  const registerReaction = require("../socket/groupReactionSocket");
+  const originals = [];
+  const replace = (model, method, value) => {
+    originals.push([model, method, model[method]]);
+    model[method] = value;
+  };
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise(r => { resolve = r; });
+    return { promise, resolve };
+  };
+  let pause = null;
+  const stages = [];
+  const stage = (name, result) => {
+    stages.push(name);
+    if (pause?.name !== name) return Promise.resolve(result);
+    const blocked = pause;
+    pause = null;
+    blocked.started.resolve();
+    return blocked.release.promise.then(() => result);
+  };
+  const query = promise => ({
+    select() { return this; },
+    sort() { return this; },
+    lean() { return promise; },
+    then(resolve, reject) { return promise.then(resolve, reject); },
+  });
+  replace(GroupMember, "findOne", filter => query(stage("membership", {
+    _id: msg, ...filter, displayName: "Synthetic student", lastReadMessageId: null,
+  })));
+  replace(GroupMember, "updateOne", () => stage("read write", { matchedCount: 1 }));
+  replace(GroupMessage, "find", () => query(Promise.resolve([{ _id: msg, createdAt: new Date(1) }])));
+  replace(GroupMessage, "findOne", () => query(Promise.resolve({
+    _id: msg, groupId: id, reactions: [], isUnsent: false,
+    save: () => stage("reaction write"),
+  })));
+  replace(GroupMessage, "create", fields => stage("message write", { _id: msg, ...fields }));
+  replace(LiveSession, "find", () => query(stage("live roster", [{ userId: "synthetic-peer", groupId: id }])));
+  replace(LiveSession, "findOne", async () => null);
+  replace(LiveSession, "findOneAndUpdate", () => stage("focus write", { userId: "synthetic-student", groupId: id }));
+
+  const server = http.createServer();
+  const io = new Server(server);
+  const clients = [];
+  io.use((socket, next) => { socket.user = { uid: socket.handshake.auth.uid }; next(); });
+  io.on("connection", socket => {
+    socket.join(getAuthenticatedUserRoom(socket.user.uid));
+    registerSocketInboundProtection(socket);
+    registerLive(io, socket); registerTyping(io, socket); registerReaction(io, socket);
+  });
+  // Use a server-initiated barrier instead of an unvalidated client event.
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    for (const client of clients) client.disconnect();
+    await new Promise(resolve => io.close(resolve));
+    for (const [model, method, original] of originals) model[method] = original;
+  });
+  async function open(uid) {
+    const client = connect("http://127.0.0.1:" + server.address().port, {
+      auth: { uid }, transports: ["websocket"], reconnection: false, forceNew: true,
+    });
+    clients.push(client);
+    await new Promise((resolve, reject) => { client.once("connect", resolve); client.once("connect_error", reject); });
+    return client;
+  }
+  const room = getGroupRoom(id);
+  const cases = [
+    ["group:join", {}, "membership"],
+    ["group:join", {}, "live roster"],
+    ["group:typing:start", {}, "membership"],
+    ["group:typing:stop", {}, "membership"],
+    ["group:message:send", { message: "synthetic" }, "membership"],
+    ["group:message:send", { message: "synthetic" }, "message write"],
+    ["group:message:reaction-toggle", { messageId: msg, emoji: "👍" }, "membership"],
+    ["group:message:reaction-toggle", { messageId: msg, emoji: "👍" }, "reaction write"],
+    ["group:message:read", { messageId: msg }, "membership"],
+    ["group:message:read", { messageId: msg }, "read write"],
+    ["focus:start", {}, "membership"],
+    ["focus:start", {}, "focus write"],
+    ["group:join", {}, "membership", true],
+    ["group:typing:start", {}, "membership", true],
+  ];
+  for (const [index, [name, payload, boundary, deleted]] of cases.entries()) {
+    await t.test(name + " / " + boundary + (deleted ? " / deleted group" : ""), async () => {
+      const uid = "revocation-race-" + index;
+      const client = await open(uid);
+      const otherTab = await open(uid);
+      const peer = await open("revocation-peer-" + index);
+      const socket = io.sockets.sockets.get(client.id);
+      const sibling = io.sockets.sockets.get(otherTab.id);
+      const authorizedPeer = io.sockets.sockets.get(peer.id);
+      for (const target of [socket, sibling, authorizedPeer]) target.join(room);
+      socket.join(getGroupRoom(msg)); // unrelated group must survive member removal
+      const rosters = [], packets = [];
+      client.on("focus:live-users", value => rosters.push(value));
+      client.on("synthetic-private-group-packet", value => packets.push(value));
+      const blocked = { name: boundary, started: deferred(), release: deferred() };
+      pause = blocked;
+      stages.length = 0;
+      const pending = client.timeout(3000).emitWithAck(name, { groupId: id, ...payload });
+      try {
+        await Promise.race([blocked.started.promise, new Promise((_, reject) => {
+          const timer = setTimeout(() => reject(new Error("Did not reach " + boundary)), 1500);
+          timer.unref();
+        })]);
+        if (deleted) revokeDeletedGroupAccess(io, id.toUpperCase());
+        else revokeMemberGroupAccess(io, id.toUpperCase(), uid);
+        assert.equal(socket.rooms.has(room), false);
+        assert.equal(sibling.rooms.has(room), false);
+        assert.equal(authorizedPeer.rooms.has(room), !deleted);
+        assert.equal(socket.rooms.has(getGroupRoom(msg)), true);
+        blocked.release.resolve();
+        const ack = await pending;
+        assert.equal(socket.rooms.has(room), false, "stale operation must not restore broadcast access");
+        assert.equal(ack.ok, false, "revoked caller must not receive a successful private reply");
+        assert.equal(rosters.length, 0, "revocation must suppress a directly addressed roster");
+        if (boundary === "membership") assert.equal(stages.some(name => name.endsWith("write")), false, "do not start a write after access ends");
+        io.to(room).emit("synthetic-private-group-packet", { private: true });
+        client.once("synthetic-barrier", ack => ack());
+        await socket.timeout(1000).emitWithAck("synthetic-barrier");
+        assert.deepEqual(packets, []);
+        // A fresh, successful membership lookup (e.g. a legitimate rejoin)
+        // must not be permanently blocked by the old revocation.
+        if (!deleted) {
+          assert.equal((await client.timeout(3000).emitWithAck("group:join", { groupId: id })).ok, true);
+          assert.equal(socket.rooms.has(room), true);
+        }
+      } finally {
+        blocked.release.resolve();
+        await pending.catch(() => {});
+        for (const target of [client, otherTab, peer]) target.disconnect();
+      }
+    });
+  }
+});
+
+
+test("pending access is scoped to the revoked account, group and server, including all tabs", async () => {
+  const createServer = () => ({ in: () => ({ socketsLeave() {}, disconnectSockets() {} }) });
+  const io = createServer(), otherIo = createServer();
+  function begin(server, uid, groupId) {
+    const socket = { connected: true, user: { uid }, on(_, handler) { this.handler = handler; } };
+    let release, reply;
+    registerGroupAccessHandler(server, socket, "synthetic", async (_data, ack, isCurrent) => {
+      await new Promise(resolve => { release = resolve; });
+      ack({ ok: isCurrent(), privateValue: "synthetic" });
+    });
+    const done = socket.handler({ groupId }, value => { reply = value; });
+    return { socket, async finish() { release(); await done; return reply; } };
+  }
+  const tab1 = begin(io, "member", id), tab2 = begin(io, "member", id);
+  const otherGroup = begin(io, "member", msg), otherMember = begin(io, "peer", id);
+  const otherServer = begin(otherIo, "member", id);
+  revokeMemberGroupAccess(io, id, "member");
+  for (const tab of [tab1, tab2]) {
+    assert.deepEqual(await tab.finish(), { ok: false, message: "Your group access ended." });
+  }
+  for (const unaffected of [otherGroup, otherMember, otherServer]) {
+    assert.deepEqual(await unaffected.finish(), { ok: true, privateValue: "synthetic" });
+  }
+  const fresh = begin(io, "member", id);
+  assert.equal((await fresh.finish()).ok, true, "a completed revocation must not poison future membership checks");
+
+  const accountOne = begin(io, "member", id), accountTwo = begin(io, "member", msg);
+  const remains = begin(io, "peer", id);
+  disconnectAccountSockets(io, "member");
+  for (const revoked of [accountOne, accountTwo]) assert.equal((await revoked.finish()).ok, false);
+  assert.equal((await remains.finish()).ok, true);
+
+  const closed = begin(io, "peer", id);
+  closed.socket.connected = false;
+  assert.deepEqual(await closed.finish(), { ok: false, message: "Your group access ended." });
 });

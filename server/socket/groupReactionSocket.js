@@ -14,7 +14,7 @@ const GroupMessage =
 // ROOM NAME
 // =========================================
 
-const { getGroupRoom } = require("../utils/groupRoomAccess");
+const { getGroupRoom, registerGroupAccessHandler, groupAccessEnded } = require("../utils/groupRoomAccess");
 
 
 // =========================================
@@ -64,11 +64,12 @@ const registerGroupReactionSocket =
     // TOGGLE MESSAGE REACTION
     // =====================================
 
-    socket.on(
+    registerGroupAccessHandler(io, socket,
       "group:message:reaction-toggle",
       async (
         data = {},
-        callback
+        callback,
+        isCurrent
       ) => {
         try {
           const {
@@ -131,7 +132,7 @@ const registerGroupReactionSocket =
             );
 
 
-          if (!membership) {
+          if (!membership || !isCurrent()) {
             return callback?.({
               ok: false,
 
@@ -155,6 +156,7 @@ const registerGroupReactionSocket =
             });
 
 
+          if (!isCurrent()) return callback?.(groupAccessEnded());
           if (!groupMessage) {
             return callback?.({
               ok: false,
@@ -279,10 +281,10 @@ const registerGroupReactionSocket =
 
 
           // ---------------------------------
-          // ENSURE SOCKET IS IN GROUP ROOM
+          // ENSURE AUTHORIZED SOCKET IS IN GROUP ROOM
           // ---------------------------------
 
-          socket.join(
+          if (isCurrent()) socket.join(
             getGroupRoom(
               groupId
             )

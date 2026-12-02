@@ -71,7 +71,7 @@ const groupMessageSendLimiter =
 // ROOM NAME
 // =========================================
 
-const { getGroupRoom } = require("../utils/groupRoomAccess");
+const { getGroupRoom, registerGroupAccessHandler, groupAccessEnded } = require("../utils/groupRoomAccess");
 
 
 // =========================================
@@ -136,11 +136,12 @@ const registerLiveStudySocket =
     // JOIN GROUP ROOM
     // =====================================
 
-    socket.on(
+    registerGroupAccessHandler(io, socket,
       "group:join",
       async (
         data = {},
-        callback
+        callback,
+        isCurrent
       ) => {
         try {
           const {
@@ -162,7 +163,7 @@ const registerLiveStudySocket =
               socket.user.uid
             );
 
-          if (!membership) {
+          if (!membership || !isCurrent()) {
             return callback?.({
               ok: false,
 
@@ -186,6 +187,7 @@ const registerLiveStudySocket =
               })
               .lean();
 
+          if (!isCurrent()) return callback?.(groupAccessEnded());
           socket.emit(
             "focus:live-users",
             liveSessions
@@ -212,11 +214,12 @@ const registerLiveStudySocket =
     // SEND GROUP CHAT MESSAGE
     // =====================================
 
-    socket.on(
+    registerGroupAccessHandler(io, socket,
       "group:message:send",
       async (
         data = {},
-        callback
+        callback,
+        isCurrent
       ) => {
         try {
           const rateLimitResult =
@@ -287,7 +290,7 @@ const registerLiveStudySocket =
               socket.user.uid
             );
 
-          if (!membership) {
+          if (!membership || !isCurrent()) {
             return callback?.({
               ok: false,
 
@@ -306,6 +309,7 @@ const registerLiveStudySocket =
               replyToMessageId,
             });
 
+          if (!isCurrent()) return callback?.(groupAccessEnded());
           const savedMessage =
             await GroupMessage.create({
               groupId,
@@ -338,7 +342,8 @@ const registerLiveStudySocket =
                 [],
             });
 
-          socket.join(
+          // A completed write still reaches authorized peers, never a revoked socket.
+          if (isCurrent()) socket.join(
             getGroupRoom(
               groupId
             )
@@ -838,15 +843,15 @@ const registerLiveStudySocket =
     // document per message.
     // =====================================
 
-    socket.on("group:message:read", async (data = {}, callback) => {
+    registerGroupAccessHandler(io, socket, "group:message:read", async (data = {}, callback, isCurrent) => {
       try {
         const { groupId, messageId } = data;
         const result = await advanceGroupReadReceipt({ groupId, messageId, user: socket.user }, {
-          GroupMember, GroupMessage,
+          GroupMember, GroupMessage, isCurrent,
         });
         if (!result.ok) return callback?.(result);
         if (result.advanced) {
-          socket.join(getGroupRoom(groupId));
+          if (isCurrent()) socket.join(getGroupRoom(groupId));
           io.to(getGroupRoom(groupId)).emit("group:message:read-updated", result.receipt);
         }
         callback?.({ ok: true, receipt: result.receipt });
@@ -864,11 +869,12 @@ const registerLiveStudySocket =
     // START LIVE STUDY SESSION
     // =====================================
 
-    socket.on(
+    registerGroupAccessHandler(io, socket,
       "focus:start",
       async (
         data = {},
-        callback
+        callback,
+        isCurrent
       ) => {
         try {
           const {
@@ -896,7 +902,7 @@ const registerLiveStudySocket =
               socket.user.uid
             );
 
-          if (!membership) {
+          if (!membership || !isCurrent()) {
             return callback?.({
               ok: false,
 
@@ -916,6 +922,7 @@ const registerLiveStudySocket =
               ?.groupId
               ?.toString();
 
+          if (!isCurrent()) return callback?.(groupAccessEnded());
           const liveSession =
             await LiveSession
               .findOneAndUpdate(
@@ -959,7 +966,7 @@ const registerLiveStudySocket =
                 }
               );
 
-          socket.join(
+          if (isCurrent()) socket.join(
             getGroupRoom(
               groupId
             )

@@ -9,7 +9,7 @@ const GroupMember =
 // ROOM NAME
 // =========================================
 
-const { getGroupRoom } = require("../utils/groupRoomAccess");
+const { getGroupRoom, registerGroupAccessHandler } = require("../utils/groupRoomAccess");
 
 
 // =========================================
@@ -61,11 +61,12 @@ const registerGroupTypingSocket =
     // START TYPING
     // =====================================
 
-    socket.on(
+    registerGroupAccessHandler(io, socket,
       "group:typing:start",
       async (
         data = {},
-        callback
+        callback,
+        isCurrent
       ) => {
         let groupKey, intent;
         try {
@@ -104,7 +105,7 @@ const registerGroupTypingSocket =
             );
 
 
-          if (!membership) {
+          if (!membership || !isCurrent()) {
             return callback?.({
               ok: false,
 
@@ -233,11 +234,12 @@ const registerGroupTypingSocket =
     // STOP TYPING
     // =====================================
 
-    socket.on(
+    registerGroupAccessHandler(io, socket,
       "group:typing:stop",
       async (
         data = {},
-        callback
+        callback,
+        isCurrent
       ) => {
         let groupKey, intent;
         try {
@@ -272,7 +274,7 @@ const registerGroupTypingSocket =
             );
 
 
-          if (!membership) {
+          if (!membership || !isCurrent()) {
             return callback?.({
               ok: false,
 
