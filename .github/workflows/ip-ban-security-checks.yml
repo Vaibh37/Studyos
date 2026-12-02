@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+# Only obsolete runs of the same pull request are cancelled. Scheduled,
+# main-branch and manual security checks keep distinct run IDs.
+concurrency:
+  group: studyos-security-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   security-checks:
     runs-on: ubuntu-latest

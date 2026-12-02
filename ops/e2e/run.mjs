@@ -17,6 +17,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 if (process.env.STUDYOS_E2E !== "isolated-local-only") throw Error("Isolated E2E opt-in required");
+// Local/manual runs still exercise every journey by default. CI gives each
+// suite its own Firebase emulator, MongoDB, backend, and Chromium process.
+const suite = process.env.STUDYOS_E2E_SUITE ?? "all";
+if (!["all", "guest-and-chaos", "authenticated"].includes(suite)) {
+  throw Error("Unknown isolated E2E suite: " + suite);
+}
 if (!process.env.PLAYWRIGHT_MODULE) throw Error("Set PLAYWRIGHT_MODULE to the installed Playwright index.mjs");
 const { chromium, devices } = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href);
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -2319,33 +2325,39 @@ try {
   ]);
   browser = await chromium.launch({ headless: true,
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
-  await landingJourney();
-  await onboardingJourney();
-  await existingGuestOnboardingJourney();
-  await flashcardClockJourney();
-  await flashcardLibraryDraftJourney({ newPage, WEB });
-  await guestDeckStorageJourney({ newPage, WEB, root });
-  await guestFocusCompletionJourney({ newPage, WEB, root });
-  await guestMigrationSnapshotJourney({ newPage, WEB, root });
-  await guestTaskUpdatesJourney({ newPage, WEB });
-  await guestNoteConflictsJourney({ newPage, WEB });
-  await guestCalendarConflictsJourney({ newPage, WEB });
-  await focusHistoryJourney();
-  await calendarGridJourney();
-  await subjectListJourney();
-  await noteTileJourney();
-  await dashboardFocusJourney();
-  await scheduledDatesJourney({ newPage, WEB });
-  await guestMigrationDialogJourney();
-  await journeys();
-  // Release the happy-path clients and their sockets before running the
-  // adversarial cases (all clients share a loopback IP rate-limit bucket).
-  await Promise.all(contexts.map(context => context.close()));
-  await chaosJourneys({
-    API, WEB, AUTH, backend, newPage, openEmailForm, fillEmailForm, emailForm, signOut,
-    go, visible, button, exact, responseFor, assertNoOverflow, credentials, label
-  });
-  console.log("All StudyOS browser and chaos journeys passed.");
+  if (suite !== "authenticated") {
+    await landingJourney();
+    await onboardingJourney();
+    await existingGuestOnboardingJourney();
+    await flashcardClockJourney();
+    await flashcardLibraryDraftJourney({ newPage, WEB });
+    await guestDeckStorageJourney({ newPage, WEB, root });
+    await guestFocusCompletionJourney({ newPage, WEB, root });
+    await guestMigrationSnapshotJourney({ newPage, WEB, root });
+    await guestTaskUpdatesJourney({ newPage, WEB });
+    await guestNoteConflictsJourney({ newPage, WEB });
+    await guestCalendarConflictsJourney({ newPage, WEB });
+    await focusHistoryJourney();
+    await calendarGridJourney();
+    await subjectListJourney();
+    await noteTileJourney();
+    await dashboardFocusJourney();
+    await scheduledDatesJourney({ newPage, WEB });
+    await guestMigrationDialogJourney();
+  }
+  if (suite !== "guest-and-chaos") {
+    await journeys();
+  }
+  if (suite !== "authenticated") {
+    // Release the happy-path clients and their sockets before running the
+    // adversarial cases (all clients share a loopback IP rate-limit bucket).
+    await Promise.all(contexts.map(context => context.close()));
+    await chaosJourneys({
+      API, WEB, AUTH, backend, newPage, openEmailForm, fillEmailForm, emailForm, signOut,
+      go, visible, button, exact, responseFor, assertNoOverflow, credentials, label
+    });
+  }
+  console.log(suite === "all" ? "All StudyOS browser and chaos journeys passed." : "StudyOS browser suite passed: " + suite);
 } catch (error) {
   await screenshotFailures();
   throw error;
