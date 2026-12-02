@@ -9,6 +9,7 @@ import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
 import { guestCalendarConflictsJourney } from "./guestCalendarConflicts.mjs";
 import { guestNoteConflictsJourney } from "./guestNoteConflicts.mjs";
+import { guestSubjectConflictsJourney } from "./guestSubjectConflicts.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -2348,6 +2349,7 @@ try {
     await guestMigrationSnapshotJourney({ newPage, WEB, root });
     await guestTaskUpdatesJourney({ newPage, WEB });
     await guestNoteConflictsJourney({ newPage, WEB });
+    await guestSubjectConflictsJourney({ newPage, WEB });
     await guestCalendarConflictsJourney({ newPage, WEB });
     await focusHistoryJourney();
     await calendarGridJourney();
