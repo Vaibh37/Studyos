@@ -9,7 +9,18 @@
   --paper-muted: #626262;
   --paper-line: #d0d0d0;
   font-size: 15px;
+  scrollbar-width: thin;
+  scrollbar-color: #494949 transparent;
 }
+
+/* Preserve native scrolling, including keyboard and touch navigation, without
+   the bright browser-default scrollbar. Match StudyOS's thin scrollbars. */
+* { scrollbar-width: thin; scrollbar-color: #494949 transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: #494949; background-clip: padding-box; }
+.output-panel, .output-panel * { scrollbar-color: #a4a4a4 transparent; }
+.output-panel *::-webkit-scrollbar-thumb { background: #a4a4a4; background-clip: padding-box; }
 
 .shell { width: min(1160px, calc(100% - 56px)); }
 .nav { border-color: var(--line); }
@@ -20,11 +31,9 @@
 .nav-link { color: #bdbdbd; font-size: 13px; }
 .button { border-radius: 6px; min-height: 39px; padding: 9px 14px; font-size: 13px; gap: 9px; box-shadow: none; }
 .button:focus-visible, .text-button:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
-.comeback { padding: 38px 0 42px; }
-.page-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 26px; }
-.breadcrumb { display: flex; align-items: center; gap: 9px; color: #a1a1a1; font-size: 12px; }
-.breadcrumb [aria-current] { color: #d2d2d2; }
-.page-heading h1 { font-size: clamp(31px, 4vw, 43px); font-weight: 620; letter-spacing: -.055em; line-height: 1.1; margin: 16px 0 9px; }
+.comeback { padding: 26px 0 32px; }
+.page-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 20px; }
+.page-heading h1 { font-size: clamp(28px, 3vw, 36px); font-weight: 620; letter-spacing: -.055em; line-height: 1.1; margin: 0 0 7px; }
 .page-heading p { font-size: 15px; line-height: 1.6; margin: 0; color: #b0b0b0; }
 .tool-meta { display: flex; align-items: center; gap: 11px; color: #a1a1a1; font-size: 12px; white-space: nowrap; padding-bottom: 4px; }
 .tool-meta span:first-child { color: #eaeaea; }
@@ -127,9 +136,8 @@
 @media (max-width: 800px) {
   .shell { width: calc(100% - 36px); }
   .nav .shell { min-height: 58px; }
-  .comeback { padding-top: 27px; }
+  .comeback { padding-top: 22px; }
   .page-heading { align-items: flex-start; flex-direction: column; gap: 10px; margin-bottom: 19px; }
-  .page-heading h1 { margin-top: 12px; }
   .workbench { grid-template-columns: minmax(0, 1fr); }
   .input-panel { padding: 22px; }
   .output-panel { padding: 23px 22px 16px; border-top: 1px solid var(--line); }
@@ -160,4 +168,8 @@
   .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 0; }
   .metrics > div:nth-child(2) { border: 0; }
   .metrics > div:nth-child(3) { padding-left: 0; }
+}
+
+@media (forced-colors: active) {
+  *, .output-panel * { scrollbar-color: auto; }
 }
