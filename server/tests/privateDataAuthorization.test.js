@@ -208,14 +208,27 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal(retry.status, 200);
     assert.equal(retry.body.__v, 2);
 
+    const revisionTask = await Task.create({
+      userId: alice, subjectId: revisionSubject.body._id, subjectName: revisionSubject.body.name, title: "Linked task",
+    });
     const subjectPath = "/api/subjects/" + revisionSubject.body._id;
     assert.equal((await call(alice, subjectPath, "PUT", { name: "Renamed revision fixture" })).status, 200);
     const renamed = (await call(alice, revisionPath)).body;
+    const renamedTask = await Task.findById(revisionTask._id).lean();
+    assert.equal(renamedTask.__v, revisionTask.__v + 1);
+    assert.equal(renamedTask.subjectName, "Renamed revision fixture");
+    assert.equal(renamedTask.updatedAt.toISOString(), revisionTask.updatedAt.toISOString());
     assert.equal(renamed.subjectName, "Renamed revision fixture");
     assert.equal(renamed.__v, 3);
     assert.equal((await call(alice, revisionPath, "PUT", { content: "Stale subject", expectedRevision: 2 })).status, 409);
     assert.equal((await call(alice, subjectPath, "DELETE")).status, 200);
     const detached = (await call(alice, revisionPath)).body;
+    const detachedTask = await Task.findById(revisionTask._id).lean();
+    assert.equal(detachedTask.__v, revisionTask.__v + 2);
+    assert.equal(detachedTask.subjectId, null);
+    assert.equal(detachedTask.subjectName, "");
+    assert.equal(detachedTask.updatedAt.toISOString(), revisionTask.updatedAt.toISOString());
+    await Task.deleteOne({ _id: revisionTask._id });
     assert.equal(detached.subjectId, null);
     assert.equal(detached.__v, 4);
     assert.equal((await call(alice, revisionPath, "PUT", { content: "Stale subject", expectedRevision: 3 })).status, 409);
@@ -272,6 +285,7 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
       }
       assert.equal(noteRow.content, partialNote.content);
       assert.equal(noteRow.__v, partialNote.__v + 1, "only the actual snapshot repair advances revision");
+      assert.equal(taskRow.__v, partialTask.__v + 1, "retry must not advance an already-current task revision");
       assert.equal(freshRow.__v, freshNote.__v, "already-current note does not conflict on retry");
       assert.equal(foreignRow.subjectName, beforeName);
       assert.equal(foreignRow.__v, foreignNote.__v);
@@ -390,6 +404,53 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
       "/api/study-sessions/" + session.body._id, "DELETE")).status, 404);
     assert.equal((await call(bob, "/api/study-sessions")).body.length, 0);
     assert.equal((await call(alice, "/api/study-sessions")).body.length, 1);
+
+    // New study sessions may only link to an owned, existing subject.
+    // A stale label from an old tab is replaced with the current name.
+    const sessionPath = "/api/study-sessions";
+    const sessionPayload = {
+      plannedMinutes: 3, durationSeconds: 60,
+      startedAt: new Date(now - 70_000).toISOString(),
+      endedAt: new Date(now).toISOString(),
+    };
+    const linked = await call(alice, sessionPath, "POST", {
+      ...sessionPayload, subjectId, subjectName: "Name before rename",
+    });
+    assert.equal(linked.status, 201);
+    assert.equal(linked.body.subjectId, subjectId);
+    assert.equal(linked.body.subjectName, aliceSubject.body.name);
+
+    const removed = await Subject.create({ userId: alice, name: "Retired subject" });
+    await removed.deleteOne();
+    for (const unavailableId of [String(removed._id), bobSubject.body._id]) {
+      const detached = await call(alice, sessionPath, "POST", {
+        ...sessionPayload, subjectId: unavailableId, subjectName: "  Historical label  ",
+      });
+      assert.equal(detached.status, 201);
+      assert.equal(detached.body.subjectId, null);
+      assert.equal(detached.body.subjectName, "Historical label");
+      assert.equal(detached.body.verified, false);
+      const stored = await StudySession.findById(detached.body._id).lean();
+      assert.equal(stored.subjectId, null);
+      assert.equal(stored.subjectName, "Historical label");
+      await StudySession.deleteOne({ _id: detached.body._id, userId: alice });
+    }
+    const general = await call(alice, sessionPath, "POST", sessionPayload);
+    assert.equal(general.status, 201);
+    assert.equal(general.body.subjectName, "General Study");
+    assert.equal(general.body.subjectId, null);
+    for (const invalidId of ["not-an-id", { $ne: null }, [subjectId]]) {
+      const invalid = await call(alice, sessionPath, "POST", {
+        ...sessionPayload, subjectId: invalidId,
+      });
+      assert.equal(invalid.status, 400);
+    }
+    const storedLink = await StudySession.findById(linked.body._id).lean();
+    assert.equal(String(storedLink.subjectId), subjectId);
+    assert.equal(storedLink.subjectName, aliceSubject.body.name);
+    await StudySession.deleteMany({ userId: alice, _id: { $in: [linked.body._id, general.body._id] } });
+    assert.equal(await StudySession.countDocuments({ userId: alice }), 1);
+    console.info("Focus subject ownership and historical fallback verified");
 
     // A bundled read has exactly the original owner-scoped response shapes.
     assert.equal((await call("guest", "/api/dashboard")).status, 401);

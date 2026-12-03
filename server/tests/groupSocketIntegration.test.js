@@ -656,6 +656,119 @@ test("removing one of two group members immediately revokes all live sockets and
       GroupMember.deleteOne = originalDelete;
     }
     console.log("PASS concurrent group kicks/leaves decrement once and admin promotion blocks stale removal");
+
+    // Force both join requests to read the same initial memberCount before
+    // either increments it. Their responses must use the atomic write result.
+    await GroupMember.init();
+    const joinFixture = await Group.create({
+      name: "Concurrent invite join fixture", ownerId: ownerUid, inviteCode: "E10A6666",
+    });
+    await GroupMember.create({ groupId: joinFixture._id, userId: ownerUid, role: "owner" });
+    const joinViaInvite = (uid, inviteCode) => fetch(base + "/api/groups/join", {
+      method: "POST", headers: { Authorization: "Bearer " + uid, "Content-Type": "application/json" },
+      body: JSON.stringify({ inviteCode }),
+    });
+
+    const originalCreate = GroupMember.create;
+    let arrivals = 0, release, fail, timer;
+    const gate = new Promise((resolve, reject) => { release = resolve; fail = reject; });
+    GroupMember.create = async function(data, ...args) {
+      if (String(data.groupId) === String(joinFixture._id)) {
+        if (++arrivals === 2) release();
+        else timer = setTimeout(() => fail(new Error("Second invite join did not arrive")), 3000);
+        await gate;
+      }
+      return originalCreate.call(this, data, ...args);
+    };
+    try {
+      const responses = await Promise.all([memberUid, outsiderUid].map(uid => joinViaInvite(uid, joinFixture.inviteCode)));
+      assert.equal(arrivals, 2);
+      assert.deepEqual(responses.map(r => r.status), [201, 201]);
+      const bodies = await Promise.all(responses.map(r => r.json()));
+      assert.deepEqual(bodies.map(b => b.group.memberCount).sort(), [2, 3]);
+      assert.ok(bodies.every(b => b.group.role === "member" && b.group._id === String(joinFixture._id)));
+      assert.equal((await Group.findById(joinFixture._id)).memberCount, 3);
+      assert.equal(await GroupMember.countDocuments({ groupId: joinFixture._id }), 3);
+      assert.equal((await joinViaInvite(memberUid, joinFixture.inviteCode)).status, 409);
+      assert.equal((await Group.findById(joinFixture._id)).memberCount, 3);
+    } finally {
+      clearTimeout(timer);
+      GroupMember.create = originalCreate;
+    }
+
+    // Pause the join after its original invite/member lookups. Finish an
+    // owner deletion or invite rotation before allowing the provisional
+    // membership write. Neither stale invitation may finalize the join.
+    for (const [code, operation] of [["E10A5555", "delete"], ["E10A4444", "rotate"]]) {
+      const fixture = await Group.create({
+        name: "Stale invite fixture " + operation, ownerId: ownerUid, inviteCode: code,
+      });
+      const fixtureId = String(fixture._id);
+      await GroupMember.create({ groupId: fixture._id, userId: ownerUid, role: "owner" });
+      let intercepted = false;
+      GroupMember.create = async function(data, ...args) {
+        if (String(data.groupId) === fixtureId) {
+          intercepted = true;
+          if (operation === "delete") {
+            const response = await api("/api/groups/" + fixtureId, ownerUid, "DELETE");
+            assert.equal(response.status, 200);
+          } else {
+            const response = await api("/api/groups/" + fixtureId + "/invite-code/regenerate", ownerUid, "POST");
+            assert.equal(response.status, 200);
+            const body = await response.json();
+            assert.notEqual(body.inviteCode, code);
+          }
+        }
+        return originalCreate.call(this, data, ...args);
+      };
+      try {
+        const response = await joinViaInvite(memberUid, code);
+        assert.equal(response.status, 404);
+        assert.deepEqual(await response.json(), { message: "Invalid invite code" });
+        assert.equal(intercepted, true);
+        assert.equal(await GroupMember.exists({ groupId: fixtureId, userId: memberUid }), null);
+        if (operation === "delete") {
+          assert.equal(await Group.exists({ _id: fixtureId }), null);
+          assert.equal(await GroupMember.countDocuments({ groupId: fixtureId }), 0);
+        } else {
+          const current = await Group.findById(fixtureId);
+          assert.equal(current.memberCount, 1);
+          assert.equal(await GroupMember.countDocuments({ groupId: fixtureId }), 1);
+          // A fresh invitation continues to work after the rollback.
+          GroupMember.create = originalCreate;
+          const freshJoin = await joinViaInvite(memberUid, current.inviteCode);
+          assert.equal(freshJoin.status, 201);
+          assert.equal((await freshJoin.json()).group.memberCount, 2);
+        }
+      } finally {
+        GroupMember.create = originalCreate;
+      }
+    }
+    // A failed count write must not leave a membership that blocks retry.
+    const failureFixture = await Group.create({
+      name: "Join count failure fixture", ownerId: ownerUid, inviteCode: "E10A3333",
+    });
+    await GroupMember.create({ groupId: failureFixture._id, userId: ownerUid, role: "owner" });
+    const originalIncrement = Group.findOneAndUpdate;
+    Group.findOneAndUpdate = function(filter, ...args) {
+      if (String(filter._id) === String(failureFixture._id)) {
+        throw new Error("Synthetic group count write failure before commit");
+      }
+      return originalIncrement.call(this, filter, ...args);
+    };
+    try {
+      const response = await joinViaInvite(outsiderUid, failureFixture.inviteCode);
+      assert.equal(response.status, 500);
+      assert.equal(await GroupMember.exists({ groupId: failureFixture._id, userId: outsiderUid }), null);
+      assert.equal((await Group.findById(failureFixture._id)).memberCount, 1);
+    } finally {
+      Group.findOneAndUpdate = originalIncrement;
+    }
+    const retry = await joinViaInvite(outsiderUid, failureFixture.inviteCode);
+    assert.equal(retry.status, 201);
+    assert.equal((await retry.json()).group.memberCount, 2);
+    assert.equal(await GroupMember.countDocuments({ groupId: failureFixture._id }), 2);
+    console.log("PASS concurrent invite join counts, stale invitation rollback, and retry after count write failure");
   } finally {
     for (const client of clients) client.disconnect();
     await new Promise((resolve) => io.close(resolve));

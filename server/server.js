@@ -1,4 +1,6 @@
 const { logError } = require("./utils/safeLogger");
+const { createServerLifecycle, closeSocketHttpServer } = require("./utils/serverLifecycle");
+const mongoose = require("mongoose");
 const express =
   require("express");
 
@@ -200,12 +202,19 @@ server.keepAliveTimeout = 5_000;
 // SOCKET.IO
 // =========================================
 
+const admitSocket = createSocketAdmission();
 const io =
   new Server(
     server,
     {
       cors: corsOptions,
-      allowRequest: createSocketAdmission(),
+      allowRequest: (request, callback) => {
+        if (lifecycle.draining) return callback("Server restarting", false);
+        admitSocket(request, (error, allowed) => {
+          if (lifecycle.draining) return callback("Server restarting", false);
+          callback(error, allowed);
+        });
+      },
       maxHttpBufferSize: 32 * 1024,
       connectTimeout: 30_000,
     }
@@ -236,6 +245,13 @@ app.set(
 // =========================================
 
 const productionMetrics = createProductionMetrics({ activeSocketCount: () => io.sockets.sockets.size });
+const lifecycle = createServerLifecycle({
+  closeTransport: () => closeSocketHttpServer(io, server),
+  // Mongoose.disconnect closes all its connections, including socialDB.
+  closeDatabases: () => mongoose.disconnect(),
+  flushMetrics: () => productionMetrics.flush(),
+  logError,
+});
 // Mount before CORS/auth so rejected requests and rate limits are counted.
 app.use("/api", productionMetrics.middleware);
 
@@ -247,6 +263,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(cors(corsOptions));
+app.use(lifecycle.rejectNewRequests);
 
 // =========================================
 // GLOBAL API RATE LIMIT
@@ -385,6 +402,7 @@ io.on(
   (
     socket
   ) => {
+    if (lifecycle.draining) return socket.conn.close();
     if (!enforceSocketExpiry(socket)) return;
     appCheckGuard.recordAuthenticatedSocket(socket);
     productionMetrics.socketOpened();
@@ -474,6 +492,7 @@ const startServer =
         connectDB(),
         connectSocialDB(),
       ]);
+      if (lifecycle.draining) return;
 
       // Remove the legacy TTL index that discarded upload records before
       // their R2 objects could be reconciled.
@@ -482,6 +501,8 @@ const startServer =
       } catch (migrationError) {
         logError("R2 upload authorization index migration failed:", migrationError);
       }
+
+      if (lifecycle.draining) return;
 
       // Audit by default. An explicit server-side environment variable is
       // required before the sweep can delete any actual R2 object.
@@ -502,16 +523,14 @@ const startServer =
         }
       };
       if (orphanMode !== "off") {
-        const firstSweep = setTimeout(sweepOrphans, 30 * 1000);
-        firstSweep.unref();
-        const orphanInterval = setInterval(sweepOrphans, 2 * 60 * 60 * 1000);
-        orphanInterval.unref();
+        lifecycle.schedule(sweepOrphans, 30 * 1000);
+        lifecycle.schedule(sweepOrphans, 2 * 60 * 60 * 1000, true);
       }
 
       // Existing sockets can outlive their original Firebase ID token.
       // Recheck revocation/disabled state and disconnect expired sessions.
       let firebaseRecheckRunning = false;
-      const firebaseRecheck = setInterval(async () => {
+      lifecycle.schedule(async () => {
         if (firebaseRecheckRunning) return;
         firebaseRecheckRunning = true;
         try {
@@ -525,31 +544,24 @@ const startServer =
         } finally {
           firebaseRecheckRunning = false;
         }
-      }, SOCKET_SESSION_CHECK_MS);
-      firebaseRecheck.unref();
+      }, SOCKET_SESSION_CHECK_MS, true);
 
-      const banRecheck = setInterval(() => {
+      lifecycle.schedule(() =>
         disconnectBannedSockets(io).catch((error) => {
           logError("IP ban socket recheck failed:", error);
+        }), 30 * 1000, true);
+
+      lifecycle.schedule(() => productionMetrics.flush(), 5 * 60 * 1000, true);
+
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(PORT, () => {
+          server.off("error", reject);
+          console.log(`StudyOS server running on port ${PORT}`);
+          console.log("Socket.IO ready");
+          resolve();
         });
-      }, 30 * 1000);
-      banRecheck.unref();
-
-      const metricsInterval = setInterval(() => productionMetrics.flush(), 5 * 60 * 1000);
-      metricsInterval.unref();
-
-      server.listen(
-        PORT,
-        () => {
-          console.log(
-            `StudyOS server running on port ${PORT}`
-          );
-
-          console.log(
-            "Socket.IO ready âœ…"
-          );
-        }
-      );
+      });
     } catch (error) {
       logError("SERVER STARTUP ERROR:", error);
 
@@ -557,7 +569,24 @@ const startServer =
     }
   };
 
-startServer();
+const startup = startServer();
+
+// The isolated E2E launcher imports this file and owns its own signal cleanup
+// (it drops only disposable databases). Production runs server.js directly.
+if (require.main === module) {
+  let shutdownRequested = false;
+  const shutdown = signal => {
+    if (shutdownRequested) return;
+    shutdownRequested = true;
+    console.info("StudyOS shutdown requested:", signal);
+    lifecycle.shutdown(startup).then(success => {
+      console.info("StudyOS shutdown finished:", success ? "clean" : "incomplete");
+      process.exit(success ? 0 : 1);
+    });
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+}
 
 
 

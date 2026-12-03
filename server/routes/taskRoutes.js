@@ -642,9 +642,27 @@ router.patch(
           completed;
       }
 
-      // Task model handles completedAt automatically.
-
-      await task.save();
+      // The model derives completion/XP fields and normalizes deadlines
+      // during save. Its optimistic version check protects that read-modify-
+      // write from concurrent PATCH requests. Also match the owner and
+      // explicitly guard legacy rows that have no __v yet.
+      const ownerFilter = { _id: id, userId: req.user.uid };
+      task.$where = {
+        userId: req.user.uid,
+        __v: task.__v === undefined ? { $exists: false } : task.__v,
+      };
+      try {
+        await task.save();
+      } catch (saveError) {
+        if (!(saveError instanceof mongoose.Error.VersionError) &&
+            !(saveError instanceof mongoose.Error.DocumentNotFoundError)) throw saveError;
+        if (!await Task.exists(ownerFilter)) {
+          return res.status(404).json({ message: "Task not found" });
+        }
+        return res.status(409).json({
+          message: "This task changed in another tab or device. Refresh before trying again.",
+        });
+      }
 
       res.status(200).json(
         task

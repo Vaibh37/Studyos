@@ -167,6 +167,85 @@ test("task XP cannot be farmed without verified Focus, completion replay or prio
     assert.equal(forged.body.completed, false);
     assert.equal(forged.body.firstCompletedAt, null);
     assert.equal(forged.body.scoredPriority, null);
+
+    // Both requests have read the same snapshot. Pause one immediately
+    // before save, commit the competing request, then resume the stale one.
+    // This avoids relying on nondeterministic thread/network timing.
+    async function raceTaskPatch(id, stalePatch, commitWinner, expectedStatus = 409) {
+      const originalSave = Task.prototype.save;
+      let signalEntered, release, timer;
+      const entered = new Promise(resolve => { signalEntered = resolve; });
+      const gate = new Promise(resolve => { release = resolve; });
+      let hold = true;
+      Task.prototype.save = async function(...args) {
+        if (hold && String(this._id) === String(id)) {
+          hold = false;
+          signalEntered();
+          await gate;
+        }
+        return originalSave.apply(this, args);
+      };
+      const pending = call(user, "/api/tasks/" + id, "PATCH", stalePatch);
+      try {
+        await Promise.race([entered, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Task save did not arrive")), 3000);
+        })]);
+        clearTimeout(timer);
+        const winner = await commitWinner();
+        assert.equal(winner.status, 200, JSON.stringify(winner.body));
+        release();
+        const stale = await pending;
+        assert.equal(stale.status, expectedStatus, JSON.stringify(stale.body));
+        return winner.body;
+      } finally {
+        clearTimeout(timer);
+        release();
+        await pending.catch(() => {});
+        Task.prototype.save = originalSave;
+      }
+    }
+
+    const credit = await call(user, "/api/tasks", "POST", {
+      title: "Concurrent first completion", priority: "low",
+    });
+    assert.equal(credit.status, 201);
+    const creditId = credit.body._id;
+    const first = await raceTaskPatch(creditId, { completed: true, priority: "high" },
+      () => call(user, "/api/tasks/" + creditId, "PATCH", { completed: true }));
+    const storedCredit = await Task.findById(creditId).lean();
+    assert.equal(storedCredit.scoredPriority, "low");
+    assert.equal(storedCredit.priority, "low");
+    assert.equal(storedCredit.firstCompletedAt.toISOString(), first.firstCompletedAt);
+    assert.equal(storedCredit.completedAt.toISOString(), first.completedAt);
+    const repeated = await call(user, "/api/tasks/" + creditId, "PATCH", { completed: true, priority: "high" });
+    assert.equal(repeated.status, 200);
+    assert.equal(repeated.body.scoredPriority, "low");
+    assert.equal(repeated.body.firstCompletedAt, first.firstCompletedAt);
+
+    // Imported legacy rows lack the version key. The very first competing
+    // save must still be conditional; don't leave a time on a cleared date.
+    const legacy = await Task.collection.insertOne({
+      userId: user, title: "Legacy concurrent deadline", priority: "medium",
+      dueDate: new Date(Date.now() + 86400000), dueTime: "09:00",
+      completed: false,
+    });
+    const legacyId = legacy.insertedId;
+    assert.equal((await Task.findById(legacyId).lean()).__v, undefined);
+    const noDate = await raceTaskPatch(legacyId, { dueTime: "15:00" },
+      () => call(user, "/api/tasks/" + legacyId, "PATCH", { dueDate: null }));
+    assert.equal(noDate.__v, 1);
+    const storedDeadline = await Task.findById(legacyId).lean();
+    assert.equal(storedDeadline.dueDate, null);
+    assert.equal(storedDeadline.dueTime, "");
+    assert.equal(storedDeadline.__v, 1);
+    assert.equal((await call(user, "/api/tasks/" + legacyId, "PATCH", { dueTime: "15:00" })).status, 400);
+
+    const removed = await call(user, "/api/tasks", "POST", { title: "Deleted during patch" });
+    assert.equal(removed.status, 201);
+    await raceTaskPatch(removed.body._id, { title: "Stale edit" },
+      () => call(user, "/api/tasks/" + removed.body._id, "DELETE"), 404);
+    assert.equal(await Task.exists({ _id: removed.body._id }), null);
+    console.info("PASS concurrent Task completion snapshots, legacy deadline normalization, and deletion conflicts");
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise(resolve => server.close(resolve));

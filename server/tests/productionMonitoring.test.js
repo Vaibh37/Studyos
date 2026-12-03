@@ -133,3 +133,144 @@ test("real HTTP middleware counts early CORS denial as 403, not a server crash",
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+const { createServerLifecycle, closeSocketHttpServer } = require("../utils/serverLifecycle");
+const { Server: SocketServer } = require("socket.io");
+const { setTimeout: delay } = require("node:timers/promises");
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test("shutdown drains a real HTTP response, closes a live websocket and then closes databases", async t => {
+  const app = express();
+  const server = http.createServer(app);
+  const io = new SocketServer(server);
+  const entered = deferred(), release = deferred();
+  const stages = [];
+  const errors = [];
+  const lifecycle = createServerLifecycle({
+    closeTransport: () => closeSocketHttpServer(io, server),
+    closeDatabases: async () => { stages.push("databases"); },
+    flushMetrics: () => stages.push("metrics"),
+    logError: (...args) => errors.push(args),
+    deadlineMs: 2000,
+  });
+  app.use(lifecycle.rejectNewRequests);
+  app.get("/slow", async (req, res) => {
+    entered.resolve();
+    await release.promise;
+    res.json({ ok: true });
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = "127.0.0.1:" + server.address().port;
+  const socket = new WebSocket("ws://" + address + "/socket.io/?EIO=4&transport=websocket");
+  t.after(async () => {
+    release.resolve();
+    socket.close();
+    server.closeAllConnections();
+    await io.close();
+  });
+  const connected = new Promise((resolve, reject) => {
+    socket.addEventListener("error", reject, { once: true });
+    socket.addEventListener("message", event => {
+      if (event.data.startsWith("0")) socket.send("40");
+      if (event.data.startsWith("40")) resolve();
+    });
+  });
+  const disconnected = new Promise(resolve => socket.addEventListener("close", resolve, { once: true }));
+  await connected;
+  assert.equal(io.sockets.sockets.size, 1);
+
+  const response = fetch("http://" + address + "/slow");
+  await entered.promise;
+  const shutdown = lifecycle.shutdown();
+  assert.equal(lifecycle.draining, true);
+  assert.equal(lifecycle.shutdown(), shutdown, "repeated signals reuse the same shutdown");
+  await disconnected;
+  assert.deepEqual(stages, [], "databases stay open while the HTTP request is active");
+  const reply = {
+    headers: {}, set(key, value) { this.headers[key] = value; return this; },
+    status(code) { this.code = code; return this; }, json(body) { this.body = body; },
+  };
+  lifecycle.rejectNewRequests({}, reply, () => assert.fail("new request admitted during drain"));
+  assert.equal(reply.code, 503);
+  assert.equal(reply.headers.Connection, "close");
+  release.resolve();
+  assert.deepEqual(await (await response).json(), { ok: true });
+  assert.equal(await shutdown, true);
+  assert.deepEqual(stages, ["databases", "metrics"]);
+  assert.deepEqual(errors, []);
+  assert.equal(server.listening, false);
+});
+
+test("shutdown stops queued timers, waits for active jobs, and prevents new jobs", async () => {
+  const started = deferred(), release = deferred();
+  let calls = 0, lateCalls = 0;
+  const stages = [];
+  const lifecycle = createServerLifecycle({
+    closeTransport: async () => { stages.push("transport"); },
+    closeDatabases: async () => { stages.push("databases"); },
+    flushMetrics: () => stages.push("metrics"),
+    logError: () => assert.fail("unexpected job error"),
+  });
+  lifecycle.schedule(async () => {
+    calls++;
+    started.resolve();
+    await release.promise;
+  }, 5, true);
+  lifecycle.schedule(() => { lateCalls++; }, 100);
+  await delay(25);
+  await started.promise;
+  assert.equal(calls, 1, "periodic work must not overlap itself");
+  const stopped = lifecycle.shutdown();
+  lifecycle.schedule(() => { lateCalls++; }, 0);
+  await delay(10);
+  assert.deepEqual(stages, ["transport"]);
+  release.resolve();
+  assert.equal(await stopped, true);
+  await delay(100);
+  assert.equal(calls, 1);
+  assert.equal(lateCalls, 0);
+  assert.deepEqual(stages, ["transport", "databases", "metrics"]);
+});
+
+test("shutdown waits for startup and bounds a stalled or failed cleanup", async () => {
+  const startup = deferred();
+  const stages = [], errors = [];
+  const lifecycle = createServerLifecycle({
+    closeTransport: async () => { stages.push("transport"); },
+    closeDatabases: async () => { stages.push("databases"); },
+    flushMetrics: () => stages.push("metrics"),
+    logError: message => errors.push(message),
+    deadlineMs: 1000,
+  });
+  const stopped = lifecycle.shutdown(startup.promise);
+  assert.equal(lifecycle.draining, true);
+  await delay(5);
+  assert.deepEqual(stages, []);
+  startup.resolve();
+  assert.equal(await stopped, true);
+  assert.deepEqual(stages, ["transport", "databases", "metrics"]);
+
+  const stalled = createServerLifecycle({
+    closeTransport: () => new Promise(() => {}),
+    closeDatabases: () => assert.fail("must not close the database before draining"),
+    flushMetrics: () => assert.fail("must not report a completed drain"),
+    logError: message => errors.push(message),
+    deadlineMs: 20,
+  });
+  assert.equal(await stalled.shutdown(), false);
+  assert.deepEqual(errors, ["Server shutdown deadline exceeded:"]);
+
+  const failed = createServerLifecycle({
+    closeTransport: async () => { throw new Error("private details"); },
+    closeDatabases: () => assert.fail("must not close the database before draining"),
+    flushMetrics: () => assert.fail("must not report a completed drain"),
+    logError: message => errors.push(message),
+  });
+  assert.equal(await failed.shutdown(), false);
+  assert.deepEqual(errors, ["Server shutdown deadline exceeded:", "Server shutdown failed:"]);
+});

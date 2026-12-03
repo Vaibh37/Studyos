@@ -1,0 +1,60 @@
+name: StudyOS isolated capacity benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "ops/capacity/**"
+      - ".github/workflows/capacity-benchmark.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    env:
+      STUDYOS_CAPACITY: isolated-local-only
+      CI: "true"
+      FIREBASE_CLI_DISABLE_USAGE: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Validate benchmark counting and concurrency
+        run: node --test ops/capacity/stats.test.mjs
+      - name: Install locked API dependencies
+        run: npm ci --prefix server
+      - name: Install pinned local Firebase emulator tooling
+        run: npm install --prefix "$RUNNER_TEMP/studyos-capacity-tools" --no-audit --no-fund --save-exact firebase-tools@15.37.0
+      - name: Measure authenticated local API
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/studyos-capacity-tools/node_modules/.bin/firebase" emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/capacity/run.mjs" | tee "$RUNNER_TEMP/studyos-capacity.log"
+      - name: Summarize measured stages
+        if: always()
+        run: |
+          node --input-type=module <<'JS' >> "$GITHUB_STEP_SUMMARY"
+          import { existsSync, readFileSync } from "node:fs";
+          const path = process.env.RUNNER_TEMP + "/studyos-capacity.log";
+          const lines = existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
+          const rows = lines.flatMap(line => {
+            try { const value = JSON.parse(line); return value.event === "studyos_capacity_stage" ? [value] : []; }
+            catch { return []; }
+          });
+          console.log("## Isolated API capacity");
+          console.log("Real local MongoDB, emulated Firebase, synthetic accounts; not production capacity.");
+          console.log("| Concurrency | Successful / expected | Failed | Successful req/s | p50 ms | p95 ms | p99 ms |");
+          console.log("|---:|---:|---:|---:|---:|---:|---:|");
+          for (const row of rows) console.log(`| ${row.concurrency} | ${row.succeeded} / ${row.expected} | ${row.failed} | ${row.successfulRequestsPerSecond} | ${row.p50Ms ?? "n/a"} | ${row.p95Ms ?? "n/a"} | ${row.p99Ms ?? "n/a"} |`);
+          if (!rows.length) console.log("No measured stages completed; see job output.");
+          JS

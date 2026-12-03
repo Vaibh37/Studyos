@@ -7,6 +7,7 @@ const express = require("express");
 
 const StudySession = require("../models/StudySession");
 const FocusRun = require("../models/FocusRun");
+const Subject = require("../models/Subject");
 const LeaderboardProfile = require("../models/LeaderboardProfile");
 const { findMissingLeaderboardUserIds } = require("../utils/leaderboardAccountVerification");
 
@@ -185,13 +186,28 @@ test("Focus ranking requires per-user server-timed, one-use sessions and rejects
     const agedAt = new Date(Date.now() - 70 * 1000);
     await FocusRun.updateOne({ _id: initial.body.runId }, { $set: { startedAt: agedAt } });
 
+    // Deleting a subject in another tab must not prevent verified Finish.
+    const deletedSubject = await Subject.create({ userId: owner, name: payload.subjectName });
+    await deletedSubject.deleteOne();
+    const originalSubjectFindOne = Subject.findOne;
+    Subject.findOne = () => { throw new Error("Synthetic subject lookup failure"); };
+    try {
+      const failed = await call(owner, path, "POST", {
+        ...payload, subjectId: String(deletedSubject._id), runId: initial.body.runId,
+      });
+      assert.equal(failed.status, 500);
+    } finally { Subject.findOne = originalSubjectFindOne; }
+    assert.equal((await FocusRun.findById(initial.body.runId)).claimId, null);
+    assert.equal(await StudySession.countDocuments({ userId: owner, verified: true }), 0);
     const success = await call(owner, path, "POST", {
-      ...payload, runId: initial.body.runId, userId: other,
+      ...payload, subjectId: String(deletedSubject._id), runId: initial.body.runId, userId: other,
     });
     assert.equal(success.status, 201, JSON.stringify(success.body));
     assert.equal(success.body.verified, true);
     assert.equal(success.body.userId, owner); // body cannot impersonate another UID
     assert.equal(success.body.durationSeconds, 60);
+    assert.equal(success.body.subjectId, null);
+    assert.equal(success.body.subjectName, payload.subjectName);
     assert.deepEqual(milestones, [{ uid: owner, seconds: 60 }]);
 
     const rank = await call(owner, "/api/leaderboard");
@@ -199,6 +215,7 @@ test("Focus ranking requires per-user server-timed, one-use sessions and rejects
     assert.equal(rank.body.leaderboard.length, 1);
     assert.equal(rank.body.leaderboard[0].focusMinutes, 1);
     assert.equal(rank.body.leaderboard[0].score, 1);
+    console.info("PASS verified Focus subject lookup recovery and deleted subject history");
 
     const replay = await call(owner, path, "POST", {
       ...payload, runId: initial.body.runId,

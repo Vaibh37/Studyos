@@ -69,6 +69,9 @@ const taskSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    // The pre-save hook derives completion rewards and normalizes due
+    // fields from the current document. Never commit a stale snapshot.
+    optimisticConcurrency: true,
   }
 );
 
