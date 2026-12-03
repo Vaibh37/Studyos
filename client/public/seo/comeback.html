@@ -54,8 +54,22 @@
         <form id="plan-form">
           <div class="field-pair">
             <div class="field">
-              <label for="exam-date">Exam date</label>
+              <label id="exam-date-label" for="exam-date">Exam date</label>
               <input id="exam-date" type="date" required>
+              <button id="date-trigger" class="date-trigger" type="button" popovertarget="date-calendar" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="exam-date-label date-value" hidden>
+                <span id="date-value">Choose date</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></svg>
+              </button>
+              <div id="date-calendar" class="date-calendar" popover="auto" role="dialog" aria-label="Choose exam date" hidden>
+                <div class="calendar-header">
+                  <button id="date-prev" type="button" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+                  <strong id="date-month" aria-live="polite"></strong>
+                  <button id="date-next" type="button" aria-label="Next month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+                </div>
+                <div class="calendar-weekdays" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+                <div id="date-grid" class="calendar-grid" role="group" aria-label="Days of the month"></div>
+                <div class="calendar-footer"><span>Exam date</span><button id="date-tomorrow" type="button">Tomorrow</button></div>
+              </div>
             </div>
             <div class="field">
               <label for="daily-hours">Daily study hours</label>

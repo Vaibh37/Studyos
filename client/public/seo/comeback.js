@@ -1,5 +1,7 @@
 import { addDays, createComebackPlan, duration, localDate, MAX_DAYS, planToText } from "./comeback-plan.js";
 
+import { enhanceExamDate } from "./comeback-calendar.js";
+
 const $ = id => document.getElementById(id);
 const form = $("plan-form");
 const date = $("exam-date");
@@ -14,6 +16,7 @@ function refreshDateBounds() {
   return today;
 }
 refreshDateBounds();
+const datePicker = enhanceExamDate(date, refreshDateBounds);
 
 function resetResult() {
   currentPlan = null;
@@ -26,6 +29,7 @@ function resetResult() {
 form.addEventListener("input", resetResult);
 $("sample").addEventListener("click", () => {
   date.value = addDays(refreshDateBounds(), 14);
+  datePicker.sync();
   hours.value = "2";
   topics.value = "Algebra\nTrigonometry\nProbability\nStatistics\nCalculus\nPractice problems";
   resetResult();
@@ -81,6 +85,7 @@ form.addEventListener("submit", event => {
   } catch (error) {
     $("form-error").textContent = error.message;
     $("form-error").hidden = false;
+    if (!date.value || date.value < date.min || date.value > date.max) datePicker.focusInvalid();
   }
 });
 
