@@ -45,7 +45,7 @@ function render(plan) {
   $("hours").textContent = duration(plan.totalMinutes);
   $("coverage").textContent = plan.coveredCount + "/" + plan.topicCount;
   $("review").textContent = duration(plan.reviewMinutes);
-  $("plan-note").textContent = "Starting today, " + duration(plan.dailyMinutes) + " of focused study per day. Exam day is excluded. Adjust for topic difficulty and take breaks.";
+  $("plan-note").textContent = "Starting today · " + duration(plan.dailyMinutes) + "/day · Exam day excluded. Take breaks and adjust for topic difficulty.";
   $("warning").hidden = !plan.uncovered.length;
   $("warning").textContent = plan.uncovered.length ? "Not enough time for every topic. Not scheduled: " + plan.uncovered.join(", ") + ". Prioritize essential topics or adjust your available time." : "";
   const fragment = document.createDocumentFragment();

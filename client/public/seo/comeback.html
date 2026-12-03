@@ -41,9 +41,9 @@
     <div class="page-heading">
       <div>
         <h1>Academic comeback.</h1>
-        <p>Turn your remaining syllabus into a practical study schedule.</p>
+        <p>Create a study schedule from your exam date and remaining topics.</p>
       </div>
-      <div class="tool-meta"><span>Free tool</span><span class="meta-divider" aria-hidden="true"></span><span>No sign-up required</span></div>
+      <div class="tool-meta"><span>Free · No sign-up</span><button class="text-button" type="button" id="share-tool">Share tool →</button></div>
     </div>
     <div class="workbench">
       <section class="input-panel" aria-labelledby="plan-heading">
@@ -65,25 +65,25 @@
           <small id="hours-hint">Focused time, excluding breaks.</small>
           <div class="field topic-field">
             <label for="topics">Remaining topics</label>
-            <textarea id="topics" rows="7" maxlength="4840" placeholder="e.g. Linear algebra&#10;Probability&#10;Calculus&#10;Practice questions" aria-describedby="topics-hint" required></textarea>
-            <small id="topics-hint">One topic per line. Split big chapters into similar-sized topics (up to 40).</small>
+            <textarea id="topics" rows="4" maxlength="4840" placeholder="e.g. Linear algebra&#10;Probability&#10;Calculus&#10;Practice questions" aria-describedby="topics-hint" required></textarea>
+            <small id="topics-hint">One topic per line (max 40). Split large chapters.</small>
           </div>
           <button class="button primary-action" type="submit">Generate my comeback plan <span aria-hidden="true">→</span></button>
           <p id="form-error" role="alert" hidden></p>
         </form>
         <div class="local-note">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg>
-          <p>Private by design. Your inputs stay in your browser and are not saved or sent.</p>
+          <p>Your inputs stay in your browser. No data is saved or sent.</p>
         </div>
         <noscript><p>Enable JavaScript to generate a plan. Your data is processed locally.</p></noscript>
       </section>
       <section class="output-panel" aria-labelledby="result-heading">
         <div class="output-title">
-          <div><div class="document-label">YOUR TIMETABLE</div><h2 id="result-heading" tabindex="-1">Study schedule</h2></div>
+          <h2 id="result-heading" tabindex="-1">Study schedule</h2>
           <span id="result-tag">EXAMPLE</span>
         </div>
         <div id="empty-state">
-          <p class="output-description">A preview of a two-week plan. Enter your own details to make it yours.</p>
+          <p class="output-description">Example: 14 days, 2 hours per day. Enter your details to create a plan.</p>
           <div class="metrics" aria-label="Example plan statistics">
             <div><span>Days</span><strong>14</strong></div>
             <div><span>Focus time</span><strong>28h</strong></div>
@@ -96,7 +96,7 @@
             <li><div class="day-title"><b>Day 2</b><span>Tomorrow</span></div><ul><li><span>Algebra</span><span>1h 45m</span></li><li><span>Trigonometry</span><span>15m</span></li></ul></li>
             <li><div class="day-title"><b>Day 3</b><span></span></div><ul><li><span>Trigonometry</span><span>2h</span></li></ul></li>
           </ol>
-          <p class="example-note">Example only · Your actual schedule will depend on the exam date, hours and topics you enter.</p>
+          <p class="example-note">Example only. Your plan will use your own dates and topics.</p>
         </div>
         <div id="result" hidden>
           <p class="output-description" id="plan-note"></p>
@@ -106,27 +106,25 @@
             <div><span>Topics</span><strong id="coverage"></strong></div>
             <div><span>Review</span><strong id="review"></strong></div>
           </div>
-          <p class="warning" id="warning" hidden></p>
+          <p class="warning" id="warning" tabindex="0" hidden></p>
           <div class="schedule-head"><h3>Day-by-day plan</h3><button id="copy-plan" class="text-button" type="button">Copy plan</button></div>
           <ol id="schedule" class="schedule" tabindex="0" aria-label="Generated daily study schedule"></ol>
           <div class="result-actions">
             <button id="download-plan" class="button secondary" type="button">Download plan</button>
             <button id="download-card" class="button secondary" type="button">Download share card</button>
           </div>
-          <p class="export-note">Share cards show only planned days and hours, never your topics or exam date.</p>
+          <p class="export-note">Share cards contain planned days and hours only.</p>
         </div>
         <p id="feedback" role="status" aria-live="polite"></p>
-        <div class="paper-footer"><span>Made with StudyOS</span><button class="text-button" type="button" id="share-tool">Share this free tool →</button></div>
       </section>
     </div>
-    <section class="next-step">
-      <div><h2>Put your plan into practice.</h2><p>Start a focus session, organize tasks and track your progress in StudyOS. No account needed to start.</p></div>
-      <a class="button" href="/get-started">Start studying with StudyOS <span aria-hidden="true">→</span></a>
-    </section>
-    <details class="method">
-      <summary>How the calculator works</summary>
-      <p>Available time is split into 15-minute blocks, allocated across your topics, and reserved for revision when possible. The planner assumes similarly sized topics. It does not predict grades: adjust your schedule for topic difficulty, sleep, breaks and learning needs.</p>
-    </details>
+    <div class="utility-bar">
+      <details class="method">
+        <summary>How the calculator works</summary>
+        <p>Available time is split into 15-minute blocks, allocated across similarly sized topics, and reserved for revision when possible. This is a planning tool, not a grade prediction. Adjust for difficulty, sleep, breaks and learning needs.</p>
+      </details>
+      <a class="button next-step" href="/get-started">Start studying with StudyOS <span aria-hidden="true">→</span></a>
+    </div>
   </main>
   <footer class="footer"><div class="shell"><span>© <span data-copyright-year>2026</span> StudyOS</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/contact">Contact</a><a href="https://github.com/Vaibh37/Studyos">GitHub</a></div></footer>
 </body>

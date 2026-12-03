@@ -273,18 +273,27 @@ async function landingJourney() {
 
 async function comebackJourney() {
   for (const mobile of [false, true]) {
-    const { context, page } = await newPage(mobile);
+    const { context, page } = await newPage(mobile, mobile ? {} : { viewport: { width: 1280, height: 720 } });
     const requests = [];
     page.on("request", request => requests.push(request.url()));
     try {
       await page.goto(WEB + "/comeback?utm_source=example", { waitUntil: "domcontentloaded" });
       await visible(page.getByRole("heading", { name: "Academic comeback." }));
+      await page.evaluate(() => document.fonts.ready);
+      const assertDesktopFit = async () => {
+        if (!mobile) assert(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1),
+          "Comeback calculator must fit a laptop viewport without page scrolling");
+      };
+      await assertDesktopFit();
       await button(page, "Try an example").click();
       await visible(page.locator("#result"));
       assert.equal(await page.locator("#days").innerText(), "14");
       assert.equal(await page.locator("#coverage").innerText(), "6/6");
       assert.equal(await page.locator("#hours").innerText(), "28h");
       assert.equal(await page.locator("#schedule > li").count(), 14);
+      await assertDesktopFit();
+      if (!mobile) assert(await page.locator("#schedule").evaluate(node => node.scrollHeight > node.clientHeight),
+        "Long plans must scroll inside the schedule");
       await assertNoOverflow(page);
       const planDownload = page.waitForEvent("download");
       await button(page, "Download plan").click();
