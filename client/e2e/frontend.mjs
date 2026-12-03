@@ -2,6 +2,7 @@
 // Never included by the normal Vite build or deployed to Vercel.
 import { build, preview } from "vite";
 import react from "@vitejs/plugin-react";
+import { featurePages } from "../vite.config.js";
 import { fileURLToPath } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -42,7 +43,7 @@ try {
     build: { outDir, emptyOutDir: true },
   });
   if (!transformed) throw Error("Auth emulator was not wired into the test bundle");
-  const server = await preview({ root, configFile: false, envDir: false, build: { outDir },
+  const server = await preview({ root, configFile: false, envDir: false, plugins: [featurePages()], build: { outDir },
     preview: { host: "127.0.0.1", port: 5174, strictPort: true } });
   const stop = async () => {
     server.httpServer.closeAllConnections();

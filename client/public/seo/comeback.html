@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101113">
+  <title>Academic Comeback Calculator — Free Exam Study Plan | StudyOS</title>
+  <meta name="description" content="Exam coming up? Turn your remaining days, available study time and syllabus into a practical day-by-day study plan. Free, no signup.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://studyos37.space/comeback">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="StudyOS">
+  <meta property="og:title" content="Your academic comeback starts today.">
+  <meta property="og:description" content="Make a free exam study plan in seconds. No signup required.">
+  <meta property="og:url" content="https://studyos37.space/comeback">
+  <meta property="og:image" content="https://studyos37.space/seo/comeback-og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Your academic comeback starts today.">
+  <meta name="twitter:description" content="Make a free exam study plan in seconds. No signup required.">
+  <meta name="twitter:image" content="https://studyos37.space/seo/comeback-og.png">
+  <link rel="stylesheet" href="/seo/features.css">
+  <link rel="stylesheet" href="/seo/comeback.css">
+  <script type="module" src="/seo/comeback.js"></script>
+  <script defer src="/seo/copyright.js"></script>
+</head>
+<body>
+  <header class="nav"><div class="shell"><a class="brand" href="/"><span class="mark" aria-hidden="true">S</span>StudyOS</a><a class="button" href="/get-started">Open StudyOS <span aria-hidden="true">↗</span></a></div></header>
+  <main class="shell comeback">
+    <div class="comeback-intro">
+      <span class="kicker"><span class="status-dot"></span> Free study tool &nbsp; / &nbsp; 01</span>
+      <h1>Your academic<br>comeback starts <em>today.</em></h1>
+      <p class="intro">Behind on your syllabus? Turn the days you have left into a study plan you can actually follow.</p>
+      <div class="trust-line"><span>No signup</span><span>No AI credits</span><span>Private by design</span></div>
+    </div>
+    <div class="workbench">
+      <section class="panel input-panel" aria-labelledby="plan-heading">
+        <div class="section-label"><span>01 / YOUR INPUT</span><button id="sample" class="text-button" type="button">Try an example</button></div>
+        <h2 id="plan-heading">Make your plan.</h2>
+        <form id="plan-form">
+          <label for="exam-date">When is your exam?</label>
+          <input id="exam-date" type="date" required>
+          <label for="daily-hours">How much focused time can you study per day?</label>
+          <input id="daily-hours" type="number" min=".25" max="12" step=".25" value="2" inputmode="decimal" required>
+          <small>Hours, excluding breaks. Start with a realistic amount.</small>
+          <label for="topics">What's left to study?</label>
+          <textarea id="topics" rows="6" maxlength="4840" placeholder="Linear algebra&#10;Probability&#10;Calculus&#10;Practice questions" required></textarea>
+          <small>One topic per line. Break large chapters into smaller, similar-sized topics (max 40).</small>
+          <button class="button primary-action" type="submit">Generate my comeback plan <span aria-hidden="true">→</span></button>
+          <p id="form-error" role="alert" hidden></p>
+          <p class="privacy-note">Your inputs stay in this page. Nothing is saved or sent.</p>
+        </form>
+        <noscript><p>Enable JavaScript to use the calculator. Your data is processed locally.</p></noscript>
+      </section>
+      <section class="panel output-panel" aria-labelledby="result-heading">
+        <div class="section-label"><span>02 / YOUR ROADMAP</span><span id="result-tag">AWAITING INPUT</span></div>
+        <h2 id="result-heading" tabindex="-1">The next chapter.</h2>
+        <div id="empty-state">
+          <div class="sample-plan" aria-hidden="true">
+            <div class="sample-stats"><div><span>STUDY DAYS</span><strong>—</strong></div><div><span>FOCUS TIME</span><strong>—</strong></div></div>
+            <div class="sample-line"><b>01</b><i></i><i></i></div>
+            <div class="sample-line"><b>02</b><i></i><i></i></div>
+            <div class="sample-line"><b>03</b><i></i><i></i></div>
+          </div>
+          <p class="empty-copy">Your plan will appear here. Start with your actual exam date and remaining topics.</p>
+        </div>
+        <div id="result" hidden>
+          <div class="stats">
+            <div><span>STUDY DAYS</span><strong id="days"></strong></div>
+            <div><span>FOCUS TIME</span><strong id="hours"></strong></div>
+            <div><span>TOPICS PLANNED</span><strong id="coverage"></strong></div>
+            <div><span>REVIEW TIME</span><strong id="review"></strong></div>
+          </div>
+          <p class="plan-note" id="plan-note"></p>
+          <p class="warning" id="warning" hidden></p>
+          <div class="schedule-head"><h3>Day-by-day plan</h3><button id="copy-plan" class="text-button" type="button">Copy plan</button></div>
+          <ol id="schedule" class="schedule"></ol>
+          <div class="result-actions">
+            <button id="download-plan" class="button secondary" type="button">Download plan</button>
+            <button id="download-card" class="button secondary" type="button">Download share card</button>
+          </div>
+          <p class="privacy-note">The share card includes only days and planned hours, not your topics or exam date.</p>
+        </div>
+        <p id="feedback" role="status" aria-live="polite"></p>
+        <div class="share-bar"><button class="text-button" type="button" id="share-tool">Share this free tool ↗</button></div>
+      </section>
+    </div>
+    <section class="next-step">
+      <div><span class="kicker">The plan is only the beginning.</span><h2>Now, put in the work.</h2><p>Track your study sessions, organize tasks and make progress in StudyOS. You can start as a guest.</p></div>
+      <a class="button" href="/get-started">Start studying with StudyOS <span aria-hidden="true">→</span></a>
+    </section>
+    <section class="notes" aria-label="About the calculator">
+      <div><h3>How does it work?</h3><p>We split your available time into 15-minute blocks, distribute them across your topics and reserve some time for review when possible.</p></div>
+      <div><h3>Will it predict my grade?</h3><p>No. This is a planning tool. Adjust the schedule for topic difficulty, sleep, breaks and your individual learning needs.</p></div>
+    </section>
+  </main>
+  <footer class="footer"><div class="shell"><span>© <span data-copyright-year>2026</span> StudyOS</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/contact">Contact</a><a href="https://github.com/Vaibh37/Studyos">GitHub</a></div></footer>
+</body>
+</html>
