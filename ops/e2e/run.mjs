@@ -278,7 +278,7 @@ async function comebackJourney() {
     page.on("request", request => requests.push(request.url()));
     try {
       await page.goto(WEB + "/comeback?utm_source=example", { waitUntil: "domcontentloaded" });
-      await visible(page.getByRole("heading", { name: "Your academic comeback starts today." }));
+      await visible(page.getByRole("heading", { name: "Academic comeback." }));
       await button(page, "Try an example").click();
       await visible(page.locator("#result"));
       assert.equal(await page.locator("#days").innerText(), "14");

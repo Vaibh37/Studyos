@@ -19,7 +19,7 @@ function resetResult() {
   currentPlan = null;
   $("result").hidden = true;
   $("empty-state").hidden = false;
-  $("result-tag").textContent = "AWAITING INPUT";
+  $("result-tag").textContent = "EXAMPLE";
   $("feedback").textContent = "";
   $("form-error").hidden = true;
 }
@@ -65,11 +65,11 @@ function render(plan) {
   $("schedule").replaceChildren(fragment);
   $("empty-state").hidden = true;
   $("result").hidden = false;
-  $("result-tag").textContent = "PLAN READY";
+  $("result-tag").textContent = "YOUR PLAN";
   $("form-error").hidden = true;
   $("feedback").textContent = "Your plan is ready.";
   $("result-heading").focus({ preventScroll: true });
-  if (window.matchMedia("(max-width: 760px)").matches) $("result-heading").scrollIntoView({ block: "start" });
+  if (window.matchMedia("(max-width: 800px)").matches) $("result-heading").scrollIntoView({ block: "start" });
 }
 
 form.addEventListener("submit", event => {
@@ -137,39 +137,58 @@ $("download-card").addEventListener("click", () => {
     $("feedback").textContent = "Card export unavailable on this device.";
     return;
   }
-  ctx.fillStyle = "#101113";
+  // Match the paper timetable with a restrained black-and-white study receipt.
+  ctx.fillStyle = "#f3f3f3";
   ctx.fillRect(0, 0, 1080, 1080);
-  ctx.strokeStyle = "#36383c";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(50, 50, 980, 980);
-  ctx.fillStyle = "#c7ed91";
-  ctx.fillRect(94, 101, 16, 16);
+  ctx.fillStyle = "#181818";
+  ctx.fillRect(0, 0, 1080, 100);
+  ctx.fillStyle = "#f3f3f3";
+  ctx.fillRect(58, 35, 30, 30);
+  ctx.fillStyle = "#181818";
+  ctx.font = "700 19px system-ui, sans-serif";
+  ctx.fillText("S", 67, 57);
+  ctx.fillStyle = "#f3f3f3";
   ctx.font = "600 25px system-ui, sans-serif";
-  ctx.fillText("STUDYOS  /  ACADEMIC COMEBACK", 128, 119);
-  ctx.fillStyle = "#f2f2f2";
-  ctx.font = "700 86px system-ui, sans-serif";
-  ctx.fillText("My academic", 94, 282);
-  ctx.fillText("comeback", 94, 382);
-  ctx.fillStyle = "#c7ed91";
-  ctx.fillText("starts today.", 94, 482);
+  ctx.fillText("StudyOS", 103, 59);
+  ctx.textAlign = "right";
+  ctx.font = "500 19px system-ui, sans-serif";
+  ctx.fillText("EXAM PLANNER", 1022, 57);
+  ctx.textAlign = "left";
+
+  ctx.fillStyle = "#737373";
+  ctx.font = "600 25px system-ui, sans-serif";
+  ctx.fillText("MY STUDY SCHEDULE", 68, 193);
+  ctx.fillStyle = "#181818";
+  ctx.font = "700 82px system-ui, sans-serif";
+  ctx.fillText("Academic", 64, 306);
+  ctx.fillText("comeback.", 64, 402);
+  ctx.fillStyle = "#555555";
+  ctx.font = "400 29px system-ui, sans-serif";
+  ctx.fillText("A plan for the days that count.", 68, 472);
+
+  ctx.strokeStyle = "#c4c4c4";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(68, 530); ctx.lineTo(1012, 530);
+  ctx.moveTo(68, 820); ctx.lineTo(1012, 820);
+  ctx.moveTo(540, 558); ctx.lineTo(540, 792);
+  ctx.stroke();
   const metrics = [[String(plan.days), "STUDY DAYS"], [duration(plan.totalMinutes), "FOCUS TIME PLANNED"]];
   metrics.forEach(([value, label], i) => {
-    const x = 94 + i * 454;
-    ctx.fillStyle = "#1b1c20";
-    ctx.fillRect(x, 570, 438, 228);
-    ctx.fillStyle = "#a5a7ad";
-    ctx.font = "600 24px system-ui, sans-serif";
-    ctx.fillText(label, x + 24, 618);
-    ctx.fillStyle = "#f2f2f2";
-    ctx.font = "700 72px system-ui, sans-serif";
-    ctx.fillText(value, x + 24, 742, 390);
+    const x = 68 + i * 510;
+    ctx.fillStyle = "#626262";
+    ctx.font = "600 23px system-ui, sans-serif";
+    ctx.fillText(label, x, 598);
+    ctx.fillStyle = "#181818";
+    ctx.font = "700 94px system-ui, sans-serif";
+    ctx.fillText(value, x, 752, 420);
   });
-  ctx.fillStyle = "#a5a7ad";
-  ctx.font = "500 29px system-ui, sans-serif";
-  ctx.fillText("Free exam planner • No signup required", 94, 915);
-  ctx.fillStyle = "#f2f2f2";
-  ctx.font = "600 28px system-ui, sans-serif";
-  ctx.fillText("studyos37.space/comeback", 94, 960);
+  ctx.fillStyle = "#555555";
+  ctx.font = "400 27px system-ui, sans-serif";
+  ctx.fillText("Build your free study plan. No sign-up required.", 68, 901);
+  ctx.fillStyle = "#181818";
+  ctx.font = "600 29px system-ui, sans-serif";
+  ctx.fillText("studyos37.space/comeback", 68, 967);
   canvas.toBlob(blob => {
     if (!blob) {
       $("feedback").textContent = "Card export failed. Try again.";
