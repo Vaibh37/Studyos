@@ -58,7 +58,7 @@ const dependencies = {
 };
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (context.parentURL?.endsWith("/guestMigration.js") && dependencies[specifier]) {
+    if ((context.parentURL?.endsWith("/guestMigration.js") || context.parentURL?.endsWith("/guestMigrationData.js")) && dependencies[specifier]) {
       return { url: dependencies[specifier], shortCircuit: true };
     }
     return nextResolve(specifier, context);

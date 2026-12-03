@@ -42,8 +42,7 @@ import {
 import {
   hasGuestData,
   getGuestDataSnapshot,
-  migrateGuestDataToAccount,
-} from "../services/guestMigration";
+} from "../services/guestMigrationData";
 
 const PersistentFocus = lazy(() => loadWorkspacePage("study-rooms"));
 const WorkspaceOnboarding = lazy(() => loadModuleWithDeadline(() => import("../components/WorkspaceOnboarding")));
@@ -660,6 +659,8 @@ function StudyApp() {
           ""
         );
 
+        // Upload code is only needed after the user approves the migration.
+        const { migrateGuestDataToAccount } = await loadModuleWithDeadline(() => import("../services/guestMigration"));
         const result = await migrateGuestDataToAccount({
           user: firebaseUser,
           clearAfterSuccess:
