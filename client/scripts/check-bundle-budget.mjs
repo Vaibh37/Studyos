@@ -42,9 +42,11 @@ for (const [label, entries, maxKiB] of budgets) {
   const kib = result.gzip / 1024;
   console.log(label + ": " + kib.toFixed(1) + " KiB gzip / " + maxKiB + " KiB budget");
   assert(kib <= maxKiB, label + " exceeds the cold-route asset budget");
+  assert(!result.visited.has("src/services/guestMigration.js"), label + " unnecessarily includes guest upload code");
   assert(!result.visited.has(tour), label + " unnecessarily includes onboarding");
   assert(!result.visited.has("src/components/RichNoteEditor.jsx"), label + " unnecessarily includes the rich editor");
 }
+assert(manifest["src/services/guestMigration.js"]?.isDynamicEntry, "Guest uploads must remain a lazy module");
 assert(manifest[tour]?.isDynamicEntry, "Onboarding must remain a lazy module");
 const shellCss = manifest[shell].css || [];
 const rawCss = shellCss.reduce((total, file) => total + readFileSync(new URL(file, dist)).length, 0);

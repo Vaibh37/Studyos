@@ -10,7 +10,7 @@ export async function guestMigrationSnapshotJourney({ newPage, WEB, root }) {
   const stores = ["tasks", "subjects", "notes", "events", "studySessions", "flashcardDecks"];
   try {
     const modules = new Map(await Promise.all(
-      ["localDb.js", "guestDeckSummary.js", "flashcardCore.mjs", "guestMigration.js"].map(async name =>
+      ["localDb.js", "guestDeckSummary.js", "flashcardCore.mjs", "guestMigration.js", "guestMigrationData.js"].map(async name =>
         ["services/" + name, await readFile(join(root, "client/src/services", name), "utf8")])
     ));
     modules.set("firebase", "export const auth = { currentUser: { uid: 'synthetic-user' } };");
