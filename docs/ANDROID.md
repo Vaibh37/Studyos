@@ -238,3 +238,10 @@ Replaced the V3 Accessibility service entirely with optional Usage Access plus D
 - Fresh installs allow screenshots by default. Existing installs retain their previous screenshot behavior on upgrade; switch off Screenshot protection to allow screenshots without turning off App Lock.
 - App Lock continues to obscure the workspace when locked, block capture while locked or paused, and hide recent-app previews (explicit recent-app protection on Android 13+).
 - QA on a signed in-place upgrade: enable App Lock, disable Screenshot protection, authenticate, take a screenshot, switch to Android Recents, return to verify App Lock, and re-enable Screenshot protection to verify capture is blocked again. Also verify protection works independently with App Lock disabled and persists across restarts.
+
+
+## V3.2.2 — capture the StudyOS lock screen
+
+With Screenshot protection off, Android 10+ devices can capture the visible **StudyOS locked** screen after its opaque native cover has been submitted for rendering. The workspace remains hidden until authentication succeeds. Background windows and Recents stay protected with App Lock enabled; devices without the hardware frame-commit API retain the safer locked-screen restriction. This does not alter Android's own biometric or device-credential screenshot restrictions.
+
+Device QA: enable App Lock, turn Screenshot protection off, open Recents (check the workspace is obscured), return to StudyOS and take a screenshot of its locked screen. Unlock and capture the workspace. Turn Screenshot protection on and verify neither screen can be captured.

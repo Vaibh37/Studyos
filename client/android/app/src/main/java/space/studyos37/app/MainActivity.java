@@ -24,6 +24,8 @@ public class MainActivity extends BridgeActivity {
     private boolean locked;
     private boolean keyboardVisible;
     private boolean resumed;
+    private boolean lockCoverPresented;
+    private int captureGeneration;
     boolean lockEnabled() { return StudyReminder.prefs(this).getBoolean("lock", false); }
     boolean screenshotProtectionEnabled() {
         return StudyReminder.prefs(this).getBoolean("screenshotProtection",lockEnabled());
@@ -35,11 +37,27 @@ public class MainActivity extends BridgeActivity {
     }
     private void updateCapturePolicy() {
         boolean protection=screenshotProtectionEnabled(), appLock=lockEnabled();
-        if (ScreenCapturePolicy.blockCapture(protection,appLock,resumed,locked))
+        if (ScreenCapturePolicy.blockCapture(protection,appLock,resumed,locked,lockCoverPresented))
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if (Build.VERSION.SDK_INT>=33)
             setRecentsScreenshotEnabled(!ScreenCapturePolicy.hideRecents(protection,appLock));
+    }
+    // Do not clear FLAG_SECURE until the opaque lock cover has actually been submitted
+    // for rendering. The WebView remains hidden throughout authentication.
+    private void prepareLockScreenCapture() {
+        if (Build.VERSION.SDK_INT<29 || !resumed || !locked || cover==null || lockCoverPresented) return;
+        final View current=cover;
+        final int generation=++captureGeneration;
+        current.post(()->{
+            if (generation!=captureGeneration || !resumed || !locked || cover!=current || !current.isHardwareAccelerated()) return;
+            current.getViewTreeObserver().registerFrameCommitCallback(()->runOnUiThread(()->{
+                if (generation!=captureGeneration || !resumed || !locked || cover!=current) return;
+                lockCoverPresented=true;
+                updateCapturePolicy();
+            }));
+            current.invalidate();
+        });
     }
     boolean lockAvailable() { KeyguardManager km=getSystemService(KeyguardManager.class); return km!=null && km.isDeviceSecure(); }
     @Override public void onCreate(Bundle savedInstanceState) {
@@ -88,6 +106,7 @@ public class MainActivity extends BridgeActivity {
     private void showLock() {
         if (locked) return;
         locked=true;
+        lockCoverPresented=false;
         updateCapturePolicy();
         boolean previous=immersive; immersive(false); immersive=previous;
         if (getBridge()!=null && getBridge().getWebView()!=null) {
@@ -110,8 +129,11 @@ public class MainActivity extends BridgeActivity {
         }
         addContentView(cover,new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         cover.requestFocus();
+        prepareLockScreenCapture();
     }
     private void hideLock() {
+        captureGeneration++;
+        lockCoverPresented=false;
         if (cover!=null) { ((ViewGroup)cover.getParent()).removeView(cover);cover=null; }
         locked=false;
         if(getBridge()!=null && getBridge().getWebView()!=null) {
@@ -125,8 +147,8 @@ public class MainActivity extends BridgeActivity {
         super.onTrimMemory(level);
         NativeExperience.memoryPressure(this);
     }
-    @Override public void onResume(){super.onResume();resumed=true;updateCapturePolicy();FocusBlockService.appVisible(this,true);NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
-    @Override public void onPause(){resumed=false;updateCapturePolicy();FocusBlockService.appVisible(this,false);super.onPause();}
+    @Override public void onResume(){super.onResume();resumed=true;updateCapturePolicy();prepareLockScreenCapture();FocusBlockService.appVisible(this,true);NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
+    @Override public void onPause(){resumed=false;captureGeneration++;lockCoverPresented=false;updateCapturePolicy();FocusBlockService.appVisible(this,false);super.onPause();}
     @Override public void onStop() {
         if (lockEnabled() && authentication==null) showLock();
         super.onStop();

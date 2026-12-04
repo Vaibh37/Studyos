@@ -233,7 +233,7 @@ export default function AndroidDeviceSettings(){
         <button className="settings-v2-secondary-button" disabled={!status||busy||(!status.lockAvailable&&!status.lockEnabled)} onClick={()=>run("changeLock",{enabled:!status.lockEnabled})}>{status?.lockEnabled?"Turn off":"Turn on"}</button>
       </Row>
       <p className="android-device-message">{status?.lockAvailable===false?"Set a secure lock screen on your phone first.":"Locks on app restart and when returning from the background."}</p>
-      {typeof status?.screenshotProtectionEnabled==="boolean"&&<Row title="Screenshot protection" description="Block screenshots and screen recordings while StudyOS is unlocked. App lock still protects locked screens and recent-app previews.">
+      {typeof status?.screenshotProtectionEnabled==="boolean"&&<Row title="Screenshot protection" description="Block screenshots and screen recordings in StudyOS. When off, the visible lock screen can also be captured on Android 10 and later. App lock still hides recent-app previews.">
         <input aria-label="Screenshot protection" type="checkbox" checked={status.screenshotProtectionEnabled} disabled={busy} onChange={e=>run("changeScreenshotProtection",{enabled:e.target.checked})}/>
       </Row>}
     </Panel>
