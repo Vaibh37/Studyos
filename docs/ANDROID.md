@@ -245,3 +245,8 @@ Replaced the V3 Accessibility service entirely with optional Usage Access plus D
 With Screenshot protection off, Android 10+ devices can capture the visible **StudyOS locked** screen after its opaque native cover has been submitted for rendering. The workspace remains hidden until authentication succeeds. Background windows and Recents stay protected with App Lock enabled; devices without the hardware frame-commit API retain the safer locked-screen restriction. This does not alter Android's own biometric or device-credential screenshot restrictions.
 
 Device QA: enable App Lock, turn Screenshot protection off, open Recents (check the workspace is obscured), return to StudyOS and take a screenshot of its locked screen. Unlock and capture the workspace. Turn Screenshot protection on and verify neither screen can be captured.
+
+
+## V3.2.3 — native lock-screen refresh
+
+The opaque native lock cover now uses StudyOS's monochrome wordmark, a custom outlined lock icon, accessible typography, a responsive scrollable layout and a high-contrast unlock action. If device security is unavailable, the action opens Android's security settings and updates when the app resumes. Authentication, screenshot preferences, the frame-commit gate, and the protected background/Recents behavior remain unchanged. Device QA: try portrait/landscape, large font size, Screen Lock setup, biometric cancellation/success, and capture with screenshot protection on and off.

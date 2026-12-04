@@ -2,11 +2,9 @@ package space.studyos37.app;
 
 import android.app.KeyguardManager;
 import android.content.*;
-import android.graphics.Color;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.*;
 import android.view.*;
-import android.widget.*;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.ViewCompat;
@@ -18,7 +16,7 @@ import java.util.function.Consumer;
 
 public class MainActivity extends BridgeActivity {
     private static final int CONFIRM = 3790;
-    private LinearLayout cover;
+    private StudyLockScreen cover;
     private Consumer<Boolean> authentication;
     private boolean immersive;
     private boolean locked;
@@ -113,20 +111,9 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().setVisibility(View.INVISIBLE);
             getBridge().getWebView().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
-        cover=new LinearLayout(this); cover.setOrientation(LinearLayout.VERTICAL); cover.setGravity(Gravity.CENTER);
-        cover.setBackgroundColor(Color.rgb(13,13,13)); cover.setClickable(true); cover.setFocusable(true);
-        int padding=(int)(24*getResources().getDisplayMetrics().density); cover.setPadding(padding,padding,padding,padding);
-        TextView title=new TextView(this);title.setText("StudyOS locked");title.setTextSize(26);title.setTextColor(Color.WHITE);title.setGravity(Gravity.CENTER);
-        TextView subtitle=new TextView(this);subtitle.setText("Unlock with your device security to continue.");subtitle.setTextColor(Color.LTGRAY);subtitle.setTextSize(15);subtitle.setGravity(Gravity.CENTER);subtitle.setPadding(0,padding/2,0,padding);
-        Button unlock=new Button(this);unlock.setText("Unlock StudyOS");unlock.setAllCaps(false);
-        unlock.setOnClickListener(v -> authenticate(ok -> { if(ok) hideLock(); }));
-        cover.addView(title);cover.addView(subtitle);cover.addView(unlock);
-        if(!lockAvailable()){
-            subtitle.setText("Set up your device screen lock, then return to unlock StudyOS.");
-            Button security=new Button(this);security.setText("Device security settings");security.setAllCaps(false);
-            security.setOnClickListener(v->{try{startActivity(new Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS));}catch(RuntimeException ignored){}});
-            cover.addView(security);
-        }
+        cover=new StudyLockScreen(this,lockAvailable(),
+            ()->authenticate(ok->{if(ok)hideLock();}),
+            ()->{try{startActivity(new Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS));}catch(RuntimeException ignored){}});
         addContentView(cover,new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         cover.requestFocus();
         prepareLockScreenCapture();
@@ -147,7 +134,7 @@ public class MainActivity extends BridgeActivity {
         super.onTrimMemory(level);
         NativeExperience.memoryPressure(this);
     }
-    @Override public void onResume(){super.onResume();resumed=true;updateCapturePolicy();prepareLockScreenCapture();FocusBlockService.appVisible(this,true);NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
+    @Override public void onResume(){super.onResume();resumed=true;if(cover!=null)cover.setDeviceSecure(lockAvailable());updateCapturePolicy();prepareLockScreenCapture();FocusBlockService.appVisible(this,true);NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
     @Override public void onPause(){resumed=false;captureGeneration++;lockCoverPresented=false;updateCapturePolicy();FocusBlockService.appVisible(this,false);super.onPause();}
     @Override public void onStop() {
         if (lockEnabled() && authentication==null) showLock();
