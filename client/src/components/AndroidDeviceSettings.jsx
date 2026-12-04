@@ -232,7 +232,10 @@ export default function AndroidDeviceSettings(){
       <Row title="App lock" description="Biometrics or your device credential. Authentication is handled by Android.">
         <button className="settings-v2-secondary-button" disabled={!status||busy||(!status.lockAvailable&&!status.lockEnabled)} onClick={()=>run("changeLock",{enabled:!status.lockEnabled})}>{status?.lockEnabled?"Turn off":"Turn on"}</button>
       </Row>
-      <p className="android-device-message">{status?.lockAvailable===false?"Set a secure lock screen on your phone first.":"Locks on app restart and when returning from the background. Screenshots are disabled while enabled."}</p>
+      <p className="android-device-message">{status?.lockAvailable===false?"Set a secure lock screen on your phone first.":"Locks on app restart and when returning from the background."}</p>
+      {typeof status?.screenshotProtectionEnabled==="boolean"&&<Row title="Screenshot protection" description="Block screenshots and screen recordings while StudyOS is unlocked. App lock still protects locked screens and recent-app previews.">
+        <input aria-label="Screenshot protection" type="checkbox" checked={status.screenshotProtectionEnabled} disabled={busy} onChange={e=>run("changeScreenshotProtection",{enabled:e.target.checked})}/>
+      </Row>}
     </Panel>
     <Panel title="Native experience" description="Make StudyOS feel like an Android app." Icon={Timer}>
       {status?.materialAvailable&&<Row title="Material You color" description="Use your Android wallpaper accent for native chrome."><input type="checkbox" checked={!!status.materialYou} onChange={e=>run("materialYou",{enabled:e.target.checked})}/></Row>}

@@ -23,7 +23,24 @@ public class MainActivity extends BridgeActivity {
     private boolean immersive;
     private boolean locked;
     private boolean keyboardVisible;
+    private boolean resumed;
     boolean lockEnabled() { return StudyReminder.prefs(this).getBoolean("lock", false); }
+    boolean screenshotProtectionEnabled() {
+        return StudyReminder.prefs(this).getBoolean("screenshotProtection",lockEnabled());
+    }
+    boolean changeScreenshotProtection(boolean enabled) {
+        if (!StudyReminder.prefs(this).edit().putBoolean("screenshotProtection",enabled).commit()) return false;
+        updateCapturePolicy();
+        return true;
+    }
+    private void updateCapturePolicy() {
+        boolean protection=screenshotProtectionEnabled(), appLock=lockEnabled();
+        if (ScreenCapturePolicy.blockCapture(protection,appLock,resumed,locked))
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (Build.VERSION.SDK_INT>=33)
+            setRecentsScreenshotEnabled(!ScreenCapturePolicy.hideRecents(protection,appLock));
+    }
     boolean lockAvailable() { KeyguardManager km=getSystemService(KeyguardManager.class); return km!=null && km.isDeviceSecure(); }
     @Override public void onCreate(Bundle savedInstanceState) {
         SplashScreen.installSplashScreen(this);
@@ -34,7 +51,10 @@ public class MainActivity extends BridgeActivity {
             Class<? extends Plugin> reauth = Class.forName("space.studyos37.app.NativeReauth").asSubclass(Plugin.class);
             registerPlugin(reauth);
         } catch (ClassNotFoundException ignored) {}
-        if (lockEnabled()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        // Preserve existing users’ privacy setting once, then keep it independent of App Lock.
+        if (!StudyReminder.prefs(this).contains("screenshotProtection"))
+            StudyReminder.prefs(this).edit().putBoolean("screenshotProtection",lockEnabled()).apply();
+        updateCapturePolicy();
         super.onCreate(savedInstanceState);
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -68,6 +88,7 @@ public class MainActivity extends BridgeActivity {
     private void showLock() {
         if (locked) return;
         locked=true;
+        updateCapturePolicy();
         boolean previous=immersive; immersive(false); immersive=previous;
         if (getBridge()!=null && getBridge().getWebView()!=null) {
             getBridge().getWebView().setVisibility(View.INVISIBLE);
@@ -98,13 +119,14 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         }
         immersive(immersive);
+        updateCapturePolicy();
     }
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         NativeExperience.memoryPressure(this);
     }
-    @Override public void onResume(){super.onResume();FocusBlockService.appVisible(this,true);NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
-    @Override public void onPause(){FocusBlockService.appVisible(this,false);super.onPause();}
+    @Override public void onResume(){super.onResume();resumed=true;updateCapturePolicy();FocusBlockService.appVisible(this,true);NativeFocusState.refresh(this);PomodoroClock.tick(this);StudyAgenda.schedule(this);}
+    @Override public void onPause(){resumed=false;updateCapturePolicy();FocusBlockService.appVisible(this,false);super.onPause();}
     @Override public void onStop() {
         if (lockEnabled() && authentication==null) showLock();
         super.onStop();
@@ -114,8 +136,8 @@ public class MainActivity extends BridgeActivity {
         authenticate(ok -> {
             if(ok) {
                 StudyReminder.prefs(this).edit().putBoolean("lock",enable).commit();
-                if(enable) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                else { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);hideLock(); }
+                if(!enable) hideLock();
+                else updateCapturePolicy();
             }
             result.accept(ok);
         });

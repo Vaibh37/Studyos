@@ -27,6 +27,7 @@ public class NativeExperience extends Plugin {
         Context c=getContext();JSObject s=new JSObject();
         s.put("reminderEnabled",StudyReminder.enabled(c));s.put("reminderMinute",StudyReminder.minute(c));
         s.put("lockEnabled",activity().lockEnabled());s.put("lockAvailable",activity().lockAvailable());
+        s.put("screenshotProtectionEnabled",activity().screenshotProtectionEnabled());
         s.put("haptics",StudyReminder.prefs(c).getBoolean("haptics",true));
         s.put("ambientPlaying",AmbientService.playing);s.put("ambientKind",AmbientService.kind);s.put("ambientVolume",AmbientService.volume);
         s.put("usageAllowed",StrictFocus.usageAllowed(c));s.put("overlayAllowed",StrictFocus.overlayAllowed(c));s.put("blockerAllowed",StrictFocus.usageAllowed(c)&&StrictFocus.overlayAllowed(c));s.put("dndAllowed",StrictFocus.dndAllowed(c));
@@ -106,6 +107,14 @@ public class NativeExperience extends Plugin {
     }
     @PluginMethod public void changeLock(PluginCall call){
         getActivity().runOnUiThread(()->activity().changeLock(call.getBoolean("enabled",false),ok->{if(ok)call.resolve(status());else call.reject("Device verification was cancelled or unavailable");}));
+    }
+    @PluginMethod public void changeScreenshotProtection(PluginCall call){
+        Boolean enabled=call.getBoolean("enabled");
+        if(enabled==null){call.reject("Screenshot protection setting is required");return;}
+        getActivity().runOnUiThread(()->{
+            if(activity().changeScreenshotProtection(enabled))call.resolve(status());
+            else call.reject("Could not save screenshot protection");
+        });
     }
     @PluginMethod public void hapticPreference(PluginCall call){StudyReminder.prefs(getContext()).edit().putBoolean("haptics",call.getBoolean("enabled",true)).apply();call.resolve(status());}
     @PluginMethod public void haptic(PluginCall call){

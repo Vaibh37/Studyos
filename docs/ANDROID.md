@@ -230,3 +230,11 @@ device. Android force-stop suspends alarms and services until relaunch.
 ### V3.0.1 — safer sideload compatibility
 
 Replaced the V3 Accessibility service entirely with optional Usage Access plus Display over other apps. The foreground service runs only during opted-in active focus, observes recent package resume events without persisting user activity, and presents a clearly branded dismissible focus screen with Release blocking. It stops on pause, expiry, lost permissions, or session/account change. Android may suppress overlays or restrict foreground service starts, so blocking is best effort. This package no longer declares any Accessibility service or self-install permission. The APK checker verifies a selected update; it does not install it. Keep device security protections enabled.
+
+
+## V3.2.1 — separate screenshot protection
+
+- **Settings → Device security → Screenshot protection** controls screenshots and screen recordings while the app is unlocked, independently of App Lock.
+- Fresh installs allow screenshots by default. Existing installs retain their previous screenshot behavior on upgrade; switch off Screenshot protection to allow screenshots without turning off App Lock.
+- App Lock continues to obscure the workspace when locked, block capture while locked or paused, and hide recent-app previews (explicit recent-app protection on Android 13+).
+- QA on a signed in-place upgrade: enable App Lock, disable Screenshot protection, authenticate, take a screenshot, switch to Android Recents, return to verify App Lock, and re-enable Screenshot protection to verify capture is blocked again. Also verify protection works independently with App Lock disabled and persists across restarts.
