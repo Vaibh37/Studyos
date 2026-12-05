@@ -1,5 +1,5 @@
 import { useLocation } from "react-router";
-import { resolvePlanFocusIntent } from "../services/studyPlan";
+import { resolvePlanFocusIntent, validFocusTaskId } from "../services/studyPlan";
 import { writeFocusTimerStorage, removeFocusTimerStorage } from "../services/focusTimerTitle";
 import { focusRemainingSeconds, watchFocusCountdown } from "../services/focusCountdown";
 import DialogSurface from "../components/DialogSurface";
@@ -31,6 +31,8 @@ import {
 import StudySelect from "../components/StudySelect";
 import FocusZen from "../components/FocusZen";
 import FocusCompletion from "../components/FocusCompletion";
+import FocusTaskAction from "../components/FocusTaskAction";
+import useFocusTask from "../hooks/useFocusTask";
 
 import apiRequest, { readStudyData } from "../services/api";
 
@@ -478,6 +480,11 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
   const zenAnchorRef = useRef(null);
   const [zenOpen, setZenOpen] = useState(false);
   const [completion, setCompletion] = useState(null);
+  const [linkedTaskId, setLinkedTaskId] = useState(null);
+  const linkedTaskResult = useFocusTask(isGuest, firebaseUser, linkedTaskId);
+  const linkedTask = linkedTaskResult?.task;
+  const changeFocusSubject = value => { setSelectedSubjectId(String(value)); setLinkedTaskId(null); };
+  const completionActions = completion?.taskId ? <FocusTaskAction key={completion.taskId} guest={isGuest} user={firebaseUser} taskId={completion.taskId} /> : null;
 
   const startInFlightRef = useRef(false);
   const [startingSession, setStartingSession] = useState(false);
@@ -1088,6 +1095,9 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
             raw
           );
 
+        const restoredTaskId = validFocusTaskId(saved.taskId);
+        setLinkedTaskId(restoredTaskId);
+
         const savedPlanned =
           Number(
             saved.plannedMinutes
@@ -1299,6 +1309,10 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                 showSuccess(
                   "Your focus session finished while you were away 🎯"
                 );
+                if (restoredTaskId && view === "focus") setCompletion({
+                  seconds: Number(restoredSession?.durationSeconds ?? plannedSeconds), taskId: restoredTaskId,
+                });
+                setLinkedTaskId(null);
 
                 sendCompletionNotification(
                   saved.activeSubjectName ||
@@ -1459,6 +1473,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
           restoreError
         );
 
+        setLinkedTaskId(null);
         removeFocusTimerStorage(timerStorageKey);
       }
     };
@@ -1574,6 +1589,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
       startedAt,
 
       runId: activeRunId,
+      taskId: linkedTaskId,
 
       activeSubjectId,
 
@@ -1597,6 +1613,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
     targetEndAt,
     startedAt,
     activeRunId,
+    linkedTaskId,
     activeSubjectId,
     activeSubjectName,
     activeGroupId,
@@ -2181,7 +2198,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
         writeFocusTimerStorage(timerStorageKey, JSON.stringify({
           version: 2, status: "paused", plannedMinutes, remainingSeconds: finalRemaining,
           targetEndAt: null, startedAt: startDate.toISOString(), runId: activeRunId,
-          activeSubjectId, activeSubjectName, shareGroupId: activeGroupId, shareGroupName: activeGroupName,
+          activeSubjectId, activeSubjectName, taskId: linkedTaskId, shareGroupId: activeGroupId, shareGroupName: activeGroupName,
         }));
       } catch {}
       // Pause the timer while its save is being verified.
@@ -2305,7 +2322,8 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
 
         // Only a successfully saved session can show a completion receipt.
         setZenOpen(false);
-        setCompletion({ seconds: Number(savedSession?.durationSeconds ?? durationSeconds) });
+        setCompletion({ seconds: Number(savedSession?.durationSeconds ?? durationSeconds), taskId: linkedTaskId });
+        setLinkedTaskId(null);
 
         if (recoverPersonal && !savedSession.verified) {
           showSuccess("Session saved to your personal history without leaderboard credit.");
@@ -2397,6 +2415,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
       setSelectedShareGroupId(
         ""
       );
+      setLinkedTaskId(null);
 
       setError("");
       setMessage("");
@@ -2832,6 +2851,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
       return;
     }
     setSelectedSubjectId(intent.subjectId);
+    setLinkedTaskId(intent.taskId);
     setPlannedMinutes(intent.minutes);
     setRemainingSeconds(intent.minutes * 60);
     setCustomUnit("min");
@@ -2850,10 +2870,10 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
   return <>
     {RoomPanel && <RoomPanel {...{
       isGuest, uid: firebaseUser?.uid, groups, loading, hydrated, status, remainingSeconds, elapsedSeconds,
-      subjectOptions, selectedSubjectId, setSelectedSubjectId, activeSubjectName,
+      subjectOptions, selectedSubjectId, setSelectedSubjectId: changeFocusSubject, activeSubjectName,
       plannedMinutes, chooseDuration, customDuration, customUnit, handleCustomDuration, handleCustomUnit,
       savingSession, startingSession, startSession, pauseSession, resumeSession, finishSession,
-      onSavePersonal, error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion,
+      onSavePersonal, error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion, completionActions,
       roomView: view === "study-rooms", onRoomActive,
     }} />}
     {view === "focus" && <div className="v2f-page v2f-clean">
@@ -2952,6 +2972,10 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
             aria-label="Focus timer"
           >
             <div className="v2f-timer-card">
+              {linkedTaskId && <div className="v2f-linked-task">
+                <span><small>WORKING ON</small><strong>{linkedTask?.title || (linkedTaskResult ? "Linked task unavailable" : "Loading linked task…")}</strong></span>
+                {status === "idle" && <button type="button" onClick={() => setLinkedTaskId(null)}>Unlink</button>}
+              </div>}
 
               <div className="v2f-config">
 
@@ -2962,9 +2986,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
 
                   <StudySelect
                     value={selectedSubjectId}
-                    onChange={(value) =>
-                      setSelectedSubjectId(String(value))
-                    }
+                    onChange={changeFocusSubject}
                     options={subjectOptions}
                     placeholder="General Study"
                     className="v2f-subject-select"
@@ -3279,6 +3301,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
       {completion && (
         <FocusCompletion
           seconds={completion.seconds}
+          extraActions={completionActions}
           onClose={() => setCompletion(null)}
         />
       )}

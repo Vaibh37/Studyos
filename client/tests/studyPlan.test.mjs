@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildStudyPlan, defaultPlanBudget, makePlanFocusIntent, resolvePlanFocusIntent } from "../src/services/studyPlan.js";
+import { buildStudyPlan, defaultPlanBudget, makePlanFocusIntent, makeTaskFocusIntent, resolvePlanFocusIntent } from "../src/services/studyPlan.js";
 
 const today = "2026-12-05";
 const task = (id, overrides = {}) => ({ _id: id, title: id, completed: false, priority: "medium", ...overrides });
@@ -59,12 +59,20 @@ test("no tasks suggests an open session; achieved goal suggests rest with no aut
 });
 
 test("route intent is workspace-bound, bounded, subject-validated, and contains no private task title", () => {
-  const block = buildStudyPlan([task("secret assignment", { subjectId: { _id: "math" }, subjectName: "Math" })], today, 30).blocks[0];
+  const block = buildStudyPlan([task("assignment-1", { title: "secret assignment", subjectId: { _id: "math" }, subjectName: "Math" })], today, 30).blocks[0];
   const state = makePlanFocusIntent(block, "account:alice");
-  assert.deepEqual(state, { studyPlan: { owner: "account:alice", minutes: 30, subjectId: "math" } });
-  assert.deepEqual(resolvePlanFocusIntent(state, "account:alice", [{ _id: "math" }]), { minutes: 30, subjectId: "math", subjectMissing: false });
+  assert.deepEqual(state, { studyPlan: { owner: "account:alice", minutes: 30, subjectId: "math", taskId: "assignment-1" } });
+  assert.deepEqual(resolvePlanFocusIntent(state, "account:alice", [{ _id: "math" }]), { minutes: 30, subjectId: "math", subjectMissing: false, taskId: "assignment-1" });
   assert.equal(resolvePlanFocusIntent(state, "account:bob", [{ _id: "math" }]), null);
   assert.equal(resolvePlanFocusIntent(state, "guest", [{ _id: "math" }]), null);
   assert.equal(resolvePlanFocusIntent({ studyPlan: { ...state.studyPlan, minutes: 720 } }, "account:alice", []), null);
-  assert.deepEqual(resolvePlanFocusIntent(state, "account:alice", []), { minutes: 30, subjectId: "", subjectMissing: true });
+  assert.deepEqual(resolvePlanFocusIntent(state, "account:alice", []), { minutes: 30, subjectId: "", subjectMissing: true, taskId: "assignment-1" });
+});
+
+test("direct task focus carries only opaque IDs and general sessions are unlinked", () => {
+  const intent = makeTaskFocusIntent({ _id: "task-1", title: "Private title", subjectId: "math" }, "guest");
+  assert.deepEqual(intent, { studyPlan: { owner: "guest", minutes: 25, subjectId: "math", taskId: "task-1" } });
+  const general = makePlanFocusIntent(buildStudyPlan([], today, 15).blocks[0], "guest");
+  assert.equal(resolvePlanFocusIntent(general, "guest", []).taskId, null);
+  assert.equal(resolvePlanFocusIntent({ studyPlan: { ...intent.studyPlan, taskId: "x".repeat(129) } }, "guest", []).taskId, null);
 });

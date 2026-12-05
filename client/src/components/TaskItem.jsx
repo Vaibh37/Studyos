@@ -1,4 +1,6 @@
 import DialogSurface from "./DialogSurface";
+import { Link } from "react-router";
+import { makeTaskFocusIntent } from "../services/studyPlan";
 import {
   memo,
   useEffect,
@@ -13,6 +15,7 @@ import {
   LoaderCircle,
   Clock3,
   Pencil,
+  Play,
   Trash2,
   X,
 } from "./icons";
@@ -282,6 +285,7 @@ function TaskItem({
   subjectsById,
   subjectOptions,
   dateContext,
+  focusOwner,
   onToggle,
   togglePending: toggling = false,
   onUpdate,
@@ -1041,6 +1045,13 @@ function TaskItem({
         ================================================= */}
 
         <div className="task-v2-actions">
+          {!task.completed && focusOwner && !deleting && !toggling && <Link
+            to="/app/focus"
+            state={makeTaskFocusIntent(task, focusOwner)}
+            className="task-icon-button"
+            aria-label={`Focus on ${task.title}`}
+            title="Focus on this task"
+          ><Play size={16} weight="fill" /></Link>}
 
           <button
             type="button"

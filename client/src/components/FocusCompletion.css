@@ -34,3 +34,15 @@ dialog.studyos-completion{position:fixed;inset:0;width:100%;height:100%;max-widt
 @media(max-width:480px){.studyos-completion .sc-head{left:20px;right:20px;top:22px}.studyos-completion .sc-receipt{height:260px}.studyos-completion .sc-paper{padding:22px 22px 19px}.studyos-completion .sc-number{font-size:clamp(56px,17vw,82px)}.studyos-completion .sc-label{font-size:10px}.studyos-completion .sc-controls{bottom:22px}}
 @media(max-height:480px){.studyos-completion .sc-receipt{height:212px}.studyos-completion .sc-paper{padding:16px 22px}.studyos-completion .sc-number{font-size:58px}.studyos-completion .sc-controls{bottom:10px}.studyos-completion .sc-head{top:10px}}
 @media(max-height:340px){.studyos-completion .sc-receipt{height:170px;top:46%}.studyos-completion .sc-number{font-size:44px}.studyos-completion .sc-paper{padding:12px 20px}.studyos-completion .sc-head{display:none}}
+
+.studyos-completion .sc-task-action { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.studyos-completion .sc-task-action > span { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ddd; font-size: 12px; }
+.studyos-completion .sc-task-action > button { background: transparent; color: #ecebe8; border-color: #858585; }
+.studyos-completion .sc-task-action > button:hover:not(:disabled) { background: #ecebe8; color: #141414; }
+.studyos-completion .sc-task-action > button:disabled { opacity: .6; cursor: wait; }
+.studyos-completion .sc-task-status { color: #b6e8cb; font-size: 12px; display: flex; gap: 6px; align-items: center; }
+@media (max-width: 640px) {
+  .studyos-completion .sc-task-action > span { position: absolute; bottom: calc(100% + 10px); left: 12px; right: 12px; max-width: none; text-align: center; }
+  .studyos-completion .sc-controls button { padding: 10px 15px; }
+}
+@media (max-height: 380px) { .studyos-completion .sc-task-action > span { display: none; } }
