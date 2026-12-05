@@ -1356,3 +1356,315 @@
 }
 
 /* STUDYOS TYPOGRAPHY END */
+
+/* The native-only controls are transparent to the normal web layout. */
+.v2f-clean .v2f-device-tools {
+  display: contents;
+}
+
+/* Compact Android phone Focus workspace. Keep the desktop/web and Zen
+   layouts untouched, and preserve comfortable tap targets. */
+@media (max-width: 700px) {
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean {
+    --focus-phone-control: 44px;
+    --focus-phone-gap: 7px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-header {
+    margin: 0 0 var(--focus-phone-gap) !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-header-actions {
+    gap: 4px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-refresh {
+    width: var(--focus-phone-control);
+    min-width: var(--focus-phone-control);
+    min-height: var(--focus-phone-control);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-zen-trigger {
+    min-height: var(--focus-phone-control);
+    height: auto;
+    gap: 7px;
+    padding: 5px 10px 5px 6px;
+    box-shadow: none;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-zen-symbol {
+    width: 28px;
+    height: 28px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-zen-note {
+    display: none;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-device-tools {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--focus-phone-gap);
+    align-items: start;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-device-tools:empty {
+    display: none;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-device-tools:has(> details[open]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-device-tools > details {
+    min-width: 0;
+    margin: 0;
+    padding: 0 10px;
+    border-radius: 9px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-device-tools summary {
+    min-height: 42px;
+    padding: 12px 0;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-device-tools .android-ambient-controls {
+    padding: 7px 0 10px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-workspace {
+    padding: 9px 0 11px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-timer-card {
+    gap: var(--focus-phone-gap);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-config {
+    width: 100%;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: var(--focus-phone-gap);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-config-block {
+    gap: 3px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-config-label {
+    font-size: 12px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-config .study-select-trigger {
+    min-height: var(--focus-phone-control);
+    padding-inline: 9px;
+    font-size: 13px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-ring {
+    width: min(196px, 58vw, 100%);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-time {
+    font-size: clamp(38px, 12vw, 49px);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-time.is-long {
+    font-size: clamp(25px, 8.5vw, 34px);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-status {
+    margin-bottom: 6px;
+    font-size: 10px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-timer-subject {
+    margin-top: 5px;
+    font-size: 12px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-duration-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    width: 100%;
+    gap: var(--focus-phone-gap);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-presets {
+    gap: 1px;
+    padding: 2px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-presets button {
+    min-height: 40px;
+    padding-inline: 1px;
+    font-size: 12px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-custom {
+    width: 100%;
+    min-width: 0;
+    min-height: 46px;
+    padding: 2px 3px 2px 7px;
+    gap: 3px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-custom input {
+    font-size: 13px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-unit-toggle {
+    flex-basis: 72px;
+    padding: 0;
+    gap: 1px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-unit-toggle button {
+    min-height: 40px;
+    font-size: 12px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus {
+    min-height: 52px;
+    margin: 0;
+    padding: 6px 9px;
+    border-radius: 10px;
+    gap: 8px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-copy {
+    gap: 2px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-copy strong {
+    font-size: 13px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-controls {
+    width: 100%;
+    gap: var(--focus-phone-gap);
+    flex-wrap: wrap;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-controls button {
+    min-height: var(--focus-phone-control) !important;
+    padding-inline: 10px;
+    font-size: 13px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-controls .v2f-reset {
+    width: var(--focus-phone-control);
+    min-width: var(--focus-phone-control);
+    padding: 0;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean :is(.v2f-persistence-note, .v2f-inline-session) {
+    font-size: 11px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stats {
+    padding: 9px 0;
+    gap: 8px 0;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat {
+    gap: 2px;
+    padding-right: 8px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat-label {
+    font-size: 12px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat strong {
+    font-size: 20px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-history {
+    padding: 5px 0 8px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-history-header {
+    margin-bottom: 0;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-history-header h2 {
+    font-size: 15px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-history-item {
+    grid-template-columns: 18px minmax(0, 1fr) auto 44px;
+    gap: 6px;
+    padding: 3px 0;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean :is(.v2f-history-copy, .v2f-history-duration) {
+    gap: 2px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean :is(.v2f-history-copy, .v2f-history-duration) strong {
+    font-size: 13px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean :is(.v2f-history-copy, .v2f-history-duration) span {
+    font-size: 11px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean :is(.v2f-more, .v2f-view-all) {
+    min-height: var(--focus-phone-control);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-more {
+    width: var(--focus-phone-control);
+  }
+}
+
+/* On especially narrow devices do not squeeze the custom value or history. */
+@media (max-width: 350px) {
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-duration-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-history-item {
+    grid-template-columns: minmax(0, 1fr) auto 44px;
+  }
+}
+
+/* Four short metrics fit across standard phone widths without a second row.
+   Longer totals may wrap naturally; narrow phones retain the two-by-two grid. */
+@media (min-width: 360px) and (max-width: 700px) {
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat {
+    border-left: 1px solid var(--color-border);
+    padding-inline: 7px;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat:first-child {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat:last-child {
+    padding-right: 0;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat-label {
+    font-size: 11px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat strong {
+    font-size: 18px !important;
+  }
+}

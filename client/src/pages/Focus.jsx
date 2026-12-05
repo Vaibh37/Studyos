@@ -3419,8 +3419,10 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
             </div>
           </section>
 
-          <PomodoroControls timerActive={status!=="idle"}/>
-          <AmbientControls inFocus />
+          <div className="v2f-device-tools">
+            <PomodoroControls timerActive={status!=="idle"}/>
+            <AmbientControls inFocus />
+          </div>
           <section
             className="v2f-history"
             aria-label="Study history"
