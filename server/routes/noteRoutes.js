@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const { logError } = require("../utils/safeLogger");
 const express =
   require("express");
@@ -293,6 +294,9 @@ router.get(
 // GET ONE NOTE
 // =========================================================
 
+// Frontends must verify backend support before enabling the durable queue.
+router.get("/offline-capability", (_req, res) => res.json({ version: 1 }));
+
 router.get(
   "/:id",
   async (
@@ -369,6 +373,7 @@ router.post(
         content,
         subjectId,
         pinned,
+        offlineNonce,
       } =
         req.body;
 
@@ -444,6 +449,19 @@ router.post(
           });
       }
 
+      // Idempotent offline creation. The server derives the identifier from
+      // the authenticated owner and a 128-bit nonce; a caller cannot supply
+      // another user's MongoDB identifier.
+      let offlineId;
+      if (offlineNonce !== undefined) {
+        if (typeof offlineNonce !== "string" || !/^[a-f0-9]{32}$/.test(offlineNonce)) {
+          return res.status(400).json({ message: "Invalid offline note identifier" });
+        }
+        offlineId = createHash("sha256").update("studyos-offline-note-v1\0" + req.user.uid + "\0" + offlineNonce).digest("hex").slice(0, 24);
+        const existing = await Note.findOne({ _id: offlineId, userId: req.user.uid }).lean();
+        if (existing) return res.status(200).json(existing);
+      }
+
       // ===================================================
       // SUBJECT
       // ===================================================
@@ -460,6 +478,7 @@ router.post(
 
       const note =
         await Note.create({
+          ...(offlineId ? { _id: offlineId } : {}),
           userId:
             req.user.uid,
 
@@ -489,6 +508,9 @@ router.post(
           note
         );
     } catch (error) {
+      if (error?.code === 11000 && req.body?.offlineNonce !== undefined) {
+        return res.status(409).json({ message: "Offline note already exists. Verify the saved note." });
+      }
       return sendRouteError(
         res,
         error,

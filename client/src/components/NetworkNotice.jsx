@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { auth } from "../firebase";
+import { offlineEnabled } from "../services/offlinePreference";
 import { AlertCircle } from "./icons";
 
 export default function NetworkNotice() {
@@ -13,5 +15,5 @@ export default function NetworkNotice() {
     };
   }, []);
   if (!offline) return null;
-  return <div className="ws-network-notice" role="status"><AlertCircle size={18} aria-hidden="true" /><span>You’re offline. Reconnect to load or save cloud study data.</span></div>;
+  return <div className="ws-network-notice" role="status"><AlertCircle size={18} aria-hidden="true" /><span>{offlineEnabled(auth.currentUser) ? "Offline workspace · Notes save locally. Other study data is a downloaded copy." : "You’re offline. Reconnect to load or save cloud study data."}</span></div>;
 }

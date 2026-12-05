@@ -28,6 +28,7 @@ import { disconnectSocket, disconnectObsoleteSocket } from "../socket";
 import { writeRoomSelection } from "../services/roomAmbience";
 import { getAppCheckToken } from "../services/appCheck";
 import { setStudyDataScope } from "../services/api";
+import { offlineEnabled } from "../services/offlinePreference";
 import { canSpeculate, getStartupPage, loadWorkspacePage } from "../services/routePreload";
 
 import {
@@ -278,6 +279,7 @@ export function AuthProvider({
 
   const continueAsGuest =
     async () => {
+      if (offlineEnabled(auth.currentUser)) await (await import("../services/offlineWorkspace")).guardOfflineLogout(auth.currentUser);
       if (auth.currentUser?.uid) writeRoomSelection(sessionStorage, auth.currentUser.uid, null);
       disconnectSocket();
       preloadStudyApp();
@@ -309,6 +311,7 @@ export function AuthProvider({
 
   const logout =
     async () => {
+      if (offlineEnabled(auth.currentUser)) await (await import("../services/offlineWorkspace")).guardOfflineLogout(auth.currentUser);
       if (auth.currentUser?.uid) writeRoomSelection(sessionStorage, auth.currentUser.uid, null);
       disconnectSocket();
       rememberGuestMode(false);
