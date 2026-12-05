@@ -78,8 +78,17 @@ export function buildStudyPlan(tasks, today, availableMinutes) {
 // Route state is only a suggestion, never a timer start or a trusted identity.
 // Bind it to the originating workspace and verify the subject against the
 // destination's own loaded subject list before applying it.
+export function validFocusTaskId(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 128 ? value : null;
+}
+
 export function makePlanFocusIntent(block, owner) {
-  return { studyPlan: { owner, minutes: block.minutes, subjectId: block.subjectId } };
+  const taskId = block.id !== "general" && validFocusTaskId(block.id);
+  return { studyPlan: { owner, minutes: block.minutes, subjectId: block.subjectId, ...(taskId ? { taskId } : {}) } };
+}
+
+export function makeTaskFocusIntent(task, owner) {
+  return makePlanFocusIntent({ id: String(task._id || task.id || ""), minutes: 25, subjectId: getTaskSubjectId(task.subjectId) }, owner);
 }
 
 export function resolvePlanFocusIntent(state, owner, subjects) {
@@ -87,5 +96,5 @@ export function resolvePlanFocusIntent(state, owner, subjects) {
   if (!owner || plan?.owner !== owner || !Number.isInteger(plan.minutes) ||
       plan.minutes < 1 || plan.minutes > MAX_FOCUS || typeof plan.subjectId !== "string") return null;
   const subjectId = subjects.some(subject => String(subject._id) === plan.subjectId) ? plan.subjectId : "";
-  return { minutes: plan.minutes, subjectId, subjectMissing: Boolean(plan.subjectId && !subjectId) };
+  return { minutes: plan.minutes, subjectId, subjectMissing: Boolean(plan.subjectId && !subjectId), taskId: validFocusTaskId(plan.taskId) };
 }

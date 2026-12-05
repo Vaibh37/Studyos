@@ -6,7 +6,7 @@ const TAU=Math.PI*2, clamp=x=>Math.max(0,Math.min(1,x)), mix=(a,b,t)=>a+(b-a)*t,
 const DURATION=3650;
 
 // The approved motion study, scoped to a dialog. All persistence belongs to Focus.
-export default function FocusCompletion({seconds,onClose}) {
+export default function FocusCompletion({seconds,onClose,extraActions}) {
   const modal=useRef(null),canvas=useRef(null),timer=useRef(null),label=useRef(null),receipt=useRef(null),topline=useRef(null),metric=useRef(null),rule=useRef(null),footer=useRef(null),doneButton=useRef(null);
   const closeRef=useRef(onClose);
   const [ready,setReady]=useState(false);
@@ -84,7 +84,7 @@ export default function FocusCompletion({seconds,onClose}) {
           <div ref={footer} className="sc-footer sc-reveal"><span>Deep work</span><strong>StudyOS</strong></div>
         </div>
       </section>
-      <div className="sc-controls" data-ready={ready} inert={!ready}><button ref={doneButton} type="button" onClick={()=>closeRef.current()}>Continue</button></div>
+      <div className="sc-controls" data-ready={ready} inert={!ready}>{extraActions}<button ref={doneButton} type="button" onClick={()=>closeRef.current()}>Continue</button></div>
       <div className="sc-sr" role="status" aria-live="polite">{ready?"Session saved. "+mins+" minutes and "+remainder+" seconds of focus.":""}</div>
     </dialog>,document.body
   );
