@@ -24,6 +24,19 @@ export async function documentStudyJourney({newPage,WEB,API,emailForm,credential
     await visible(dialog.getByRole("heading",{name:"ML reading fixture.pdf",exact:true}));
     const span=dialog.locator(".dst-text-layer span").filter({hasText:"Gradient descent"});
     await visible(span);
+    const fit=dialog.getByLabel("Page fit");
+    const pageDimensions=()=>dialog.locator(".dst-page-scroll").evaluate(scroll=>{
+      const page=scroll.querySelector(".dst-paper");
+      return {width:page?.offsetWidth||0,height:page?.offsetHeight||0,availableWidth:scroll.clientWidth,availableHeight:scroll.clientHeight};
+    });
+    const initial=await pageDimensions();
+    assert(initial.width>0&&initial.height>0&&initial.width<=initial.availableWidth&&initial.height<=initial.availableHeight,"Default full-page view fits the reading pane");
+    assert.equal(await fit.inputValue(),"page");
+    await fit.selectOption("width");
+    await page.waitForFunction(()=>{const p=document.querySelector(".dst-paper"),s=document.querySelector(".dst-page-scroll");return p&&s&&p.offsetHeight>s.clientHeight;});
+    await fit.selectOption("page");await visible(span);
+    await button("Hide notes").click();await dialog.getByRole("region",{name:"Reading notes"}).waitFor({state:"hidden"});
+    await button("Show notes").click();await visible(dialog.getByRole("region",{name:"Reading notes"}));await visible(span);
     await span.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);window.getSelection().removeAllRanges();window.getSelection().addRange(r);});
     await button("Add passage").click();await visible(dialog.locator(".dst-passage").filter({hasText:"Gradient descent"}));
     await button("Find in PDF").click();await dialog.getByLabel("Search PDF").fill("Autograd");
@@ -79,7 +92,30 @@ export async function documentStudyJourney({newPage,WEB,API,emailForm,credential
       await visible(dialog.getByText("This is a different PDF. Choose the original file to open this citation.",{exact:true}));
       await dialog.getByLabel("Choose PDF").setInputFiles({name:"renamed original.pdf",mimeType:"application/pdf",buffer:documentFixture()});
       await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
+      await button("Close PDF reader").click();
+      await open();
+      await dialog.getByLabel("Choose PDF").setInputFiles({name:"Scanned fixture.pdf",mimeType:"application/pdf",buffer:documentFixture({scanned:true})});
+      await visible(button("Add page reference"));
+      const scan=await pageDimensions();assert(scan.height>0&&scan.height<=scan.availableHeight&&scan.width<=scan.availableWidth,"Portrait scanned PDF fits on mobile");
+      await button("Add page reference").click();await button("Notes · 1").click();
+      await visible(dialog.getByText("Page reference · add your observations below."));
+      await dialog.getByLabel("Your own notes").fill("Visual observation from scan.");
+      await button("Save to Notes").click();await dialog.waitFor({state:"hidden"});
+      const scannedTile=page.locator(".n3-tile").filter({hasText:"Scanned fixture"});await visible(scannedTile);
+      // Saving selects the new note; on mobile its editor overlays the list.
+      assert.equal(await scannedTile.getAttribute("aria-current"),"true");
+      await visible(page.getByRole("textbox",{name:"Note content"}).locator("a").filter({hasText:"Page 1"}));
     }
     console.log("PASS "+(guest?"guest desktop/mobile":"authenticated")+" PDF rendering, source search, capture, real note and exact citation reopening");
+  }catch(error){
+    // Preserve a synthetic diagnostic before closing the test context. Never
+    // print PDF excerpts, credentials, or note contents in logs.
+    console.error("PDF journey failure:",await dialog.locator(".dst-error").textContent({timeout:500}).catch(()=>"No reader error message"));
+    if(process.env.E2E_ARTIFACT_DIR){
+      const {mkdir}=await import("node:fs/promises");const {join}=await import("node:path");
+      await mkdir(process.env.E2E_ARTIFACT_DIR,{recursive:true});
+      await page.screenshot({path:join(process.env.E2E_ARTIFACT_DIR,"pdf-"+(guest?"guest":"authenticated")+".png")}).catch(()=>{});
+    }
+    throw error;
   }finally{await context.close();}
 }

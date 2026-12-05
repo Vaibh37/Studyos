@@ -43,3 +43,22 @@ test("bounds passages, quote size and output size",()=>{
   assert(result.content.length<200000);
   assert.throws(()=>buildDocumentNote({id,name:"Book.pdf",pages:500},[],"!".repeat(100001)),/too long/);
 });
+
+test("reader fits portrait and landscape pages, supports intentional zoom and bounds huge pages",async()=>{
+  const {readerScale,readerTitle}=await import("../src/services/documentStudyCore.mjs");
+  assert.equal(readerScale(600,800,1200,600),.75);
+  assert.equal(readerScale(800,600,600,900),.75);
+  assert.equal(readerScale(600,800,1200,600,"width"),2);
+  assert.equal(readerScale(600,800,1200,600,"page",2),1.5);
+  assert(readerScale(90000,90000,10000,10000,"width",3)*90000<=12000);
+  assert.throws(()=>readerScale(0,800,1200,600),/Invalid/);
+  assert.equal(readerTitle("ML reading fixture.pdf"),"ML reading fixture.pdf");
+  assert.equal(readerTitle("minna-no-nihongo-grammar-and-vocabulary-n5_"+"a".repeat(32)+".pdf"),"minna no nihongo grammar and vocabulary n5");
+});
+test("scan-only page references save precise links without inventing a quotation",()=>{
+  const payload=buildDocumentNote({id,name:"Scanned.pdf",pages:8},[{page:5,kind:"page",text:""},{page:5,kind:"page",text:""}],"My observation.");
+  assert(payload.content.includes(sourceLink(id,5)));
+  assert.equal(payload.content.match(/### \[Page 5\]/g).length,1);
+  assert.match(payload.content,/Page reference \(no quoted text\)/);
+  assert(!payload.content.includes("\n>"));
+});

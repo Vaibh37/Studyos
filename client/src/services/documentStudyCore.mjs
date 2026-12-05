@@ -12,6 +12,19 @@ export function pageNumber(value, total = MAX_PDF_PAGES) {
 export function documentName(name) {
   return String(name || "Document.pdf").replace(/[\u0000-\u001f\u007f-\u009f]/g," ").trim().slice(0,180) || "Document.pdf";
 }
+// Layout in CSS pixels; page area is already net of the reader's padding.
+export function readerScale(naturalWidth, naturalHeight, availableWidth, availableHeight, fit = "page", zoom = 1) {
+  if (![naturalWidth,naturalHeight,availableWidth,availableHeight,zoom].every(n=>Number.isFinite(n)&&n>0)) throw Error("Invalid PDF page dimensions");
+  const widthScale=availableWidth/naturalWidth;
+  const fitScale=fit==="width"?widthScale:Math.min(widthScale,availableHeight/naturalHeight);
+  return Math.min(fitScale*zoom,5,12000/naturalWidth,12000/naturalHeight);
+}
+export function readerTitle(name) {
+  const original=documentName(name);
+  if(original.length<=64)return original;
+  const clean=original.replace(/[_-][a-f0-9]{20,64}(?=\.pdf$)/i,"").replace(/\.pdf$/i,"").replace(/[-_]+/g," ").trim();
+  return clean||original;
+}
 export const sourceLink = (id,page) => {
   if (!validDocumentId(id)) throw Error("Invalid document source");
   return "/app/notes?source="+id+"&page="+pageNumber(page);
@@ -50,10 +63,11 @@ export function buildDocumentNote(document,passages,annotation) {
   for(const item of passages.slice(0,MAX_PASSAGES)) {
     const quote=String(item.text||"").trim().slice(0,MAX_CAPTURE);
     const page=pageNumber(item.page,document.pages);
-    const key=page+"\n"+quote;
-    if(!quote||seen.has(key))continue;
+    const pageOnly=item.kind==="page";
+    const key=page+"\n"+(pageOnly?"page-reference":"quote:"+quote);
+    if((!pageOnly&&!quote)||seen.has(key))continue;
     seen.add(key);
-    pieces.push("### [Page "+page+"]("+sourceLink(document.id,page)+")\n\n"+escapeMarkdown(quote).split(/\r?\n/).map(line=>"> "+line).join("\n"));
+    pieces.push("### [Page "+page+"]("+sourceLink(document.id,page)+")\n\n"+(pageOnly?"Page reference (no quoted text).":escapeMarkdown(quote).split(/\r?\n/).map(line=>"> "+line).join("\n")));
   }
   const notes=String(annotation||"").trim();
   if(notes)pieces.push("### My notes\n\n"+escapeMarkdown(notes));

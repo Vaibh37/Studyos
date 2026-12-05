@@ -1,7 +1,7 @@
 # Document study
 
 The Notes page now offers **Read PDF**. The reader opens a real user-selected
-PDF, renders one page at a time, supports zoom and page navigation, and can
+PDF, renders one page at a time, fits the whole page by default, supports fit-width, zoom, a collapsible notes pane and page navigation, and can
 search embedded text across the document. Select text on the page (or in Text
 view), choose **Add passage**, write your own observations, and **Save to Notes**.
 The result is an ordinary StudyOS note with genuine quotations, exact source
@@ -32,7 +32,7 @@ unsaved reading draft is discarded after confirmation.
   SHA-256 fingerprint, page numbers, selected passages and personal writing.
   Guest notes use existing guest storage. Raw PDF files are not part of the
   cloud backup or synced between devices; reselect the original file there.
-- Scanned PDFs can be rendered, but search/capture requires embedded text.
+- Scanned PDFs can be rendered and cited with **Add page reference**, but search and quotation capture require embedded text.
   Password-protected PDF files are not supported. Text order follows the
   PDF's text layer; formulas and multi-column layout may require selecting
   text carefully or adding your own explanation.

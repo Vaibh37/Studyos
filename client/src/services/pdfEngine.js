@@ -1,6 +1,8 @@
 // Separate lazy chunk: no PDF parser or worker in the normal Notes route.
-import * as pdfjs from "pdfjs-dist";
-import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+// The official compatibility build includes required browser polyfills in both
+// realms (e.g. Map.getOrInsertComputed on Chromium 143). Keep it lazy.
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 pdfjs.GlobalWorkerOptions.workerSrc=worker;
 const assetRoot="/document-engine/"+pdfjs.version+"/";
 export const TextLayer=pdfjs.TextLayer;

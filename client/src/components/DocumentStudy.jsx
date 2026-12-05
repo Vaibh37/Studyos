@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from "react";
 import { ArrowLeft,BookOpen,Check,ChevronLeft,ChevronRight,FileText,Search,Plus,Trash2,X } from "./icons";
 import DialogSurface from "./DialogSurface";
-import { MAX_PDF_BYTES,MAX_PDF_PAGES,MAX_CAPTURE,MAX_PASSAGES,documentName,pageNumber,pageText,searchPage,buildDocumentNote } from "../services/documentStudyCore.mjs";
+import { MAX_PDF_BYTES,MAX_PDF_PAGES,MAX_CAPTURE,MAX_PASSAGES,documentName,pageNumber,pageText,searchPage,buildDocumentNote,readerScale,readerTitle } from "../services/documentStudyCore.mjs";
 import { listDocuments,getDocumentFile,rememberDocument,updateDocumentPage,forgetDocument } from "../services/documentLibrary";
 import "./DocumentStudy.css";
 
@@ -9,33 +9,40 @@ const hash = async bytes => [...new Uint8Array(await crypto.subtle.digest("SHA-2
 const errorMessage = error => error?.message || "Something went wrong with the document.";
 const closeTask = task => { if(task)void task.destroy().catch(()=>{}); };
 
-function PdfPage({document,engine,page,zoom,textMode,onSelection,onPageText,onError}) {
+function PdfPage({document,engine,page,zoom,fit,textMode,onSelection,onPageText,onError}) {
   const scroll=useRef(null),stage=useRef(null);
-  const [width,setWidth]=useState(640);
+  const [size,setSize]=useState(null);
   const [status,setStatus]=useState("Rendering page…");
   const [text,setText]=useState("");
   useEffect(()=>{
     if(!scroll.current)return;
-    const resize=new ResizeObserver(entries=>setWidth(Math.max(260,entries[0].contentRect.width-44)));
+    const resize=new ResizeObserver(entries=>{
+      const {width,height}=entries[0].contentRect;
+      if(width<40||height<40)return;
+      const next={width:Math.floor(width-32),height:Math.floor(height)};
+      setSize(previous=>previous?.width===next.width&&previous?.height===next.height?previous:next);
+    });
     resize.observe(scroll.current);return()=>resize.disconnect();
   },[]);
   useEffect(()=>{
+    if(!size)return;
     let active=true,renderTask,textLayer,pageProxy;
     const node=stage.current;
-    setStatus("Rendering page…");setText("");onPageText("");
+    setStatus("Rendering page…");setText("");onPageText(null);
     node.replaceChildren();
     const run=async()=>{
       pageProxy=await document.proxy.getPage(page);
       if(!active)return;
       const natural=pageProxy.getViewport({scale:1});
       if(!Number.isFinite(natural.width)||!Number.isFinite(natural.height)||natural.width<=0||natural.height<=0)throw Error("This page has invalid dimensions.");
-      const scale=Math.min(width/natural.width,2.5,12000/natural.height)*zoom;
+      const scale=readerScale(natural.width,natural.height,size.width,size.height,fit,zoom);
       const viewport=pageProxy.getViewport({scale});
       // Keep even unusually large paper sizes from exhausting browser memory.
       const ratio=Math.min(window.devicePixelRatio||1,2,Math.sqrt(8_000_000/(viewport.width*viewport.height)),4096/viewport.width,4096/viewport.height);
       const paper=documentNode("div","dst-paper");
       paper.style.width=viewport.width+"px";paper.style.height=viewport.height+"px";
       paper.style.setProperty("--total-scale-factor",String(scale*(pageProxy.userUnit||1)));
+      paper.style.setProperty("--scale-round-x","1px");paper.style.setProperty("--scale-round-y","1px");
       const canvas=documentNode("canvas","dst-canvas");
       canvas.width=Math.max(1,Math.floor(viewport.width*ratio));canvas.height=Math.max(1,Math.floor(viewport.height*ratio));
       canvas.style.width=viewport.width+"px";canvas.style.height=viewport.height+"px";
@@ -48,6 +55,10 @@ function PdfPage({document,engine,page,zoom,textMode,onSelection,onPageText,onEr
         const value=pageText(content);
         setText(value);onPageText(value);
         textLayer=new engine.TextLayer({textContentSource:content,container:layer,viewport});
+        // PDF.js measures the unrotated text layer, then rotates it onto the canvas.
+        const rotated=viewport.rotation%180!==0;
+        layer.style.width=(rotated?viewport.height:viewport.width)+"px";
+        layer.style.height=(rotated?viewport.width:viewport.height)+"px";
         await textLayer.render();
       }).catch(error=>{if(active){onError("Text selection is unavailable on this page. You can still read the PDF.");console.warn(error?.name||"PDF text error");}});
       await renderTask.promise;
@@ -56,7 +67,8 @@ function PdfPage({document,engine,page,zoom,textMode,onSelection,onPageText,onEr
     };
     void run().catch(error=>{if(active){setStatus("Could not render this page.");onError(errorMessage(error));}});
     return()=>{active=false;renderTask?.cancel();textLayer?.cancel();node.replaceChildren();};
-  },[document,engine,page,zoom,width,onPageText,onError]);
+  },[document,engine,page,zoom,fit,size,onPageText,onError]);
+  useEffect(()=>{if(scroll.current)scroll.current.scrollTo({top:0,left:0});},[document,page,fit]);
   useEffect(()=>{
     const select=()=>{
       const selection=window.getSelection();
@@ -85,8 +97,9 @@ export default function DocumentStudy({owner,initialSource,initialPage,onDismiss
   const [opening,setOpening]=useState(false),[saving,setSaving]=useState(false),[uncertain,setUncertain]=useState(false);
   const [error,setError]=useState(""),[notice,setNotice]=useState("");
   const [requiredSource,setRequiredSource]=useState(initialSource||"");
-  const [page,setPage]=useState(1),[pageField,setPageField]=useState("1"),[zoom,setZoom]=useState(1);
-  const [textMode,setTextMode]=useState(false),[currentText,setCurrentText]=useState("");
+  const [page,setPage]=useState(1),[pageField,setPageField]=useState("1"),[zoom,setZoom]=useState(1),[fit,setFit]=useState("page");
+  const [notesVisible,setNotesVisible]=useState(true);
+  const [textMode,setTextMode]=useState(false),[currentText,setCurrentText]=useState(null);
   const [selection,setSelection]=useState(""),[passages,setPassages]=useState([]),[annotation,setAnnotation]=useState("");
   const [search,setSearch]=useState(""),[searchOpen,setSearchOpen]=useState(false),[matches,setMatches]=useState([]),[searched,setSearched]=useState(0),[searchDone,setSearchDone]=useState(false);
   const [mobilePane,setMobilePane]=useState("read"),[remembered,setRemembered]=useState(false),[remembering,setRemembering]=useState(false);
@@ -101,7 +114,7 @@ export default function DocumentStudy({owner,initialSource,initialPage,onDismiss
   };
   const clearReader=()=>{
     sequence.current++;closeTask(taskRef.current);taskRef.current=null;currentFile.current=null;searchCache.current={id:"",pages:new Map(),characters:0};
-    setDoc(null);setPassages([]);setAnnotation("");setSearch("");setMatches([]);setSelection("");setCurrentText("");setNotice("");setError("");setUncertain(false);
+    setDoc(null);setPassages([]);setAnnotation("");setSearch("");setMatches([]);setSelection("");setCurrentText(null);setNotice("");setError("");setUncertain(false);
   };
   const canLeave=()=>!dirty||window.confirm("Discard your unsaved reading note? The original PDF will not be changed.");
   const dismiss=()=>{if(!saveRef.current&&canLeave())onDismiss();};
@@ -132,7 +145,7 @@ export default function DocumentStudy({owner,initialSource,initialPage,onDismiss
       searchCache.current={id,pages:new Map(),characters:0};
       const name=documentName(file.name);
       setEngine(pdf);setDoc({id,name,pages:result.numPages,proxy:result});setRemembered(stored);
-      const next=pageNumber(startPage,result.numPages);setPage(next);setPageField(String(next));setZoom(1);setTextMode(false);
+      const next=pageNumber(startPage,result.numPages);setPage(next);setPageField(String(next));setZoom(1);setFit("page");setNotesVisible(true);setTextMode(false);
       setSearchOpen(false);setMobilePane("read");setRequiredSource("");
     }catch(error){
       if(task===taskRef.current){closeTask(task);taskRef.current=null;}
@@ -197,7 +210,9 @@ export default function DocumentStudy({owner,initialSource,initialPage,onDismiss
 
   const goTo=value=>{
     const next=pageNumber(value,doc?.pages||1);
-    setPage(next);setPageField(String(next));setSelection("");setCurrentText("");setNotice("");
+    setPageField(String(next));
+    if(next===page)return;
+    setPage(next);setSelection("");setCurrentText(null);setNotice("");
   };
   const capture=()=>{
     const text=selection.trim();
@@ -205,6 +220,13 @@ export default function DocumentStudy({owner,initialSource,initialPage,onDismiss
     if(passages.some(item=>item.page===page&&item.text===text)){setNotice("This passage is already in your notes.");return;}
     setPassages(items=>[...items,{id:crypto.randomUUID(),page,text}]);setSelection("");
     window.getSelection()?.removeAllRanges();setNotice("Passage added to your notes.");
+    if(!notesVisible)setNotesVisible(true);
+  };
+  const capturePage=()=>{
+    if(passages.length>=MAX_PASSAGES)return;
+    if(passages.some(item=>item.page===page&&item.kind==="page")){setNotice("This page is already in your notes.");return;}
+    setPassages(items=>[...items,{id:crypto.randomUUID(),page,kind:"page",text:""}]);setNotice("Page reference added to your notes.");
+    if(!notesVisible)setNotesVisible(true);
   };
   const remember=async()=>{
     if(!doc||!currentFile.current||remembering)return;
@@ -236,9 +258,10 @@ export default function DocumentStudy({owner,initialSource,initialPage,onDismiss
       <div className="dst-header-left">
         {doc&&<button type="button" className="dst-icon" aria-label="Back to PDF library" disabled={saving} onClick={toLibrary}><ArrowLeft size={19}/></button>}
         <div className="dst-brand"><BookOpen size={21}/></div>
-        <div className="dst-header-copy"><h2>{doc?doc.name:"Read a PDF"}</h2><span>{doc?doc.pages+" pages · PDF reader":"Make your reading useful."}</span></div>
+        <div className="dst-header-copy"><h2 title={doc?.name}>{doc?readerTitle(doc.name):"Read a PDF"}</h2><span>{doc?doc.pages+" pages · PDF reader":"Make your reading useful."}</span></div>
       </div>
       <div className="dst-header-actions">
+        {doc&&<button type="button" className="dst-quiet dst-notes-toggle" aria-pressed={notesVisible} onClick={()=>setNotesVisible(v=>!v)}>{notesVisible?"Hide notes":"Show notes"}</button>}
         {doc&&<button type="button" className="dst-quiet" disabled={remembering||remembered||saving} onClick={remember}>{remembered?<><Check size={15}/> Remembered</>:remembering?"Remembering…":"Remember PDF"}</button>}
         <button type="button" className="dst-icon dst-close" aria-label="Close PDF reader" disabled={saving} onClick={dismiss}><X size={21}/></button>
       </div>
@@ -258,13 +281,13 @@ export default function DocumentStudy({owner,initialSource,initialPage,onDismiss
       </section>}
     </div>:<>
       <div className="dst-mobile-tabs"><button type="button" aria-pressed={mobilePane==="read"} onClick={()=>setMobilePane("read")}>Document</button><button type="button" aria-pressed={mobilePane==="notes"} onClick={()=>setMobilePane("notes")}>Notes{passages.length?" · "+passages.length:""}</button></div>
-      <div className={"dst-body dst-pane-"+mobilePane}>
+      <div className={"dst-body dst-pane-"+mobilePane+(notesVisible?"":" dst-notes-hidden")}>
         <section className="dst-reading" aria-label="PDF document">
           <div className="dst-toolbar">
             <div className="dst-pagination"><button className="dst-icon" type="button" disabled={page===1} onClick={()=>goTo(page-1)} aria-label="Previous page"><ChevronLeft size={18}/></button>
               <form onSubmit={event=>{event.preventDefault();goTo(pageField);}}><input aria-label="Page number" type="number" min="1" max={doc.pages} value={pageField} onChange={e=>setPageField(e.target.value)} onBlur={()=>goTo(pageField)}/><span>/ {doc.pages}</span></form>
               <button className="dst-icon" type="button" disabled={page===doc.pages} onClick={()=>goTo(page+1)} aria-label="Next page"><ChevronRight size={18}/></button></div>
-            <div className="dst-viewtools"><button type="button" className="dst-icon" aria-label="Zoom out" disabled={zoom<=.75||textMode} onClick={()=>setZoom(v=>Math.max(.75,v-.25))}>−</button><button type="button" className="dst-quiet dst-zoom" onClick={()=>setZoom(1)} title="Fit page">{Math.round(zoom*100)}%</button><button type="button" className="dst-icon" aria-label="Zoom in" disabled={zoom>=2||textMode} onClick={()=>setZoom(v=>Math.min(2,v+.25))}>+</button>
+            <div className="dst-viewtools"><select className="dst-fit" aria-label="Page fit" value={fit} disabled={textMode} onChange={event=>{setFit(event.target.value);setZoom(1);setSelection("");}}><option value="page">Fit page</option><option value="width">Fit width</option></select><div className="dst-zoom-group"><button type="button" className="dst-icon" aria-label="Zoom out" disabled={zoom<=.5||textMode} onClick={()=>{setZoom(v=>Math.max(.5,v-.25));setSelection("");}}>−</button><button type="button" className="dst-quiet dst-zoom" onClick={()=>{setZoom(1);setSelection("");}} disabled={textMode} title="Reset zoom" aria-label="Reset zoom">{Math.round(zoom*100)}%</button><button type="button" className="dst-icon" aria-label="Zoom in" disabled={zoom>=3||textMode} onClick={()=>{setZoom(v=>Math.min(3,v+.25));setSelection("");}}>+</button></div>
               <button className="dst-quiet" type="button" aria-pressed={textMode} onClick={()=>{setSelection("");setTextMode(v=>!v);}}>{textMode?"Page":"Text"}</button>
               <button className="dst-icon" type="button" aria-label="Find in PDF" aria-pressed={searchOpen} onClick={()=>setSearchOpen(v=>!v)}><Search size={18}/></button></div>
           </div>
@@ -272,15 +295,15 @@ export default function DocumentStudy({owner,initialSource,initialPage,onDismiss
             {search.trim().length>=2&&<><small role="status">{searchDone?(matches.length?matches.length+(matches.length===80?"+":"")+(matches.length===1?" matching page":" matching pages"):"No matching pages"):"Searching "+searched+" / "+doc.pages+" pages…"}</small>
               <div className="dst-search-results">{matches.map(result=><button type="button" key={result.page} onClick={()=>{goTo(result.page);setSearchOpen(false);}}><strong>Page {result.page}</strong><span>{result.before}<mark>{result.match}</mark>{result.after}</span></button>)}</div></>}
           </div>}
-          <PdfPage document={doc} engine={engine} page={page} zoom={zoom} textMode={textMode} onSelection={setSelection} onPageText={setCurrentText} onError={setError}/>
-          <div className="dst-reader-footer"><div><span>Select a passage directly on the page.</span>{!currentText&&<small>Scanned pages may not have selectable text.</small>}</div><button className="dst-primary" type="button" onPointerDown={event=>{if(event.pointerType==="mouse")event.preventDefault();}} disabled={!selection||passages.length>=MAX_PASSAGES||saving} onClick={capture}><Plus size={16}/> Add passage</button></div>
+          <PdfPage document={doc} engine={engine} page={page} zoom={zoom} fit={fit} textMode={textMode} onSelection={setSelection} onPageText={setCurrentText} onError={setError}/>
+          <div className="dst-reader-footer"><div><span>{currentText===null?"Preparing page…":currentText?"Select text to capture a passage.":"Scanned page · no selectable text"}</span></div>{currentText===""?<button className="dst-primary" type="button" disabled={passages.length>=MAX_PASSAGES||saving} onClick={capturePage}><Plus size={16}/> Add page reference</button>:<button className="dst-primary" type="button" onPointerDown={event=>{if(event.pointerType==="mouse")event.preventDefault();}} disabled={!selection||passages.length>=MAX_PASSAGES||saving} onClick={capture}><Plus size={16}/> Add passage</button>}</div>
         </section>
         <section className="dst-notes" aria-label="Reading notes">
-          <div className="dst-notes-heading"><div><span className="dst-kicker">YOUR READING NOTE</span><h3>What matters</h3></div><span>{passages.length}/{MAX_PASSAGES}</span></div>
+          <div className="dst-notes-heading"><h3>Reading notes</h3><span>{passages.length} captured</span></div>
           {notice&&<p role="status" className="dst-notice">{notice}</p>}{error&&<p role="alert" className="dst-error">{error}</p>}
           <div className="dst-notes-scroll">
-            {passages.length?passages.map(item=><article className="dst-passage" key={item.id}><div><button type="button" onClick={()=>{goTo(item.page);setMobilePane("read");}}>Page {item.page} <ChevronRight size={13}/></button><button className="dst-icon" type="button" disabled={saving} onClick={()=>setPassages(items=>items.filter(p=>p.id!==item.id))} aria-label={"Remove passage from page "+item.page}><X size={15}/></button></div><blockquote>{item.text}</blockquote></article>):<div className="dst-empty-note"><BookOpen size={25}/><p>Select text in the PDF and add a passage. Each quote keeps its original page.</p></div>}
-            <label className="dst-annotation"><span>Your own notes</span><textarea value={annotation} disabled={saving} maxLength={20000} onChange={e=>setAnnotation(e.target.value)} placeholder="What did you learn? Write it in your own words…"/></label>
+            {passages.length?passages.map(item=><article className="dst-passage" key={item.id}><div><button type="button" onClick={()=>{goTo(item.page);setMobilePane("read");}}>Page {item.page} <ChevronRight size={13}/></button><button className="dst-icon" type="button" disabled={saving} onClick={()=>setPassages(items=>items.filter(p=>p.id!==item.id))} aria-label={"Remove passage from page "+item.page}><X size={15}/></button></div>{item.kind==="page"?<p className="dst-page-reference">Page reference · add your observations below.</p>:<blockquote>{item.text}</blockquote>}</article>):<div className="dst-empty-note"><BookOpen size={20}/><p>Capture a passage to keep its page reference.</p></div>}
+            <label className="dst-annotation"><span>Your own notes</span><textarea value={annotation} disabled={saving} maxLength={20000} onChange={e=>setAnnotation(e.target.value)} placeholder="Write as you read…"/></label>
           </div>
           <footer className="dst-note-footer"><p>{remembered?"Citations reopen this PDF on this device.":"Citations prompt you to reopen the original PDF."}</p><div><button className="dst-quiet" type="button" disabled={!dirty||saving} onClick={copy}>Copy note</button><button className="dst-primary" type="button" disabled={!dirty||saving||uncertain} onClick={save}>{saving?"Saving…":"Save to Notes"}</button></div></footer>
         </section>
