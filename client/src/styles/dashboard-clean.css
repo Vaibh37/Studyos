@@ -136,3 +136,6 @@
   .ds-clean .ds-quick-access a { font-size: 12px; gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .ds-clean .ds-spin { animation: none; } .ds-clean .ds-track > span,.ds-clean .ds-chart-fill { transition: none; } }
+
+.ds-clean .ds-dashboard-grid:has(> .study-plan) { grid-template-areas: "plan focus" "tasks activity" "tasks level" "tasks upcoming" "shortcuts shortcuts"; }
+@media (max-width: 900px) { .ds-clean .ds-dashboard-grid:has(> .study-plan) { grid-template-areas: "plan" "focus" "tasks" "activity" "level" "upcoming" "shortcuts"; } }
