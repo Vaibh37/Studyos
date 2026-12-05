@@ -1,4 +1,6 @@
 import DialogSurface from "./DialogSurface";
+import { NativeTaskRowActions } from "./NativeTaskTools";
+import { isAndroidPreview } from "../services/androidPreview";
 import {
   useEffect,
   useMemo,
@@ -1291,7 +1293,8 @@ function TaskItem({
 
         <div className="task-v2-actions">
 
-          <button
+          {isAndroidPreview ? <NativeTaskRowActions title={task.title}
+            disabled={deleting || toggling} onEdit={startEditing} onDelete={openDeleteModal} /> : <><button
             type="button"
             className="task-icon-button"
             onClick={
@@ -1327,7 +1330,7 @@ function TaskItem({
               size={16}
             />
 
-          </button>
+          </button></>}
 
         </div>
 

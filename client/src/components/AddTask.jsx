@@ -39,6 +39,7 @@ const createInitialForm =
 function AddTask({
   onAdd,
   subjects = [],
+  placeholder = "What needs to get done?",
 }) {
   const [
     form,
@@ -301,7 +302,7 @@ function AddTask({
             onChange={(event) =>
               updateField("title", event.target.value)
             }
-            placeholder="What needs to get done?"
+            placeholder={placeholder}
             aria-label="Task title"
             maxLength={200}
             autoComplete="off"

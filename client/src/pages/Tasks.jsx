@@ -18,6 +18,8 @@ import {
 } from "../components/icons";
 
 import AddTask from "../components/AddTask";
+import NativeTaskTools from "../components/NativeTaskTools";
+import { isAndroidPreview } from "../services/androidPreview";
 import TaskItem from "../components/TaskItem";
 import StudySelect from "../components/StudySelect";
 
@@ -1227,7 +1229,7 @@ function Tasks() {
   // =======================================================
 
   return (
-    <div className="v2t-page v2t-clean v2t-dense">
+    <div className={"v2t-page v2t-clean v2t-dense" + (isAndroidPreview ? " native-tasks-page" : "")}>
 
       {/* HEADER */}
 
@@ -1254,7 +1256,7 @@ function Tasks() {
 
       {/* STATS */}
 
-      <section className="v2t-stats">
+      <section className="v2t-stats" data-overdue={stats.overdue > 0}>
 
         <TaskStat
           loading={loading}
@@ -1362,6 +1364,7 @@ function Tasks() {
           subjects={
             subjects
           }
+          placeholder={isAndroidPreview ? "Add a task…" : undefined}
         />
 
 
@@ -1453,7 +1456,13 @@ function Tasks() {
 
         {/* FILTERS */}
 
-        <div className="v2t-filters">
+        {isAndroidPreview ? <NativeTaskTools
+          search={searchQuery} setSearch={setSearchQuery}
+          priority={priorityFilter} setPriority={setPriorityFilter}
+          subject={subjectFilter} setSubject={setSubjectFilter}
+          subjects={subjectFilterOptions} count={filteredTasks.length} loading={loading}
+          onClear={() => { setSearchQuery(""); setPriorityFilter("all"); setSubjectFilter("all"); }}
+        /> : <div className="v2t-filters">
 
           <label className="v2t-search">
 
@@ -1520,7 +1529,7 @@ function Tasks() {
             </button>
           )}
 
-        </div>
+        </div>}
 
 
         </div>{/* ERROR */}
@@ -1528,7 +1537,6 @@ function Tasks() {
         {error && (
           <div
             className="v2t-error" role="alert"
-            role="alert"
           >
             <AlertTriangle
               size={15}
@@ -1562,10 +1570,15 @@ function Tasks() {
             <WorkspaceEmpty
               icon={<ListTodo size={24} />}
               title={tasks.length === 0 ? "No tasks yet" : "Nothing matches this view"}
-              description={tasks.length === 0 ? "Create your first task and start planning your study work." : "Try another filter or clear the current search."}
-              action={tasks.length > 0 && filtersActive && (
+              description={tasks.length === 0
+                ? (isAndroidPreview ? "Start with one thing you want to get done." : "Create your first task and start planning your study work.")
+                : "Try another filter or clear the current search."}
+              compact={isAndroidPreview}
+              action={tasks.length > 0 && filtersActive ? (
                 <button type="button" className="v2t-clear" onClick={clearFilters}>Clear filters</button>
-              )}
+              ) : isAndroidPreview && tasks.length === 0 ? (
+                <button type="button" className="native-task-empty-action" onClick={() => document.querySelector('input[aria-label="Task title"]')?.focus()}>Add your first task</button>
+              ) : null}
             />
           ) : (
 

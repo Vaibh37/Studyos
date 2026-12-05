@@ -883,6 +883,7 @@ function StudyApp() {
             </div>
             {activePage === "dashboard" && <button type="button" className="native-icon-button" aria-label="Settings" onClick={() => navigate("/app/settings")}><SettingsIcon size={20} /></button>}
             {activePage === "focus" && <div id="native-focus-tools-slot" />}
+            {activePage === "tasks" && <div id="native-task-tools-slot" />}
           </header> : <header className="app-shell-v2-mobile-bar">
 
             <button
