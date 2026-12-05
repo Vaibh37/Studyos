@@ -361,3 +361,21 @@
   border-radius: 5px; font: inherit; font-size: 10px; white-space: nowrap;
 }
 .study-sidebar.is-collapsed .ss-search-shortcut { display: none; }
+
+/* Keep the clock inside the existing Focus link, not in another floating panel. */
+#root .study-sidebar .nav-item .ss-focus-time {
+  margin-left: auto; font-family: var(--font-mono); font-size: 11px;
+  font-variant-numeric: tabular-nums; font-weight: 600; color: var(--color-success);
+  overflow: visible; white-space: nowrap; flex-shrink: 0;
+}
+#root .study-sidebar .nav-item .ss-focus-time.paused,
+#root .study-sidebar .nav-item .ss-focus-time.complete { color: var(--color-warning); }
+#root .study-sidebar:not(.is-collapsed) .ss-focus-time.paused::before { content: "Ⅱ "; }
+@media (min-width: 901px) {
+  #root .study-sidebar.is-collapsed .nav-item:has(.ss-focus-time) { position: relative; }
+  #root .study-sidebar.is-collapsed .nav-item .ss-focus-time {
+    display: block !important; position: absolute; top: 6px; right: 6px;
+    width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+    font-size: 0; padding: 0;
+  }
+}

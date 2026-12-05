@@ -2886,19 +2886,11 @@ body:has(.v2t-clean) .study-date-footer button {
 
 
 
-/* STUDYOS - COMPACT TASK TABLE */
+/* STUDYOS - COMPACT TASK LIST */
 
 .v2t-page.v2t-clean.v2t-dense {
   max-width: 1250px;
 
-  --td-columns:
-    24px
-    minmax(0, 2fr)
-    78px
-    minmax(0, 1.4fr)
-    minmax(105px, 0.9fr)
-    76px
-    64px;
 }
 
 /* HEADER */
@@ -3044,151 +3036,6 @@ body:has(.v2t-clean) .study-date-footer button {
   gap: 0 !important;
 }
 
-.v2t-dense .td-table-heading {
-  display: none;
-}
-
-/* TABLE LAYOUT ON WIDE WORKSPACES */
-
-@container task-table (min-width: 820px) {
-
-  .v2t-dense .td-table-heading {
-    display: grid;
-    grid-template-columns: var(--td-columns);
-    align-items: center;
-    gap: 10px;
-    min-height: 32px;
-    padding: 6px 3px;
-    border-bottom: 1px solid var(--color-border);
-    color: var(--color-text-muted);
-    font-size: 11px;
-    font-weight: 500;
-  }
-
-  .v2t-page.v2t-clean.v2t-dense
-  .task-v2:not(.task-editing-v2) {
-    display: grid !important;
-    grid-template-columns: var(--td-columns) !important;
-    grid-template-rows: auto;
-    gap: 0 10px !important;
-    align-items: center !important;
-    min-height: 42px !important;
-    height: auto !important;
-    padding: 4px 3px !important;
-    margin: 0 !important;
-    border-bottom: 1px solid var(--color-border) !important;
-  }
-
-  /* Flatten existing wrappers into table columns */
-
-  .v2t-page.v2t-clean.v2t-dense .task-v2-content,
-  .v2t-page.v2t-clean.v2t-dense .task-v2-title-row,
-  .v2t-page.v2t-clean.v2t-dense .task-meta-row {
-    display: contents !important;
-  }
-
-  /* COLUMN 1 - COMPLETION */
-
-  .v2t-page.v2t-clean.v2t-dense .task-complete-button {
-    grid-column: 1 !important;
-    grid-row: 1 !important;
-    width: 18px !important;
-    min-width: 18px !important;
-    height: 18px !important;
-    margin: 0 !important;
-  }
-
-  /* COLUMN 2 - TASK TITLE */
-
-  .v2t-page.v2t-clean.v2t-dense .task-v2 .task-title {
-    grid-column: 2 !important;
-    grid-row: 1 !important;
-    font-size: 13px !important;
-    font-weight: var(--font-weight-semibold);
-    line-height: 1.45 !important;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    white-space: normal !important;
-    margin: 0 !important;
-  }
-
-  /* COLUMN 3 - PRIORITY */
-
-  .v2t-page.v2t-clean.v2t-dense .task-priority-badge {
-    grid-column: 3 !important;
-    grid-row: 1 !important;
-    justify-self: start;
-    align-self: center;
-    font-size: 10px !important;
-    min-height: 20px !important;
-    padding: 2px 6px !important;
-    white-space: nowrap;
-  }
-
-  /* COLUMN 4 - SUBJECT */
-
-  .v2t-page.v2t-clean.v2t-dense .task-subject-chip {
-    grid-column: 4 !important;
-    grid-row: 1 !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    font-size: 11px !important;
-    overflow-wrap: anywhere;
-    white-space: normal !important;
-  }
-
-  /* COLUMN 5 - DUE DATE */
-
-  .v2t-page.v2t-clean.v2t-dense .task-due-chip {
-    grid-column: 5 !important;
-    grid-row: 1 !important;
-    font-size: 11px !important;
-  }
-
-  /* COLUMN 6 - DUE TIME */
-
-  .v2t-page.v2t-clean.v2t-dense
-  .task-meta-item:not(.task-subject-chip):not(.task-due-chip) {
-    grid-column: 6 !important;
-    grid-row: 1 !important;
-    font-size: 11px !important;
-    white-space: nowrap !important;
-  }
-
-  .v2t-dense .task-meta-item svg {
-    width: 11px !important;
-    height: 11px !important;
-    flex-shrink: 0;
-  }
-
-  /* COLUMN 7 - ACTIONS */
-
-  .v2t-page.v2t-clean.v2t-dense .task-v2-actions {
-    grid-column: 7 !important;
-    grid-row: 1 !important;
-    justify-content: flex-end;
-    gap: 2px !important;
-  }
-
-  .v2t-page.v2t-clean.v2t-dense .task-icon-button {
-    width: 28px !important;
-    height: 30px !important;
-  }
-
-  .v2t-dense .task-icon-button svg {
-    width: 14px !important;
-    height: 14px !important;
-  }
-
-  /* Preserve errors without disturbing the columns */
-
-  .v2t-dense .task-inline-error-bottom {
-    grid-column: 1 / -1 !important;
-    grid-row: 2 !important;
-    margin-top: 7px;
-  }
-}
-
 /* COMPACT LIST FOR NARROW WORKSPACES */
 
 @container task-table (max-width: 819px) {
@@ -3308,10 +3155,6 @@ body:has(.v2t-clean) .study-date-footer button {
   font-size: 13px !important;
 }
 
-.v2t-page.v2t-clean.v2t-dense .td-table-heading {
-  font-size: 13px !important;
-}
-
 .v2t-page.v2t-clean.v2t-dense .task-v2 .task-title {
   font-size: 15px !important;
   font-weight: var(--font-weight-semibold);
@@ -3335,25 +3178,6 @@ body:has(.v2t-clean) .study-date-footer button {
   font-size: 14px !important;
 }
 
-.v2t-page.v2t-clean.v2t-dense {
-  --td-columns:
-    24px
-    minmax(0, 2fr)
-    86px
-    minmax(0, 1.4fr)
-    minmax(120px, 0.9fr)
-    88px
-    64px;
-}
-
-@container task-table (min-width: 820px) {
-
-  .v2t-page.v2t-clean.v2t-dense
-  .task-v2:not(.task-editing-v2) {
-    min-height: 48px !important;
-  }
-}
-
 @media (max-width: 700px) {
 
   .v2t-page.v2t-clean.v2t-dense .v2t-stat-heading {
@@ -3370,3 +3194,91 @@ body:has(.v2t-clean) .study-date-footer button {
 }
 
 /* STUDYOS TYPOGRAPHY END */
+
+
+/* Deadline sections replace spreadsheet columns and redundant KPI rows.
+   One scan path: task, contextual details, completion/edit actions. */
+#root .v2t-page.v2t-dense .td-page-header {
+  margin-bottom: 18px !important;
+}
+#root .v2t-page.v2t-dense .td-page-header .td-summary {
+  display: block !important;
+  font-size: 14px !important;
+  color: var(--color-text-muted) !important;
+  line-height: 1.6;
+}
+.td-summary strong { color: var(--color-text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.td-summary .td-summary-overdue, .td-summary-overdue strong { color: var(--color-danger); }
+.v2t-dense .v2t-list .td-group-title {
+  display: flex; align-items: center; gap: 8px;
+  color: var(--color-text) !important; font-size: 14px !important;
+  font-weight: 650; line-height: 1.4;
+  padding: 19px 0 8px; margin: 0 !important;
+}
+.v2t-dense .v2t-list .td-group-title:first-child { padding-top: 12px; }
+.v2t-dense .v2t-list .td-group-overdue { color: var(--color-danger) !important; }
+.v2t-dense .v2t-list .td-group-completed { color: var(--color-text-muted) !important; }
+.td-group-count {
+  color: var(--color-text-muted); font-size: 12px; font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+#root .v2t-page.v2t-clean.v2t-dense .task-v2:not(.task-editing-v2) {
+  display: grid !important;
+  grid-template-columns: 32px minmax(0, 1fr) auto !important;
+  align-items: center; gap: 10px !important;
+  min-height: 61px !important; padding: 7px 2px !important;
+  border-radius: 0 !important; background: transparent !important;
+  margin: 0 !important; border-bottom: 1px solid var(--color-border) !important;
+}
+#root .v2t-page.v2t-clean.v2t-dense .task-v2:not(.task-editing-v2):hover {
+  background: color-mix(in srgb, var(--color-surface-hover) 38%, transparent) !important;
+}
+#root .v2t-page.v2t-dense .task-v2 .task-complete-button {
+  grid-column: 1 !important; grid-row: 1 !important;
+  width: 23px !important; height: 23px !important; min-width: 23px !important;
+  position: relative;
+}
+#root .v2t-page.v2t-dense .task-v2 .task-complete-button::after {
+  content: ""; position: absolute; inset: -9px;
+}
+#root .v2t-page.v2t-dense .task-v2-content {
+  display: block !important; grid-column: 2 !important; grid-row: 1 !important; min-width: 0;
+}
+#root .v2t-page.v2t-dense .task-v2-title-row {
+  display: flex !important; align-items: baseline; flex-wrap: wrap; gap: 5px 9px; margin: 0 !important;
+}
+#root .v2t-page.v2t-dense .task-v2 .task-title { font-size: 15px !important; font-weight: 600; line-height: 1.5 !important; }
+#root .v2t-page.v2t-dense .task-priority-badge {
+  background: transparent !important; border: 0 !important;
+  padding: 0 !important; min-height: 0 !important; font-size: 11px !important;
+}
+#root .v2t-page.v2t-dense .task-priority-badge.priority-medium {
+  position: absolute !important; width: 1px !important; height: 1px !important;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+#root .v2t-page.v2t-dense .task-meta-row {
+  display: flex !important; flex-wrap: wrap; align-items: center; gap: 3px 13px !important; margin-top: 2px;
+}
+#root .v2t-page.v2t-dense .task-meta-row:empty { display: none !important; }
+#root .v2t-page.v2t-dense .task-meta-row .task-meta-item {
+  width: auto !important; font-size: 12px !important;
+  background: transparent !important; border: none !important; padding: 0 !important;
+}
+#root .v2t-page.v2t-dense .task-v2-actions {
+  grid-column: 3 !important; grid-row: 1 !important; gap: 1px !important;
+  align-items: center; justify-content: flex-end;
+}
+#root .v2t-page.v2t-dense .task-icon-button {
+  width: 36px !important; height: 36px !important;
+  background: transparent !important;
+}
+#root .v2t-page.v2t-dense .task-icon-button:hover { background: var(--color-surface-hover) !important; }
+#root .v2t-page.v2t-dense .task-inline-error-bottom { grid-column: 1 / -1 !important; grid-row: 2 !important; }
+@media (max-width: 700px) {
+  #root .v2t-page.v2t-dense .td-page-header { margin-bottom: 12px !important; }
+  #root .v2t-page.v2t-clean.v2t-dense .task-v2:not(.task-editing-v2) {
+    grid-template-columns: 29px minmax(0, 1fr) auto !important; gap: 6px !important;
+    min-height: 64px !important;
+  }
+  #root .v2t-page.v2t-dense .task-icon-button { width: 35px !important; height: 44px !important; }
+}

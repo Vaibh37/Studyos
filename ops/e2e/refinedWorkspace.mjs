@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// Disposable guest data only. Real focus controller, not synthetic timer UI.
+export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, screenshots = null }) {
+  const { context, page } = await newPage(mobile);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const nav = page.getByRole("navigation", { name: mobile ? "Mobile navigation" : "Main navigation" });
+  const link = name => nav.getByRole("link", { name, exact: true });
+  const focusIndicator = mobile ? link("Focus").locator(".mobile-focus-time") : link("Focus").locator(".ss-focus-time");
+  try {
+    await context.addInitScript(theme => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      localStorage.setItem("studyos_theme", theme);
+    }, mobile ? "light" : "dark");
+    await page.clock.install();
+    await page.goto(WEB + "/app/tasks");
+    await button("Add task").waitFor();
+    await page.getByText("No tasks yet", { exact: true }).waitFor();
+    await page.evaluate(async () => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open("studyos_guest_db"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      const tx = db.transaction(["tasks", "subjects"], "readwrite");
+      const day = n => { const d = new Date(); d.setDate(d.getDate()+n); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
+      tx.objectStore("subjects").put({ _id: "fixture-subject", name: "Machine learning", color: "#9883ff" });
+      ["Review gradient descent","Solve tensor exercises","Read backpropagation notes","Finish decision tree article","Prepare tomorrow's interview","Read about optimizers","Set up study environment"].forEach((title,i) => {
+        tx.objectStore("tasks").put({ _id: "fixture-task-"+i, title, completed: i===6, dueDate: i<4?day(i===0?-1:0):i===4?day(2):"", priority: i===0||i===1?"high":"medium", subjectId:"fixture-subject", createdAt:new Date().toISOString(), updatedAt:new Date().toISOString() });
+      });
+      await new Promise((res,rej) => { tx.oncomplete=res;tx.onerror=rej; }); db.close();
+    });
+    await page.reload();
+    await button("Mark Review gradient descent as complete").waitFor();
+    assert.deepEqual(await page.locator(".td-group-title > span:first-child").allTextContents(), ["Overdue","Today","Upcoming","No deadline","Completed"]);
+    if (screenshots) await page.screenshot({ path: resolve(screenshots, "refined-tasks-"+(mobile?"mobile":"desktop")+".png"), fullPage: true });
+    await button("Edit Solve tensor exercises").click();
+    const draft = page.getByRole("textbox", { name: "Task", exact: true });
+    await draft.fill("Unsaved answer");
+    await button("Mark Review gradient descent as complete").click();
+    await button("Mark Review gradient descent as incomplete").waitFor();
+    assert.equal(await draft.inputValue(), "Unsaved answer", "moving an unrelated row must not reset active edit");
+    await button("Cancel").click();
+    assert.equal(await page.locator(".td-group-overdue").count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), true);
+    if (mobile) {
+      await link("Notes").click();
+      await page.getByRole("button", { name: "New note", exact: true }).waitFor();
+      await button("More navigation").click();
+      await page.getByRole("dialog").getByRole("link", {name:"Leaderboard",exact:true}).waitFor();
+      await page.keyboard.press("Escape");
+    }
+    await link("Focus").click();
+    await button("Start focus").waitFor();
+    await page.getByRole("spinbutton", {name:"Custom duration in minutes"}).fill("1");
+    await button("Start focus").click();
+    await button("Pause").waitFor();
+    await focusIndicator.waitFor();
+    await page.clock.runFor(2000);
+    await button("Pause").click();
+    await focusIndicator.locator("xpath=self::*[contains(@class, 'paused')]").waitFor();
+    const paused = await focusIndicator.textContent();
+    await link("Notes").click();
+    await page.getByRole("button", { name: "New note", exact: true }).waitFor();
+    await page.clock.runFor(3000);
+    assert.equal(await focusIndicator.textContent(), paused, "paused time changed outside Focus");
+    await link("Focus").click();
+    await button("Resume").waitFor();
+    await button("Resume").click();
+    await button("Pause").waitFor();
+    await page.clock.runFor(1100);
+    const before = await focusIndicator.textContent();
+    await link("Tasks").click();
+    await button("Add task").waitFor();
+    await page.clock.runFor(2500);
+    assert.notEqual(await focusIndicator.textContent(),before,"Focus timer froze outside the Focus route");
+    await link("Notes").click();
+    await page.getByRole("button",{name:"New note",exact:true}).waitFor();
+    assert.equal(await page.getByRole("button", {name:"New note",exact:true}).count(),1);
+    await page.getByText("Your ideas start here", {exact:true}).waitFor();
+    assert.equal(await page.getByText("No note selected", {exact:true}).count(),0);
+    assert.equal(await page.getByRole("textbox",{name:"Search notes"}).isVisible(),false);
+    if (screenshots) await page.screenshot({path:resolve(screenshots,"refined-active-"+(mobile?"mobile":"desktop")+".png")});
+    await button("New note").click();
+    const editor = page.getByRole("textbox", {name:"Note content",exact:true});
+    await editor.waitFor();
+    await editor.fill("Gradient descent updates parameters in the direction of decreasing loss.");
+    await button("Save note").click();
+    await page.clock.fastForward(65_000);
+    await page.waitForFunction(async()=>{
+      const db=await new Promise(res=>{const r=indexedDB.open("studyos_guest_db");r.onsuccess=()=>res(r.result);});
+      const result=await new Promise(res=>{const r=db.transaction("studySessions").objectStore("studySessions").getAll();r.onsuccess=()=>res(r.result);});
+      db.close();return result.length===1 && result[0].durationSeconds===60;
+    });
+    await focusIndicator.waitFor({state:"hidden"});
+    if (mobile) await button("Back to notes").click();
+    await link("Focus").click();
+    await button("Start focus").waitFor();
+    assert.equal(await page.locator(".v2f-history-item").count(),1,"session should already be saved on the Notes route, exactly once");
+    console.log("PASS deadline groups, draft isolation, accessible navigation and background Focus save ·",mobile?"mobile":"desktop");
+  } finally { await context.close(); }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.env.STUDYOS_E2E !== "isolated-local-only") throw Error("isolated E2E opt-in required");
+  const { chromium } = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href);
+  const WEB = "http://127.0.0.1:5174";
+  const browser=await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}: {}) });
+  try {
+    const newPage=async mobile=>{
+      const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1440,height:900},reducedMotion:"reduce",serviceWorkers:"block"});
+      await context.route("**/*",route=>new URL(route.request().url()).origin===WEB?route.continue():route.abort("blockedbyclient"));
+      await context.routeWebSocket("**/*",ws=>ws.close());
+      const page=await context.newPage();page.setDefaultTimeout(20_000);return {context,page};
+    };
+    for(const mobile of [false,true]) await refinedWorkspaceJourney({newPage, WEB, mobile, screenshots:process.env.WORKSPACE_SCREENSHOTS});
+  } finally {await browser.close();}
+}
