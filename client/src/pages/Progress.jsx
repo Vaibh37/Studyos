@@ -1,6 +1,7 @@
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
@@ -31,6 +32,9 @@ import {
 } from "../context/AuthContext";
 
 import { readStudyData } from "../services/api";
+import { createPortal } from "react-dom";
+import { isAndroidPreview } from "../services/androidPreview";
+import { useNativeBack } from "../components/NativeBackBridge";
 
 import {
   localDb,
@@ -41,6 +45,7 @@ import {
 } from "../services/studySessionData";
 
 import "../styles/progress-v2.css";
+import "./Progress.native.css";
 
 
 // =========================================================
@@ -1870,7 +1875,7 @@ function Progress() {
           text:
             `You've logged ${formatStudyTime(
               topSubject.focusSeconds
-            )} in this subject. Check the subject distribution below for balance.`,
+            )} in this subject. Check the subject distribution for balance.`,
         };
       }
 
@@ -1912,8 +1917,28 @@ function Progress() {
   // UI
   // =======================================================
 
-  const [showAllActivity, setShowAllActivity] = useState(false);
+  const [showAllActivity, setShowAllActivity] = useState(isAndroidPreview);
   const [showAllSubjects, setShowAllSubjects] = useState(false);
+  const [progressView, setProgressView] = useState("overview");
+  const [refreshSlot, setRefreshSlot] = useState(null);
+  const [selectedDayKey, setSelectedDayKey] = useState(null);
+  const selectedDay = consistencyDays.find(day => day.key === selectedDayKey) || consistencyDays.at(-1);
+
+  useLayoutEffect(() => {
+    if (isAndroidPreview) setRefreshSlot(document.getElementById("native-progress-refresh-slot"));
+  }, []);
+  useLayoutEffect(() => {
+    if (isAndroidPreview) {
+      const main = document.getElementById("workspace-main");
+      if (main) main.scrollTop = 0;
+    }
+  }, [progressView]);
+  useNativeBack(() => {
+    if (progressView === "overview") return false;
+    setProgressView("overview");
+    return true;
+  });
+  const hideView = view => isAndroidPreview && progressView !== view;
 
   const axisStep = Math.max(
     900,
@@ -1947,31 +1972,37 @@ function Progress() {
       })
     : "—";
 
+  const refreshButton = (
+    <button type="button" className={isAndroidPreview ? "native-icon-button native-progress-refresh" : "sp-icon-button"}
+      disabled={refreshing || loading} onClick={() => loadProgress(true)}
+      aria-label="Refresh progress" title="Refresh progress">
+      <RefreshCw size={19} className={refreshing ? "sp-spin" : ""} aria-hidden="true" />
+    </button>
+  );
+
   return (
-    <div className="sp-page">
+    <div className={"sp-page" + (isAndroidPreview ? " native-progress-page" : "")}>
 
-      {/* HEADER */}
-
-      <header className="sp-header">
-        <div>
-          <h1>Progress</h1>
-          <p>Your study activity at a glance.</p>
-        </div>
-
-        <button
-          type="button"
-          className="sp-icon-button"
-          disabled={refreshing}
-          onClick={() => loadProgress(true)}
-          aria-label="Refresh progress"
-          title="Refresh progress"
-        >
-          <RefreshCw
-            size={17}
-            className={refreshing ? "sp-spin" : ""}
-          />
-        </button>
-      </header>
+      {/* Android uses the real app bar; web keeps its existing page header. */}
+      {isAndroidPreview ? <>
+        <h1 className="ws-sr-only">Progress</h1>
+        {refreshSlot ? createPortal(refreshButton, refreshSlot) : refreshButton}
+        <nav className="native-progress-tabs" aria-label="Progress views">
+          {[
+            ["overview", "Overview"],
+            ["consistency", "Consistency"],
+            ["breakdown", "Breakdown"],
+            ["activity", "Activity"],
+          ].map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={progressView === id}
+              className={progressView === id ? "is-active" : ""}
+              onClick={() => setProgressView(id)}>{label}</button>
+          ))}
+        </nav>
+      </> : <header className="sp-header">
+        <div><h1>Progress</h1><p>Your study activity at a glance.</p></div>
+        {refreshButton}
+      </header>}
 
       {error && (
         <div className="sp-error" role="alert">
@@ -1995,38 +2026,38 @@ function Progress() {
 
           {/* PRIMARY METRICS */}
 
-          <section className="sp-stats" aria-label="Key metrics">
+          <section className="sp-stats" hidden={hideView("overview")} aria-label="Key metrics">
 
             <StudyMetric
               label="Today"
               value={formatStudyTime(todayFocusSeconds)}
-              detail={`${goalPercent}% of daily goal`}
+              detail={isAndroidPreview ? undefined : `${goalPercent}% of daily goal`}
             />
 
             <StudyMetric
               label="Last 7 days"
               value={formatStudyTime(weekStudySeconds)}
-              detail={trendText}
+              detail={isAndroidPreview ? undefined : trendText}
               trend={weekTrend.direction}
             />
 
             <StudyMetric
-              label="Focus streak"
+              label={isAndroidPreview ? "Streak" : "Focus streak"}
               value={`${currentStreak} ${currentStreak === 1 ? "day" : "days"}`}
-              detail="Consecutive active days"
+              detail={isAndroidPreview ? undefined : "Consecutive active days"}
             />
 
             <StudyMetric
-              label="Task completion"
+              label={isAndroidPreview ? "Tasks done" : "Task completion"}
               value={`${completionRate}%`}
-              detail={`${completedCount} of ${totalTasks} completed`}
+              detail={isAndroidPreview ? undefined : `${completedCount} of ${totalTasks} completed`}
             />
 
           </section>
 
           {/* DAILY GOAL */}
 
-          <section className="sp-daily-goal">
+          <section className="sp-daily-goal" hidden={hideView("overview")}>
 
             <div className="sp-section-heading">
               <div>
@@ -2065,7 +2096,7 @@ function Progress() {
 
           {/* WEEKLY CHART AND OVERVIEW */}
 
-          <section className="sp-main-grid">
+          <section className="sp-main-grid" hidden={hideView("overview")}>
 
             <article className="sp-chart-panel">
 
@@ -2073,10 +2104,10 @@ function Progress() {
 
                 <div>
                   <h2>Focus activity</h2>
-                  <p>Last 7 days</p>
+                  <p>{isAndroidPreview && weekTrend.value !== null ? "Last 7 days · vs prior week" : "Last 7 days"}</p>
                 </div>
 
-                <span className={`sp-trend is-${weekTrend.direction}`}>
+                <span className={`sp-trend is-${weekTrend.direction}`} aria-label={trendText} title={trendText}>
                   <TrendIcon size={15} />
                   {weekTrend.value === null
                     ? "New activity"
@@ -2113,7 +2144,7 @@ function Progress() {
                       >
 
                         <span className="sp-chart-value">
-                          {formatStudyTime(day.focusSeconds)}
+                          {isAndroidPreview ? formatStudyTime(day.focusSeconds).replace(" ", "") : formatStudyTime(day.focusSeconds)}
                         </span>
 
                         <div className="sp-chart-slot">
@@ -2121,6 +2152,7 @@ function Progress() {
                             className="sp-chart-bar"
                             style={{
                               height: `${Math.min(100, (day.focusSeconds / axisMax) * 100)}%`,
+                              minHeight: isAndroidPreview && day.focusSeconds > 0 ? 3 : undefined,
                             }}
                           />
                         </div>
@@ -2178,7 +2210,7 @@ function Progress() {
 
           {/* CONSISTENCY */}
 
-          <section className="sp-consistency">
+          <section className="sp-consistency" hidden={hideView("consistency")}>
 
             <div className="sp-section-heading">
 
@@ -2188,7 +2220,7 @@ function Progress() {
               </div>
 
               <span className="sp-muted">
-                {active30Days} active days
+                {active30Days} active {active30Days === 1 ? "day" : "days"}
               </span>
 
             </div>
@@ -2206,13 +2238,15 @@ function Progress() {
                         month: "short",
                       })}: ${formatStudyTime(day.focusSeconds)}, ${day.taskCount} tasks`;
 
-                    return (
-                      <div
-                        key={day.key}
-                        className={`sp-heatmap-cell level-${day.level}`}
-                        title={description}
-                        aria-label={description}
-                      >
+                    return isAndroidPreview ? (
+                      <button key={day.key} type="button" className={`sp-heatmap-cell level-${day.level}`}
+                        title={description} aria-label={description} aria-pressed={selectedDay?.key === day.key}
+                        data-today={day.key === dateKey(today)} onClick={() => setSelectedDayKey(day.key)}>
+                        {day.date.getDate()}
+                      </button>
+                    ) : (
+                      <div key={day.key} className={`sp-heatmap-cell level-${day.level}`}
+                        title={description} aria-label={description}>
                         {day.date.getDate()}
                       </div>
                     );
@@ -2232,6 +2266,19 @@ function Progress() {
                 </div>
 
               </div>
+
+              {isAndroidPreview && selectedDay && <div className="native-progress-day-detail" aria-live="polite">
+                <div className="native-progress-day-title">
+                  <CalendarCheck2 size={16} aria-hidden="true" />
+                  <strong>{selectedDay.date.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}</strong>
+                  {selectedDay.key === dateKey(today) && <small>Today</small>}
+                </div>
+                <div className="native-progress-day-metrics">
+                  <StudyMetric label="Focus time" value={formatStudyTime(selectedDay.focusSeconds)} />
+                  <StudyMetric label="Tasks done" value={selectedDay.taskCount} />
+                  <StudyMetric label="Daily goal" value={`${Math.round(selectedDay.focusSeconds / (dailyGoalMinutes * 60) * 100)}%`} />
+                </div>
+              </div>}
 
               <div className="sp-consistency-metrics">
 
@@ -2273,7 +2320,7 @@ function Progress() {
 
           {/* SUBJECT DISTRIBUTION */}
 
-          <section className="sp-subjects">
+          <section className="sp-subjects" hidden={hideView("breakdown")}>
 
             <div className="sp-section-heading">
 
@@ -2399,7 +2446,7 @@ function Progress() {
 
           {/* TASKS AND NOTES */}
 
-          <section className="sp-secondary-grid">
+          <section className="sp-secondary-grid" hidden={hideView("breakdown")}>
 
             <article className="sp-summary-panel">
 
@@ -2424,7 +2471,7 @@ function Progress() {
                 <StudyMetric label="Total" value={totalTasks} />
                 <StudyMetric label="Completed" value={completedCount} />
                 <StudyMetric label="Pending" value={pendingCount} />
-                <StudyMetric label="Today" value={completedToday} />
+                <StudyMetric label={isAndroidPreview ? "Done today" : "Today"} value={completedToday} />
 
               </div>
 
@@ -2452,7 +2499,7 @@ function Progress() {
 
           {/* RECENT ACTIVITY */}
 
-          <section className="sp-activity">
+          <section className="sp-activity" hidden={hideView("activity")}>
 
             <div className="sp-section-heading">
 
@@ -2518,7 +2565,7 @@ function Progress() {
 
           {/* INSIGHT */}
 
-          <aside className="sp-insight">
+          <aside className="sp-insight" hidden={hideView("overview")}>
 
             <InsightIcon size={19} />
 
