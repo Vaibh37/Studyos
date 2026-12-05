@@ -83,6 +83,13 @@ export default function DeleteAccountSettings() {
       });
 
       try {
+        await (await import("../services/documentLibrary")).forgetAllDocuments("account:"+user.uid);
+      } catch {
+        // Cloud deletion has already succeeded; don't report that it failed.
+        // The local source copy can still be removed using browser site data.
+        window.alert("Your account was deleted. The browser couldn't remove remembered PDF copies. Clear StudyOS site data to remove them.");
+      }
+      try {
         clearProfileName(localStorage, firebaseUser);
         clearOnboarding(localStorage, onboardingKey(firebaseUser));
       } catch { /* Account deletion already succeeded on the server. */ }
