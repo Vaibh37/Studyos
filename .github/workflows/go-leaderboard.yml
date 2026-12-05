@@ -35,3 +35,7 @@ jobs:
         run: |
           set -o pipefail
           node ops/capacity/go-leaderboard-bench.mjs "$RUNNER_TEMP/studyos-leaderboard" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare hybrid and Node under concurrent loopback HTTP load
+        run: |
+          set -o pipefail
+          node ops/capacity/go-leaderboard-load.mjs "$RUNNER_TEMP/studyos-leaderboard" | tee -a "$GITHUB_STEP_SUMMARY"
