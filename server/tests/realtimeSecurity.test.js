@@ -286,12 +286,15 @@ test("R2 presigned PUT cryptographically binds approved file size and MIME type"
 test("authenticated API budget applies across IPs without blocking other accounts", async () => {
   const express = require("express");
   const { authenticatedApiLimiter } = require("../middleware/rateLimiters");
+  const { rateLimit } = require("express-rate-limit");
   const app = express();
   app.set("trust proxy", 1);
+  // An independent fixture IP ceiling must not mask the tested account quota.
+  app.use(rateLimit({ windowMs: 60_000, limit: 1000 }));
   app.get("/private", (req, res, next) => {
     req.user = { uid: req.headers.authorization };
-    authenticatedApiLimiter(req, res, next);
-  }, (req, res) => res.json({ok:true}));
+    next();
+  }, authenticatedApiLimiter, (req, res) => res.json({ok:true}));
   const server = http.createServer(app);
   try {
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));

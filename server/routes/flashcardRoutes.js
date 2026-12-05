@@ -13,7 +13,8 @@ const present = doc => ({
   _id: doc.deckId, name: doc.name, language: doc.language || "", cards: doc.cards,
   revision: doc.revision, createdAt: doc.createdAt, updatedAt: doc.updatedAt,
 });
-const owned = req => ({ userId: req.user.uid, deckId: validateId(req.params.id) });
+// Keep identifier equality explicit so request values cannot become selectors.
+const owned = req => ({ userId: req.user.uid, deckId: { $eq: validateId(req.params.id) } });
 const wrap = fn => async (req, res) => {
   try { await fn(req, res); }
   catch (err) {
@@ -30,7 +31,7 @@ router.get("/", wrap(async (req, res) => {
 
 router.post("/", wrap(async (req, res) => {
   const deck = makeDeck(req.body);
-  const query = { userId: req.user.uid, deckId: deck._id };
+  const query = { userId: req.user.uid, deckId: { $eq: deck._id } };
   // Idempotent creation keeps retries and starter packs from duplicating decks.
   const existing = await FlashcardDeck.findOne(query).lean();
   if (existing) return res.json(present(existing));
@@ -39,7 +40,7 @@ router.post("/", wrap(async (req, res) => {
   }
   const { _id, createdAt, updatedAt, ...values } = deck;
   try {
-    const doc = await FlashcardDeck.create({ ...query, ...values });
+    const doc = await FlashcardDeck.create({ userId: req.user.uid, deckId: _id, ...values });
     res.status(201).json(present(doc.toObject()));
   } catch (err) {
     if (err.code !== 11000) throw err;
@@ -61,12 +62,12 @@ router.get("/:id", wrap(async (req, res) => {
 // revision check rather than overwriting another device's changes.
 async function reviewOneCard(query, payload, res) {
   const cardId = validateId(payload.cardId);
-  const projection = { _id: 0, deckId: 1, revision: 1, updatedAt: 1, cards: { $elemMatch: { id: cardId } } };
+  const projection = { _id: 0, deckId: 1, revision: 1, updatedAt: 1, cards: { $elemMatch: { id: { $eq: cardId } } } };
   const doc = await FlashcardDeck.findOne(query).select(projection).lean();
   if (!doc) return res.status(404).json({ message: "Deck not found." });
   const next = applyDeckAction({ revision: doc.revision, cards: doc.cards || [] }, payload);
   const updated = await FlashcardDeck.findOneAndUpdate(
-    { ...query, revision: doc.revision, "cards.id": cardId },
+    { ...query, revision: doc.revision, "cards.id": { $eq: cardId } },
     { $set: { "cards.$": next.cards[0], revision: next.revision } },
     { returnDocument: "after", runValidators: true, projection }
   ).lean();
