@@ -28,7 +28,6 @@ const firebaseAdminAuth =
   );
 
 const {
-  calculateLeaderboardScore,
   getLeaderboardStartDate,
 } = require(
   "../utils/leaderboardScore"
@@ -36,6 +35,9 @@ const {
 
 const { leaderboardActivityFilters } = require("../utils/leaderboardActivityFilters");
 const { findMissingLeaderboardUserIds } = require("../utils/leaderboardAccountVerification");
+
+const { createLeaderboardScorer } = require("../utils/leaderboardBatch");
+const scoreBatch = createLeaderboardScorer();
 
 const router =
   express.Router();
@@ -470,43 +472,12 @@ router.get(
       // CALCULATE PUBLIC AGGREGATES
       // ===================================================
 
-      const calculated =
-        profiles.map(
-          (profile) => {
-            const metrics =
-              calculateLeaderboardScore({
-                sessions:
-                  sessionsByUser.get(
-                    profile.userId
-                  ) || [],
-
-                tasks:
-                  tasksByUser.get(
-                    profile.userId
-                  ) || [],
-
-                referenceDate:
-                  now,
-              });
-
-            return {
-              userId:
-                profile.userId,
-
-              displayName:
-                profile.displayName,
-
-              score:
-                metrics.score,
-
-              focusMinutes:
-                metrics.focusMinutes,
-
-              completedTasks:
-                metrics.completedTasks,
-            };
-          }
-        );
+      const scores = await scoreBatch(profiles, sessionsByUser, tasksByUser, now);
+      const calculated = profiles.map((profile, index) => ({
+        userId: profile.userId,
+        displayName: profile.displayName,
+        ...scores[index],
+      }));
 
       // ===================================================
       // RANK

@@ -1,0 +1,37 @@
+name: Go leaderboard candidate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-leaderboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Format, vet, race test and build
+        working-directory: server/native/leaderboard
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/studyos-leaderboard" .
+      - name: Verify cross-language parity and failure handling
+        env:
+          STUDYOS_TEST_GO_LEADERBOARD_BINARY: ${{ runner.temp }}/studyos-leaderboard
+        run: node --test server/tests/leaderboardBatch.test.js
+      - name: Benchmark end-to-end computation
+        run: |
+          set -o pipefail
+          node ops/capacity/go-leaderboard-bench.mjs "$RUNNER_TEMP/studyos-leaderboard" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -477,3 +477,27 @@ module.exports = {
 
   calculateLeaderboardScore,
 };
+// Only the already-authorized, seven-day scoring inputs cross the local
+// worker boundary. Reuse the JS coercion and date semantics for legacy rows.
+function normalizeLeaderboardActivity(sessions, tasks, referenceDate) {
+  const start = getLeaderboardStartDate(referenceDate).getTime();
+  const end = referenceDate.getTime();
+  const dayFor = value => {
+    const time = new Date(value).getTime();
+    return Number.isFinite(time) && time >= start && time <= end
+      ? Math.floor((time - start) / 86400000) : -1;
+  };
+  const focus = [];
+  const taskActivity = [];
+  for (const session of sessions) {
+    const day = dayFor(session?.startedAt || session?.endedAt || session?.createdAt);
+    if (day !== -1) focus.push([day, getSessionXp(session)]);
+  }
+  for (const task of tasks) {
+    if (!task?.completed || !task.completedAt) continue;
+    const day = dayFor(task.firstCompletedAt || task.completedAt);
+    if (day !== -1) taskActivity.push([day, getTaskXp(task)]);
+  }
+  return { focus, tasks: taskActivity };
+}
+module.exports.normalizeLeaderboardActivity = normalizeLeaderboardActivity;
