@@ -6,7 +6,6 @@ export async function examPlanJourney({newPage, WEB, API, emailForm, credentials
   const dialog=page.getByRole("dialog");
   const visible=locator=>locator.waitFor({state:"visible",timeout:30_000});
   const now=new Date();
-  now.setHours(12,0,0,0);
   const localKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
   const future=new Date(now); future.setDate(future.getDate()+7);
   try {
@@ -15,7 +14,6 @@ export async function examPlanJourney({newPage, WEB, API, emailForm, credentials
       localStorage.setItem("studyos_onboarding_v1:guest","completed");
     });
     else await emailForm(page,credentials("ExamPlan"),true);
-    await page.clock.setFixedTime(now);
     await page.goto(WEB+"/app/subjects",{waitUntil:"domcontentloaded"});
     await button("Plan exam").click();
     await visible(dialog.getByRole("heading",{name:"Plan an exam"}));
@@ -41,8 +39,19 @@ export async function examPlanJourney({newPage, WEB, API, emailForm, credentials
     await visible(button("Mark Study: Graph traversal · 40m as complete"));
     await button("Mark Study: Graph traversal · 40m as complete").click();
     await visible(button("Mark Study: Graph traversal · 40m as incomplete"));
-    const next=new Date(now);next.setDate(next.getDate()+1);
-    await page.clock.setFixedTime(next);
+    // Exercise a real overdue deadline through the existing task editor.
+    // This avoids browser-clock emulation across navigation and keeps both
+    // the guest browser and signed-in server on the same calendar day.
+    const binary = "Study: Binary search · 40m";
+    await button("Edit " + binary).click();
+    await page.locator(".task-edit-field").getByRole("button",{name:/^Due date:/}).click();
+    const yesterday = new Date(now); yesterday.setDate(yesterday.getDate()-1);
+    const dateLabel = yesterday.toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+    const yesterdayButton = button(dateLabel);
+    if (!await yesterdayButton.count()) await button("Previous month").click();
+    await yesterdayButton.click();
+    await button("Save").click();
+    await visible(button("Edit " + binary));
     await page.goto(WEB+"/app/subjects",{waitUntil:"domcontentloaded"});
     await button("View plans").click();
     await visible(dialog.getByText("1 task is overdue.",{exact:true}));
