@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { suggestRecallCards, MAX_RECALL_CARDS } from "../src/services/noteRecall.js";
+import { normalizeCard } from "../src/services/flashcardCore.mjs";
+
+test("drafts editable prompts using literal user-provided definitions, Q/A and short headings", () => {
+  assert.deepEqual(suggestRecallCards([
+    "# Biology",
+    "- **Mitochondria:** produce ATP",
+    "- Ribosomes — synthesize proteins",
+    "Q: What stores genetic information?",
+    "A: DNA",
+    "## Cell membrane",
+    "Selectively regulates transport.",
+    "Contains phospholipids.",
+  ].join("\n")), [
+    { front: "Explain: Mitochondria", back: "produce ATP" },
+    { front: "Explain: Ribosomes", back: "synthesize proteins" },
+    { front: "What stores genetic information?", back: "DNA" },
+    { front: "Recall: Cell membrane", back: "Selectively regulates transport.\nContains phospholipids." },
+  ]);
+});
+
+test("skips code, links, tables, orphan answers, duplicate prompts and oversized answers", () => {
+  const source = [
+    "# Notes",
+    "```txt",
+    "Secret: not a card",
+    "```",
+    "Link: https://example.invalid",
+    "| X: Y |",
+    "A: unmatched",
+    "Mass: inertia",
+    "Mass: duplicate",
+    "Large: " + "x".repeat(401),
+    "# Long section",
+    "x".repeat(401),
+  ].join("\n");
+  assert.deepEqual(suggestRecallCards(source), [{ front: "Explain: Mass", back: "inertia" }]);
+  assert.deepEqual(suggestRecallCards("A paragraph without structured recall material."), []);
+});
+
+test("bounds suggestions and produces valid flashcard payloads", () => {
+  const source = Array.from({ length: 50 }, (_, i) => `Term ${i}: Definition ${i}`).join("\n");
+  const cards = suggestRecallCards(source);
+  assert.equal(cards.length, MAX_RECALL_CARDS);
+  for (const [i, card] of cards.entries()) assert.doesNotThrow(() => normalizeCard({ ...card, id: "card-" + i }));
+});
+
+test("does not extract a partially clipped final heading section or line", () => {
+  assert.deepEqual(suggestRecallCards("# Long\n" + "x".repeat(40_000)), []);
+});

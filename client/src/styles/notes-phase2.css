@@ -2846,3 +2846,6 @@ ul[data-type="taskList"] {
   border: 1px solid var(--color-border-strong); color: var(--color-text); background: var(--color-control);
 }
 .n3-editor-recovery p { font-size: 13px; line-height: 1.5; color: var(--color-text-muted); margin-bottom: 12px; }
+
+.n3-clean .n3-editor-tools .n3-recall-trigger { width: auto; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; font-size: 12px; font-weight: 600; }
+.n3-clean .n3-recall-trigger:disabled { opacity: .5; cursor: not-allowed; }

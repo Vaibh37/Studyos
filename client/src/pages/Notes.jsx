@@ -7,6 +7,7 @@ import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Cards,
   BookOpen,
   Check,
   Clock3,
@@ -30,6 +31,7 @@ import StudySelect from "../components/StudySelect";
 import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
 
+const NoteRecallDialog = lazy(() => loadModuleWithDeadline(() => import("../components/NoteRecallDialog")));
 const RichNoteEditor = lazy(() => loadModuleWithDeadline(() => import("../components/RichNoteEditor")));
 
 const NoteTile = memo(function NoteTile({ note, subject, active, updatedLabel, onOpen }) {
@@ -175,6 +177,7 @@ export default function Notes() {
   const [savedNotice, setSavedNotice] = useState("");
   const [draftRecovery, setDraftRecovery] = useState(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [recallOpen, setRecallOpen] = useState(null);
   const fieldsRef = useRef(noteFields(null));
 
   const selectedNoteRef = useRef(null);
@@ -1058,6 +1061,9 @@ export default function Notes() {
                 </span>
 
                 <div className="n3-editor-tools">
+                  <button className="n3-recall-trigger" type="button" onClick={() => setRecallOpen({ scope: draftScope, title, content, uid: firebaseUser?.uid })} aria-label="Create flashcards from note" title="Create flashcards from note" disabled={!content.trim()}>
+                    <Cards size={19} /><span>Recall</span>
+                  </button>
                   <button
                     type="button"
                     onClick={togglePin}
@@ -1190,6 +1196,13 @@ export default function Notes() {
         )}
       </div>
 
+      {recallOpen && recallOpen.scope === draftScope && selectedNote && (
+        <RecoveryBoundary fallback={() => <div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Recall unavailable" onDismiss={() => setRecallOpen(null)}><p>Couldn't load the recall builder.</p><div><button type="button" onClick={() => setRecallOpen(null)}>Close</button></div></DialogSurface></div>}>
+          <Suspense fallback={<div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Loading recall builder" onDismiss={() => setRecallOpen(null)}><WorkspaceSkeleton count={2} label="Recall builder" /><div><button type="button" onClick={() => setRecallOpen(null)}>Cancel</button></div></DialogSurface></div>}>
+            <NoteRecallDialog key={`${isGuest ? "guest" : firebaseUser?.uid}:${selectedNote._id}`} title={recallOpen.title} content={recallOpen.content} guest={isGuest} uid={recallOpen.uid} onClose={() => setRecallOpen(null)} />
+          </Suspense>
+        </RecoveryBoundary>
+      )}
       {confirmDiscard && selectedNote && (
         <div className="n3-confirm-overlay" role="presentation">
           <DialogSurface as="section" className="n3-confirm" role="alertdialog"
