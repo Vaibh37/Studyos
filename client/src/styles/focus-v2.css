@@ -1526,28 +1526,6 @@
     font-size: 12px;
   }
 
-  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus {
-    min-height: 52px;
-    margin: 0;
-    padding: 6px 9px;
-    border-radius: 10px;
-    gap: 8px;
-  }
-
-  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-icon {
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
-  }
-
-  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-copy {
-    gap: 2px;
-  }
-
-  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-copy strong {
-    font-size: 13px;
-  }
-
   html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-controls {
     width: 100%;
     gap: var(--focus-phone-gap);
@@ -1666,5 +1644,62 @@
 
   html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-stat strong {
     font-size: 18px !important;
+  }
+}
+
+/* The Focus-specific blocking tile shares the existing tool bar rather than
+   consuming a whole row. Settings keeps its full-width entry and dialog. */
+html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-header-actions:has(.fp-entry-focus) {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px !important;
+}
+
+html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-header-actions .fp-entry-focus {
+  width: auto;
+  max-width: 220px;
+  min-width: 0;
+  min-height: 44px;
+  flex: 0 1 auto;
+  margin: 0 auto 0 0;
+  padding: 6px 9px 6px 6px;
+  border-radius: 10px;
+  gap: 6px;
+}
+
+html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-copy {
+  gap: 3px;
+}
+
+html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-copy strong {
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-meta {
+  font-size: 11px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .fp-entry-focus .fp-entry-status {
+  display: inline;
+  font-size: inherit;
+}
+
+@media (max-width: 350px) {
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-header-actions:has(.fp-entry-focus) {
+    gap: 3px !important;
+  }
+
+  html[data-studyos-native="android"] #root .native-app-shell .v2f-clean .v2f-header-actions .fp-entry-focus {
+    padding-inline: 5px;
+    gap: 4px;
   }
 }

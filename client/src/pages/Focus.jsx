@@ -3035,6 +3035,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
         </div>
 
         <div className="v2f-header-actions">
+          {!loading && <StrictFocusControls inFocus timerRunning={status==="running"} />}
           <button
             type="button"
             className="v2f-refresh"
@@ -3298,7 +3299,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
 
               </div>
 
-              <StrictFocusControls inFocus timerRunning={status==="running"} />
               <div className="v2f-controls">
 
                 {status === "idle" && (

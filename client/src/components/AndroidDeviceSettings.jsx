@@ -149,11 +149,18 @@ export function StrictFocusControls({inFocus=false,timerRunning=false}){
   const filtered=(apps||[]).filter(a=>a.label.toLowerCase().includes(query.trim().toLowerCase())&&(screen!=="test"||(storedMode==="strict"?!(status?.focusPackages||[]).includes(a.packageName):(status?.focusPackages||[]).includes(a.packageName))));
   if(!hasNativeDevice())return null;
   const sectionTitle=screen==="apps"?(mode==="strict"?"Allowed apps":"Blocked apps"):screen==="test"?"Test blocker":"Focus protection";
+  const modeTitle=PROTECTION_MODES.find(m=>m.id===storedMode)?.title||"Off";
+  const compactMode=storedMode==="strict"?"All apps":storedMode==="selective"?"Selected":"";
   return <>
-    <button type="button" className={"fp-entry"+(inFocus?" fp-entry-focus":"")} onClick={open} disabled={!status}>
-      <span className={"fp-entry-icon"+(active?" active":"")}><ShieldCheck size={21} weight={active?"fill":"regular"}/></span>
-      <span className="fp-entry-copy"><strong>App blocking</strong><small>{PROTECTION_MODES.find(m=>m.id===storedMode)?.title||"Off"}{active?" · During focus":""}</small></span>
-      <span className={"fp-entry-status"+(active?" active":"")}>{stateLabel}</span><ChevronRight size={16}/>
+    <button type="button" className={"fp-entry"+(inFocus?" fp-entry-focus":"")} onClick={open} disabled={!status}
+      aria-label={inFocus?`App blocking: ${status?modeTitle+", ":""}${stateLabel}`:undefined} aria-haspopup="dialog">
+      <span className={"fp-entry-icon"+(active?" active":"")} aria-hidden="true"><ShieldCheck size={21} weight={active?"fill":"regular"}/></span>
+      {inFocus?<span className="fp-entry-copy"><strong>App blocking</strong><small className="fp-entry-meta">
+        {status&&compactMode&&<span>{compactMode} · </span>}<span className={"fp-entry-status"+(active?" active":"")}>{stateLabel}</span>
+      </small></span>:<>
+        <span className="fp-entry-copy"><strong>App blocking</strong><small>{modeTitle}{active?" · During focus":""}</small></span>
+        <span className={"fp-entry-status"+(active?" active":"")}>{stateLabel}</span><ChevronRight size={16}/>
+      </>}
     </button>
     {screen&&createPortal(<div className="fp-backdrop" onClick={e=>{if(e.target===e.currentTarget)close();}}>
       <DialogSurface className="fp-sheet" aria-labelledby="fp-heading" onDismiss={screen==="settings"?close:()=>setScreen("settings")}>
