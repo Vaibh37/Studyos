@@ -1005,12 +1005,74 @@ async function mutateFlashcardDeck(id, transform) {
   });
 }
 
+// A plan is committed in one IndexedDB transaction, including its subject
+// check. Existing deterministic keys make a retry non-destructive.
+async function createExamPlanTasks(items, subjectId) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["tasks", "subjects"], "readwrite");
+    const store = tx.objectStore("tasks");
+    let failure;
+    const fail = message => { failure = new Error(message); tx.abort(); };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure || tx.error || new Error("Plan save cancelled."));
+    const insert = subject => {
+      const now = new Date().toISOString();
+      for (const item of items) {
+        const id = "exam-" + item.examPlan.planId + "-" + item.examPlan.item;
+        const get = store.get(id);
+        get.onsuccess = () => {
+          const current = get.result;
+          if (current) {
+            if (Object.keys(item.examPlan).some(k => current.examPlan?.[k] !== item.examPlan[k]))
+              fail("This plan ID already contains different work.");
+            return;
+          }
+          store.add({ ...item, _id: id, subjectId: subject?._id || null, subjectName: subject?.name || "",
+            completed: false, completedAt: null, dueTime: "", priority: "medium", createdAt: now, updatedAt: now });
+        };
+      }
+    };
+    if (!subjectId) insert(null);
+    else {
+      const get = tx.objectStore("subjects").get(subjectId);
+      get.onsuccess = () => get.result ? insert(get.result) : fail("Subject no longer exists.");
+    }
+  });
+}
+
+async function recoverExamPlanTasks(planId, changes) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("tasks", "readwrite");
+    const store = tx.objectStore("tasks");
+    let failure;
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure || tx.error || new Error("Plan recovery cancelled."));
+    for (const change of changes) {
+      const get = store.get(change.id);
+      get.onsuccess = () => {
+        const row = get.result;
+        if (!row || row.completed || row.examPlan?.planId !== planId || row.updatedAt !== change.updatedAt ||
+            change.dueDate >= row.examPlan.examDate) {
+          failure = new Error("This plan changed. Refresh before rescheduling.");
+          tx.abort();
+          return;
+        }
+        store.put({ ...row, dueDate: change.dueDate, updatedAt: new Date().toISOString() });
+      };
+    }
+  });
+}
+
 // =========================================================
 // EXPORT
 // =========================================================
 
 export const localDb = {
   getAll,
+  createExamPlanTasks,
+  recoverExamPlanTasks,
   getCounts,
   getStudyDataSnapshot,
   clearStudyDataIfUnchanged,

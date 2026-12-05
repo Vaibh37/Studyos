@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+
+export async function examPlanJourney({newPage, WEB, API, emailForm, credentials, guest = true}) {
+  const {context,page}=await newPage();
+  const button=name=>page.getByRole("button",{name,exact:true});
+  const dialog=page.getByRole("dialog");
+  const visible=locator=>locator.waitFor({state:"visible",timeout:30_000});
+  const now=new Date();
+  now.setHours(12,0,0,0);
+  const localKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+  const future=new Date(now); future.setDate(future.getDate()+7);
+  try {
+    if(guest)await context.addInitScript(()=>{
+      localStorage.setItem("studyos_guest_mode","true");
+      localStorage.setItem("studyos_onboarding_v1:guest","completed");
+    });
+    else await emailForm(page,credentials("ExamPlan"),true);
+    await page.clock.setFixedTime(now);
+    await page.goto(WEB+"/app/subjects",{waitUntil:"domcontentloaded"});
+    await button("Plan exam").click();
+    await visible(dialog.getByRole("heading",{name:"Plan an exam"}));
+    await dialog.getByLabel("Exam name").fill("Algorithms fixture");
+    await dialog.getByLabel("Exam date").fill(localKey(future));
+    await dialog.getByLabel("Minutes per day").fill("20");
+    await dialog.getByLabel(/Topics/).fill("Graph traversal\nBinary search");
+    await button("Build schedule").click();
+    await visible(dialog.getByText("4 tasks don't fit.",{exact:true}));
+    assert(await button("Add 0 tasks").isDisabled());
+    await button("Back").click();
+    await dialog.getByLabel("Minutes per day").fill("90");
+    await button("Build schedule").click();
+    await visible(dialog.getByText(/All work fits/));
+    assert.equal(await dialog.locator(".ep-row").count(),4);
+    const post=!guest?page.waitForResponse(r=>r.url()===API+"/api/tasks/exam-plan"&&r.request().method()==="POST"):null;
+    await button("Add 4 tasks").click();
+    if(post){const response=await post;assert(response.ok(),await response.text());}
+    await visible(dialog.getByText("Your plan is ready. All tasks are in Tasks and Calendar."));
+    await visible(dialog.getByRole("progressbar",{name:"Exam tasks complete"}));
+    assert.equal(await dialog.getByRole("progressbar").getAttribute("aria-valuenow"),"0");
+    await dialog.getByRole("link",{name:"Open tasks"}).click();
+    await visible(button("Mark Study: Graph traversal · 40m as complete"));
+    await button("Mark Study: Graph traversal · 40m as complete").click();
+    await visible(button("Mark Study: Graph traversal · 40m as incomplete"));
+    const next=new Date(now);next.setDate(next.getDate()+1);
+    await page.clock.setFixedTime(next);
+    await page.goto(WEB+"/app/subjects",{waitUntil:"domcontentloaded"});
+    await button("View plans").click();
+    await visible(dialog.getByText("1 task is overdue.",{exact:true}));
+    assert.equal(await dialog.getByRole("progressbar").getAttribute("aria-valuenow"),"1");
+    await button("Replan").click();
+    await visible(dialog.getByRole("heading",{name:"Get back on track"}));
+    assert.equal(await dialog.locator(".ep-row").count(),3);
+    const patch=!guest?page.waitForResponse(r=>r.url().startsWith(API+"/api/tasks/exam-plan/")&&r.request().method()==="PATCH"):null;
+    await button("Update dates").click();
+    if(patch){const response=await patch;assert(response.ok(),await response.text());}
+    await visible(dialog.getByText("Dates updated. Completed work stayed untouched."));
+    assert.equal(await dialog.getByRole("progressbar").getAttribute("aria-valuenow"),"1");
+    await page.reload({waitUntil:"domcontentloaded"});
+    await button("View plans").click();
+    await visible(dialog.getByRole("heading",{name:"Your exam runway"}));
+    assert.equal(await dialog.getByRole("progressbar").getAttribute("aria-valuenow"),"1");
+    assert.equal(await dialog.getByText(/task is overdue/).count(),0);
+    if(guest){
+      await page.setViewportSize({width:390,height:844});
+      assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+    }
+    console.log("PASS exam plan",guest?"guest":"account","capacity, task creation, completion, recovery, persistence");
+  } finally {await context.close();}
+}
