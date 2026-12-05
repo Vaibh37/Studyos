@@ -39,6 +39,7 @@ try {
     root, configFile: false, envDir: false,
     plugins: [emulator, react()],
     define: Object.fromEntries(Object.entries(values).map(([key, value]) => ["import.meta.env." + key, JSON.stringify(value)])),
+    worker: { format: "es" },
     build: { outDir, emptyOutDir: true },
   });
   if (!transformed) throw Error("Auth emulator was not wired into the test bundle");

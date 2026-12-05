@@ -177,6 +177,7 @@ export const migrateGuestDataToAccount =
                 Boolean(
                   note.pinned
                 ),
+              ...(note.learning ? { learning: note.learning } : {}),
             }),
         }
       );

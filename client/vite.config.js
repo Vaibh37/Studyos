@@ -24,6 +24,8 @@ export default defineConfig({
     featurePages(),
   ],
 
+  worker: { format: "es" },
+
   server: {
     port: 5173,
     strictPort: true,

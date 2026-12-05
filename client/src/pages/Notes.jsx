@@ -1,3 +1,4 @@
+import { getNoteLearning } from "../services/noteLearningCore.mjs";
 import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import { noteDrafts, noteFields, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
@@ -32,6 +33,7 @@ import StudySelect from "../components/StudySelect";
 import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
 
+const NoteLearningDialog = lazy(() => loadModuleWithDeadline(() => import("../components/NoteLearningDialog")));
 const NoteRecallDialog = lazy(() => loadModuleWithDeadline(() => import("../components/NoteRecallDialog")));
 const RichNoteEditor = lazy(() => loadModuleWithDeadline(() => import("../components/RichNoteEditor")));
 
@@ -179,6 +181,8 @@ export default function Notes() {
   const [draftRecovery, setDraftRecovery] = useState(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [recallOpen, setRecallOpen] = useState(null);
+  const [learningOpen, setLearningOpen] = useState(null);
+  const [learningNow, setLearningNow] = useState(() => Date.now());
   const fieldsRef = useRef(noteFields(null));
 
   const selectedNoteRef = useRef(null);
@@ -706,6 +710,37 @@ export default function Notes() {
     }
   };
 
+  const learningIndex = useMemo(() => notes.filter(note => note.learning?.concepts?.length).map(note => ({
+    note, memories: getNoteLearning(note).concepts.map(concept => concept.memory).filter(Boolean),
+  })), [notes]);
+  const dueNotes = learningIndex.filter(row => row.memories.some(memory => memory.dueAt <= learningNow));
+  const dueCount = dueNotes.reduce((total, row) => total + row.memories.filter(memory => memory.dueAt <= learningNow).length, 0);
+  useEffect(() => {
+    const update = () => setLearningNow(Date.now());
+    const next = learningIndex.flatMap(row => row.memories).reduce((min, memory) => memory.dueAt > learningNow ? Math.min(min, memory.dueAt) : min, Infinity);
+    const timer = Number.isFinite(next) ? setTimeout(update, Math.max(50, Math.min(2_147_000_000, next - Date.now() + 20))) : null;
+    document.addEventListener("visibilitychange", update);
+    return () => { if (timer !== null) clearTimeout(timer); document.removeEventListener("visibilitychange", update); };
+  }, [learningIndex, learningNow]);
+  async function openLearning() {
+    if (!selectedNote || !content.trim() || savingRef.current || refreshing || deleting) return;
+    if (dirty && !(await saveNote({ silent: true }))) return;
+    const committed = selectedNoteRef.current;
+    if (idOf(committed?._id) !== idOf(selectedNote._id)) return;
+    setLearningOpen({ scope: draftScope, notes: [committed], dueOnly: false });
+  }
+  function updateLearning(noteId, learning) {
+    const update = note => note && idOf(note._id) === noteId ? { ...note, learning } : note;
+    setNotes(current => current.map(update));
+    selectedNoteRef.current = update(selectedNoteRef.current);
+    setSelectedNote(update);
+    setLearningNow(Date.now());
+  }
+  function closeLearning(refresh = false) {
+    setLearningOpen(null);
+    if (refresh) loadNotes(true);
+  }
+
   const noteLibrary = useMemo(() => buildNoteLibrary(notes, subjectsById), [notes, subjectsById]);
   const visibleNotes = useMemo(
     () => noteLibrary.filterAndSort({ search, subjectFilter, sortBy }),
@@ -860,6 +895,10 @@ export default function Notes() {
           </p>
         </div>
 
+        <div className="n3-header-actions">
+        {dueCount > 0 && <button type="button" className="n3-due-learning" disabled={loading || refreshing || saving} onClick={() => setLearningOpen({ scope: draftScope, notes: dueNotes.map(row => row.note), dueOnly: true })}>
+          <BookOpen size={18} /><span>Review notes</span><b>{dueCount}</b>
+        </button>}
         <button
           className="n3-new"
           type="button"
@@ -872,6 +911,7 @@ export default function Notes() {
             {creating ? "Creating…" : "New note"}
           </span>
         </button>
+        </div>
       </header>
 
       {error && (
@@ -1066,8 +1106,9 @@ export default function Notes() {
                 </span>
 
                 <div className="n3-editor-tools">
+                  <button className="n3-study-trigger" type="button" onClick={openLearning} aria-label="Study this note" title="Study this note" disabled={!content.trim() || saving || refreshing || deleting}><BookOpen size={17} weight="bold" /><span>Study</span></button>
                   <button className="n3-recall-trigger" type="button" onClick={() => setRecallOpen({ scope: draftScope, title, content, uid: firebaseUser?.uid })} aria-label="Create flashcards from note" title="Create flashcards from note" disabled={!content.trim()}>
-                    <Cards size={19} /><span>Recall</span>
+                    <Cards size={19} />
                   </button>
                   <button
                     type="button"
@@ -1201,6 +1242,13 @@ export default function Notes() {
         )}
       </div>
 
+      {learningOpen && learningOpen.scope === draftScope && (
+        <RecoveryBoundary fallback={() => <div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Study mode unavailable" onDismiss={() => closeLearning()}><p>Couldn't load study mode.</p><div><button type="button" onClick={() => closeLearning()}>Close</button></div></DialogSurface></div>}>
+          <Suspense fallback={<div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Loading study mode" onDismiss={() => closeLearning()}><WorkspaceSkeleton count={2} label="Study mode" /><div><button type="button" onClick={() => closeLearning()}>Cancel</button></div></DialogSurface></div>}>
+            <NoteLearningDialog notes={learningOpen.notes} dueOnly={learningOpen.dueOnly} guest={isGuest} user={firebaseUser} onReview={updateLearning} onClose={closeLearning} />
+          </Suspense>
+        </RecoveryBoundary>
+      )}
       {recallOpen && recallOpen.scope === draftScope && selectedNote && (
         <RecoveryBoundary fallback={() => <div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Recall unavailable" onDismiss={() => setRecallOpen(null)}><p>Couldn't load the recall builder.</p><div><button type="button" onClick={() => setRecallOpen(null)}>Close</button></div></DialogSurface></div>}>
           <Suspense fallback={<div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Loading recall builder" onDismiss={() => setRecallOpen(null)}><WorkspaceSkeleton count={2} label="Recall builder" /><div><button type="button" onClick={() => setRecallOpen(null)}>Cancel</button></div></DialogSurface></div>}>

@@ -534,6 +534,31 @@ async function updateNoteIfUnchanged(original, changes) {
   });
 }
 
+// Keep the note editor's content, revision and timestamps intact. IndexedDB
+// serializes reviews and note edits in the same notes-store transaction.
+async function reviewNoteConcept(id, payload) {
+  const { applyLearningReview } = await import("./noteLearningCore.mjs");
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("notes", "readwrite");
+    const store = tx.objectStore("notes");
+    let response, failure;
+    tx.oncomplete = () => resolve(response);
+    tx.onabort = () => reject(failure || tx.error || new Error("Couldn't save study progress."));
+    tx.onerror = () => reject(failure || tx.error || new Error("Couldn't save study progress."));
+    const read = store.get(id);
+    read.onsuccess = () => {
+      try {
+        const current = read.result;
+        if (!current) throw Object.assign(new Error("Note not found."), { status: 404 });
+        const result = applyLearningReview(current.content, current.learning, payload);
+        response = { _id: id, learning: result.learning };
+        if (!result.replayed) store.put({ ...current, learning: result.learning });
+      } catch (error) { failure = error; tx.abort(); }
+    };
+  });
+}
+
 // =========================================================
 // UPDATE SUBJECT + PROPAGATE NAME
 //
@@ -1023,6 +1048,7 @@ export const localDb = {
   updateTask,
   updateCalendarEventIfUnchanged,
   updateNoteIfUnchanged,
+  reviewNoteConcept,
   updateSubjectIfUnchanged,
   mutateFlashcardDeck,
   deleteFlashcardDeckIfUnchanged,

@@ -1367,6 +1367,7 @@ function Settings() {
               Boolean(
                 note.pinned
               ),
+            ...(note.learning ? { learning: (await import("../services/noteLearningCore.mjs")).restoreLearning(note.content, note.learning) } : {}),
           };
 
           if (
@@ -1411,6 +1412,7 @@ function Settings() {
 
                     pinned:
                       noteData.pinned,
+                    ...(noteData.learning ? { learning: noteData.learning } : {}),
                   }),
               }
             );

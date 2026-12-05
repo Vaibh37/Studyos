@@ -238,6 +238,45 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal(legacyWrite.body.__v, 5);
     await call(alice, revisionPath, "DELETE");
 
+    // Learning reviews are owner-scoped and atomic, independent of note edits.
+    const learningContent = "Learning rate: controls the size of gradient updates.\n\nGradient: points uphill from the loss.";
+    const learningNote = await call(alice, "/api/notes", "POST", { title: "Learning fixture", content: learningContent });
+    assert.equal(learningNote.status, 201);
+    const learningPath = "/api/notes/" + learningNote.body._id;
+    const reviewPath = learningPath + "/learning/review";
+    const { extractConcepts, getNoteLearning } = require("../utils/noteLearningCore.mjs");
+    const attempts = extractConcepts(learningContent).concepts.map((c, i) => ({
+      conceptId: c.id, grade: "recalled", revision: 0, attemptId: "test-learning-attempt-" + i,
+    }));
+    assert.equal(attempts.length, 2);
+    assert.equal((await call("guest", reviewPath, "POST", attempts[0])).status, 401);
+    assert.equal((await call(bob, reviewPath, "POST", attempts[0])).status, 404);
+    assert.equal((await call(alice, reviewPath, "POST", { ...attempts[0], answer: "Private draft" })).status, 400);
+    const reviews = await Promise.all(attempts.map(attempt => call(alice, reviewPath, "POST", attempt)));
+    assert.deepEqual(reviews.map(result => result.status).sort(), [200, 409]);
+    const accepted = reviews.findIndex(result => result.status === 200);
+    const result = reviews[accepted].body;
+    assert.deepEqual(Object.keys(result).sort(), ["_id", "learning"]);
+    assert.equal(result.learning.revision, 1);
+    assert.equal(result.learning.concepts.length, 1);
+    const replay = await call(alice, reviewPath, "POST", attempts[accepted]);
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.learning.concepts[0].attempts, 1);
+    const afterLearning = (await call(alice, learningPath)).body;
+    assert.equal(afterLearning.content, learningContent);
+    assert.equal(afterLearning.updatedAt, learningNote.body.updatedAt);
+    assert.equal(afterLearning.__v, learningNote.body.__v);
+    const editedLearning = await call(alice, learningPath, "PUT", { content: "A completely different concept.", expectedRevision: afterLearning.__v });
+    assert.equal(editedLearning.status, 200);
+    assert.equal(getNoteLearning(editedLearning.body).learning.concepts.length, 0);
+    assert.equal((await call(alice, reviewPath, "POST", { ...attempts[accepted], revision: 1 })).status, 409);
+    const restored = await call(alice, "/api/notes", "POST", { title: "Restored learning fixture", content: learningContent, learning: result.learning });
+    assert.equal(restored.status, 201);
+    assert.equal(restored.body.learning.revision, 0);
+    assert.equal(restored.body.learning.concepts[0].attempts, 1);
+    await call(alice, learningPath, "DELETE");
+    await call(alice, "/api/notes/" + restored.body._id, "DELETE");
+
     // A rename can commit the subject and some linked rows before a
     // different collection fails. Repeating the same name must repair only
     // stale snapshots, without modifying activity timestamps or revising

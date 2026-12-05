@@ -9,6 +9,7 @@ const Note =
   require("../models/Note");
 
 const { parseLiteralSearch } = require("../utils/literalSearch");
+const { applyLearningReview, restoreLearning } = require("../utils/noteLearningCore.mjs");
 
 const Subject =
   require("../models/Subject");
@@ -481,6 +482,7 @@ router.post(
             Boolean(
               pinned
             ),
+          ...(req.body.learning ? { learning: restoreLearning(safeContent, req.body.learning) } : {}),
         });
 
       return res
@@ -497,6 +499,32 @@ router.post(
     }
   }
 );
+
+
+// Record a self-rated learning attempt against an exact, currently owned note.
+// The client never sends its explanation, source text, time, or proposed
+// schedule. Separate CAS preserves editor writes and cross-device safety.
+router.post("/:id/learning/review", async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw createHttpError(400, "Invalid note ID");
+    const owner = { _id: req.params.id, userId: req.user.uid };
+    const note = await Note.findOne(owner).select("content learning __v").lean();
+    if (!note) throw createHttpError(404, "Note not found");
+    const result = applyLearningReview(note.content, note.learning, req.body);
+    if (result.replayed) return res.set("Cache-Control", "no-store").json({ _id: req.params.id, learning: result.learning });
+    const saved = await Note.findOneAndUpdate({
+      ...owner,
+      __v: note.__v == null ? { $exists: false } : note.__v,
+      "learning.revision": note.learning?.revision == null ? { $exists: false } : note.learning.revision,
+    }, { $set: { learning: result.learning } }, {
+      returnDocument: "after", runValidators: true, timestamps: false, projection: { learning: 1 },
+    }).lean();
+    if (!saved) throw createHttpError(409, "Note or study progress changed on another device. Reopen the session.");
+    return res.set("Cache-Control", "no-store").json({ _id: String(saved._id), learning: saved.learning });
+  } catch (error) {
+    return sendRouteError(res, error, "Failed to save study progress");
+  }
+});
 
 // =========================================================
 // UPDATE NOTE
