@@ -6,6 +6,16 @@ export async function documentStudyJourney({newPage,WEB,API,emailForm,credential
   const button=name=>page.getByRole("button",{name,exact:true});
   const visible=locator=>locator.waitFor({state:"visible",timeout:30_000});
   const dialog=page.getByRole("dialog",{name:"PDF reading workspace"});
+  // A visible span can belong to a page about to be replaced by a resize.
+  // Wait for the completed canvas/text render for the actual visible pane.
+  const settled=()=>page.waitForFunction(()=>{
+    const scroll=document.querySelector(".dst-page-scroll"),paper=scroll?.querySelector(".dst-paper");
+    if(!paper||paper.dataset.ready!=="true")return false;
+    const fit=document.querySelector(".dst-fit"),field=document.querySelector(".dst-pagination input");
+    const style=getComputedStyle(scroll);
+    const height=scroll.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+    return Math.abs(Number(paper.dataset.layoutWidth)-(scroll.clientWidth-32))<=2&&Math.abs(Number(paper.dataset.layoutHeight)-height)<=2&&paper.dataset.fit===fit.value&&paper.dataset.page===field.value;
+  });
   const tile=page.locator(".n3-tile").filter({hasText:"ML reading fixture"});
   const open=async()=>{
     await page.goto(WEB+"/app/notes",{waitUntil:"domcontentloaded"});
@@ -23,7 +33,7 @@ export async function documentStudyJourney({newPage,WEB,API,emailForm,credential
     await dialog.getByLabel("Choose PDF").setInputFiles({name:"ML reading fixture.pdf",mimeType:"application/pdf",buffer:documentFixture()});
     await visible(dialog.getByRole("heading",{name:"ML reading fixture.pdf",exact:true}));
     const span=dialog.locator(".dst-text-layer span").filter({hasText:"Gradient descent"});
-    await visible(span);
+    await settled();await visible(span);
     const fit=dialog.getByLabel("Page fit");
     const pageDimensions=()=>dialog.locator(".dst-page-scroll").evaluate(scroll=>{
       const page=scroll.querySelector(".dst-paper");
@@ -34,18 +44,18 @@ export async function documentStudyJourney({newPage,WEB,API,emailForm,credential
     assert.equal(await fit.inputValue(),"page");
     await fit.selectOption("width");
     await page.waitForFunction(()=>{const p=document.querySelector(".dst-paper"),s=document.querySelector(".dst-page-scroll");return p&&s&&p.offsetHeight>s.clientHeight;});
-    await fit.selectOption("page");await visible(span);
-    await button("Hide notes").click();await dialog.getByRole("region",{name:"Reading notes"}).waitFor({state:"hidden"});
-    await button("Show notes").click();await visible(dialog.getByRole("region",{name:"Reading notes"}));await visible(span);
+    await fit.selectOption("page");await settled();await visible(span);
+    await button("Hide notes").click();await dialog.getByRole("region",{name:"Reading notes"}).waitFor({state:"hidden"});await settled();
+    await button("Show notes").click();await visible(dialog.getByRole("region",{name:"Reading notes"}));await settled();await visible(span);
     await span.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);window.getSelection().removeAllRanges();window.getSelection().addRange(r);});
     await button("Add passage").click();await visible(dialog.locator(".dst-passage").filter({hasText:"Gradient descent"}));
     await button("Find in PDF").click();await dialog.getByLabel("Search PDF").fill("Autograd");
     await visible(dialog.getByText("1 matching page",{exact:true}));
     await dialog.locator(".dst-search-results button").filter({hasText:"Page 2"}).click();
-    await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
+    await settled();await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
     await button("Text").click();
     const transcript=dialog.getByLabel("Page transcript");
-    await visible(transcript);
+    await visible(transcript);await page.waitForFunction(()=>document.querySelector(".dst-page-transcript")?.textContent.includes("Autograd"));
     await transcript.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);window.getSelection().removeAllRanges();window.getSelection().addRange(r);});
     await button("Add passage").click();await visible(dialog.locator(".dst-passage").filter({hasText:"Autograd"}));
     await dialog.getByLabel("Your own notes").fill("My conclusion: differentiate the loss.");
@@ -67,15 +77,15 @@ export async function documentStudyJourney({newPage,WEB,API,emailForm,credential
     const citation=await link.getAttribute("href");
     assert.match(citation,/^\/app\/notes\?source=[a-f0-9]{64}&page=2$/);
     await link.click();await visible(dialog);
-    await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
+    await settled();await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
     await button("Close PDF reader").click();
     if(guest){
       await page.setViewportSize({width:390,height:844});
       await open();
       await dialog.locator(".dst-library-row button").first().click();
-      await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
+      await settled();await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2));
-      await button("Text").click();await visible(transcript);
+      await button("Text").click();await visible(transcript);await page.waitForFunction(()=>document.querySelector(".dst-page-transcript")?.textContent.includes("Autograd"));
       await transcript.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);window.getSelection().removeAllRanges();window.getSelection().addRange(r);});
       await button("Add passage").click();await button("Notes · 1").click();
       await visible(dialog.locator(".dst-passage"));
@@ -91,11 +101,11 @@ export async function documentStudyJourney({newPage,WEB,API,emailForm,credential
       await dialog.getByLabel("Choose PDF").setInputFiles({name:"other.pdf",mimeType:"application/pdf",buffer:Buffer.concat([documentFixture(),Buffer.from("\n")])});
       await visible(dialog.getByText("This is a different PDF. Choose the original file to open this citation.",{exact:true}));
       await dialog.getByLabel("Choose PDF").setInputFiles({name:"renamed original.pdf",mimeType:"application/pdf",buffer:documentFixture()});
-      await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
+      await settled();await visible(dialog.locator(".dst-text-layer span").filter({hasText:"Autograd"}));
       await button("Close PDF reader").click();
       await open();
       await dialog.getByLabel("Choose PDF").setInputFiles({name:"Scanned fixture.pdf",mimeType:"application/pdf",buffer:documentFixture({scanned:true})});
-      await visible(button("Add page reference"));
+      await settled();await visible(button("Add page reference"));
       const scan=await pageDimensions();assert(scan.height>0&&scan.height<=scan.availableHeight&&scan.width<=scan.availableWidth,"Portrait scanned PDF fits on mobile");
       await button("Add page reference").click();await button("Notes · 1").click();
       await visible(dialog.getByText("Page reference · add your observations below."));

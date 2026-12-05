@@ -28,7 +28,7 @@ function PdfPage({document,engine,page,zoom,fit,textMode,onSelection,onPageText,
     if(!size)return;
     let active=true,renderTask,textLayer,pageProxy;
     const node=stage.current;
-    setStatus("Rendering page…");setText("");onPageText(null);
+    setStatus("Rendering page…");setText("");onPageText(null);onSelection("");
     node.replaceChildren();
     const run=async()=>{
       pageProxy=await document.proxy.getPage(page);
@@ -40,6 +40,7 @@ function PdfPage({document,engine,page,zoom,fit,textMode,onSelection,onPageText,
       // Keep even unusually large paper sizes from exhausting browser memory.
       const ratio=Math.min(window.devicePixelRatio||1,2,Math.sqrt(8_000_000/(viewport.width*viewport.height)),4096/viewport.width,4096/viewport.height);
       const paper=documentNode("div","dst-paper");
+      paper.dataset.layoutWidth=String(size.width);paper.dataset.layoutHeight=String(size.height);paper.dataset.fit=fit;paper.dataset.page=String(page);
       paper.style.width=viewport.width+"px";paper.style.height=viewport.height+"px";
       paper.style.setProperty("--total-scale-factor",String(scale*(pageProxy.userUnit||1)));
       paper.style.setProperty("--scale-round-x","1px");paper.style.setProperty("--scale-round-y","1px");
@@ -53,21 +54,22 @@ function PdfPage({document,engine,page,zoom,fit,textMode,onSelection,onPageText,
       const textTask=pageProxy.getTextContent().then(async content=>{
         if(!active)return;
         const value=pageText(content);
-        setText(value);onPageText(value);
+        setText(value);
         textLayer=new engine.TextLayer({textContentSource:content,container:layer,viewport});
         // PDF.js measures the unrotated text layer, then rotates it onto the canvas.
         const rotated=viewport.rotation%180!==0;
         layer.style.width=(rotated?viewport.height:viewport.width)+"px";
         layer.style.height=(rotated?viewport.width:viewport.height)+"px";
         await textLayer.render();
+        return value;
       }).catch(error=>{if(active){onError("Text selection is unavailable on this page. You can still read the PDF.");console.warn(error?.name||"PDF text error");}});
       await renderTask.promise;
-      if(active)setStatus("");
-      await textTask;
+      const extracted=await textTask;
+      if(active){paper.dataset.ready="true";setStatus("");onPageText(extracted??null);}
     };
     void run().catch(error=>{if(active){setStatus("Could not render this page.");onError(errorMessage(error));}});
     return()=>{active=false;renderTask?.cancel();textLayer?.cancel();node.replaceChildren();};
-  },[document,engine,page,zoom,fit,size,onPageText,onError]);
+  },[document,engine,page,zoom,fit,size,onSelection,onPageText,onError]);
   useEffect(()=>{if(scroll.current)scroll.current.scrollTo({top:0,left:0});},[document,page,fit]);
   useEffect(()=>{
     const select=()=>{
