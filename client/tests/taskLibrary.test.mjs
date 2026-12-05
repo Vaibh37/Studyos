@@ -169,3 +169,20 @@ test("subject index builds one options list instead of a list per task", t => {
   assert.equal(reads, subjectCount);
   t.diagnostic(`2,000 tasks, 60 subjects: ${oldReads.toLocaleString("en-US")} → ${reads} subject ID reads; ${(taskCount * (subjectCount + 1)).toLocaleString("en-US")} → ${subjectOptions.length} dropdown option objects`);
 });
+
+test("deadline sections preserve row identity and ordering, with completed work last", async () => {
+  const { groupTasksByDeadline } = await import("../src/services/taskLibrary.js");
+  const completed = { _id: "done", completed: true, dueDate: "2026-11-29" };
+  const today = { _id: "today", completed: false, dueDate: "2026-11-30" };
+  const todayPeer = { _id: "peer", completed: false, dueDate: "2026-11-30" };
+  const late = { _id: "late", completed: false, dueDate: "2026-11-29" };
+  const future = { _id: "future", completed: false, dueDate: "2026-12-01" };
+  const anytime = { _id: "anytime", completed: false, dueDate: null };
+  const groups = groupTasksByDeadline([completed, today, todayPeer, late, future, anytime], "2026-11-30");
+  assert.deepEqual(groups.map(x => x.id), ["overdue","today","upcoming","anytime","completed"]);
+  assert.equal(groups[1].tasks[0], today);
+  assert.equal(groups[1].tasks[1], todayPeer);
+  assert.equal(groups[4].tasks[0], completed);
+  assert.deepEqual(groupTasksByDeadline([], "2026-11-30"), []);
+  assert.deepEqual(groupTasksByDeadline([late, today], "2026-12-01").map(g => g.id), ["overdue"]);
+});

@@ -845,6 +845,8 @@ export default function Notes() {
       query.removeEventListener("change", onResize);
   }, []);
 
+  const pristineLibrary = !loading && !refreshing && notes.length === 0 && !selectedNote && !error;
+
   return (
     <div className="n3-page n3-clean">
       <header className="n3-header">
@@ -860,7 +862,7 @@ export default function Notes() {
           </p>
         </div>
 
-        <button
+        {!pristineLibrary && <button
           className="n3-new"
           type="button"
           onClick={createNote}
@@ -871,7 +873,7 @@ export default function Notes() {
           <span>
             {creating ? "Creating…" : "New note"}
           </span>
-        </button>
+        </button>}
       </header>
 
       {error && (
@@ -893,7 +895,7 @@ export default function Notes() {
       <div
         className={`n3-workspace${
           selectedNote ? "" : " is-empty"
-        }`}
+        }${pristineLibrary ? " is-pristine" : ""}`}
       >
         <section
           className="n3-library"
@@ -991,9 +993,9 @@ export default function Notes() {
               icon={<BookOpen size={24} />}
               title={notes.length ? "No matching notes" : "Your ideas start here"}
               description={notes.length ? "Try another keyword or subject." : "Write something down and find it here anytime."}
-              action={!notes.length && (
-                <button className="n3-empty-action" type="button" disabled={creating} onClick={createNote}>
-                  <Plus size={17} /> Create your first note
+              action={pristineLibrary && (
+                <button className="n3-new n3-empty-action" type="button" aria-label="New note" disabled={creating || saving || deleting} onClick={createNote}>
+                  <Plus size={17} /> {creating ? "Creating…" : "Create your first note"}
                 </button>
               )}
             />
@@ -1007,7 +1009,7 @@ export default function Notes() {
           )}
         </section>
 
-        {!selectedNote && (
+        {!selectedNote && !pristineLibrary && (
           <div className="nr-no-document">
             <BookOpen size={30} />
             <h2>No note selected</h2>
