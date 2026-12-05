@@ -76,12 +76,16 @@ node ops/capacity/go-leaderboard-load.mjs /tmp/studyos-leaderboard
 
 Requires Python 3 (standard library), Linux procfs and `taskset`. It starts a
 fresh ephemeral loopback HTTP server per mode/stage, validates every complete
-score response, counts actual native dispatches, measures throughput and
+score response, counts actual native dispatches/failures and verified Node fallback responses, measures throughput and
 p50/p95/p99 HTTP latency, probes a separate lightweight health endpoint, and
 collects server plus reaped-descendant CPU via Linux `RUSAGE_CHILDREN`. CPU
 includes fixture creation, equal warmup and shutdown. Sampled tree RSS (5 ms
 interval) includes shared pages and can miss transient peaks; largest-process
 peak RSS is also reported. Neither is a production memory guarantee.
+A worker failure during measured load is explicitly reported as a failure, even
+if the fallback returns a correct HTTP response; it must block production
+activation until investigated. Wrong scores or failed HTTP requests fail the
+benchmark itself.
 The HTTP harness intentionally excludes MongoDB, Firebase, rate limiting and
 real ranking/serialization beyond scores: it is not a production API benchmark.
 Single-core CPU affinity exercises contention, not a provider CPU quota.

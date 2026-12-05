@@ -189,7 +189,12 @@ async function measureStage({ binary, mode, count, concurrent, samples, affinity
     await probePending;
     finalStats = JSON.parse((await request(port, "/stats", agent)).body);
     assert.equal(finalStats.requests - initialStats.requests, samples);
-    assert.equal(finalStats.failures, 0);
+    // A worker timeout/failure is an observed reliability result, not a
+    // failed HTTP request when the verified JS fallback returns the same score.
+    // Record it rather than silently dropping the scenario or stopping later stages.
+    assert.equal(initialStats.failures, 0, "worker failed before measured load");
+    assert(finalStats.failures >= initialStats.failures);
+    assert(finalStats.failures - initialStats.failures <= finalStats.goRuns - initialStats.goRuns);
   } finally {
     probing = false;
     clearInterval(sampler);
@@ -209,7 +214,11 @@ async function measureStage({ binary, mode, count, concurrent, samples, affinity
   assert([userSeconds, systemSeconds, maxProcessRssKiB].every(Number.isFinite));
   return {
     mode, records: count * 20, concurrent, affinity, samples,
-    successful: latency.length, goDispatches: finalStats.goRuns - initialStats.goRuns,
+    successful: latency.length,
+    goDispatches: finalStats.goRuns - initialStats.goRuns,
+    goFailures: finalStats.failures - initialStats.failures,
+    successfulGoDispatches: finalStats.goRuns - initialStats.goRuns - (finalStats.failures - initialStats.failures),
+    nodeResponses: samples - (finalStats.goRuns - initialStats.goRuns) + finalStats.failures - initialStats.failures,
     ...quantiles(latency), healthProbeSamples: health.length, healthP95Ms: health.length ? quantiles(health).p95Ms : null,
     throughputRps: round(samples * 1000 / elapsed),
     // Linux RUSAGE_CHILDREN includes reaped descendants; CPU covers startup, same warmup and shutdown.
