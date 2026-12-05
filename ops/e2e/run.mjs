@@ -8,6 +8,7 @@ import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
 import { guestCalendarConflictsJourney } from "./guestCalendarConflicts.mjs";
+import { documentStudyJourney } from "./documentStudyJourney.mjs";
 import { guestNoteConflictsJourney } from "./guestNoteConflicts.mjs";
 import { guestSubjectConflictsJourney } from "./guestSubjectConflicts.mjs";
 import { spawn } from "node:child_process";
@@ -2349,6 +2350,7 @@ try {
     await guestMigrationSnapshotJourney({ newPage, WEB, root });
     await guestTaskUpdatesJourney({ newPage, WEB });
     await guestNoteConflictsJourney({ newPage, WEB });
+    await documentStudyJourney({newPage,WEB,API,guest:true});
     await guestSubjectConflictsJourney({ newPage, WEB });
     await guestCalendarConflictsJourney({ newPage, WEB });
     await focusHistoryJourney();
@@ -2360,6 +2362,7 @@ try {
     await guestMigrationDialogJourney();
   }
   if (suite !== "guest-and-chaos") {
+    await documentStudyJourney({newPage,WEB,API,emailForm,credentials,guest:false});
     await journeys();
   }
   if (suite !== "authenticated") {

@@ -1,3 +1,4 @@
+import { parseSourceLink } from "../services/documentStudyCore.mjs";
 import { memo, useEffect, useRef, useState } from "react";
 import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -33,12 +34,14 @@ function EditorButton({
 }
 
 
-function VisualNoteEditor({ value, onChange }) {
+function VisualNoteEditor({ value, onChange, onOpenSource }) {
   const lastValue = useRef(value);
 
   const changeRef = useRef(onChange);
 
   changeRef.current = onChange;
+  const sourceRef=useRef(onOpenSource);
+  sourceRef.current=onOpenSource;
 
   const editor = useEditor({
     extensions: [
@@ -82,6 +85,14 @@ function VisualNoteEditor({ value, onChange }) {
     shouldRerenderOnTransaction: false,
 
     editorProps: {
+      handleClick: (_view,_pos,event) => {
+        const link=event.target instanceof Element ? event.target.closest("a") : null;
+        const intent=parseSourceLink(link?.getAttribute("href"));
+        if(!intent||!sourceRef.current)return false;
+        event.preventDefault();
+        sourceRef.current(intent);
+        return true;
+      },
       attributes: {
         class: "nr-document",
         role: "textbox",
@@ -545,7 +556,7 @@ const NoteEditorSurface = memo(function NoteEditorSurface({ editor }) {
 });
 
 
-export default function RichNoteEditor({ value, onChange }) {
+export default function RichNoteEditor({ value, onChange, onOpenSource }) {
   const [sourceMode, setSourceMode] = useState(false);
 
   return (
@@ -595,6 +606,7 @@ export default function RichNoteEditor({ value, onChange }) {
         <VisualNoteEditor
           value={value}
           onChange={onChange}
+          onOpenSource={onOpenSource}
         />
       )}
 
