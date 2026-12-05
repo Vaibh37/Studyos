@@ -52,6 +52,26 @@ jobs:
           E2E_ARTIFACT_DIR: ${{ runner.temp }}/studyos-e2e-failures
         run: |
           "$RUNNER_TEMP/studyos-e2e-tools/node_modules/.bin/firebase" emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/e2e/run.mjs"
+      - name: Verify private study workflows
+        if: inputs.suite == 'guest-and-chaos'
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/studyos-e2e-tools/node_modules/playwright/index.mjs
+          EXAM_SCREENSHOT_DIR: ${{ runner.temp }}/studyos-e2e-failures
+          AGENDA_SCREENSHOT_DIR: ${{ runner.temp }}/studyos-e2e-failures
+        run: |
+          mkdir -p "$EXAM_SCREENSHOT_DIR"
+          node client/e2e/frontend.mjs > "$RUNNER_TEMP/study-workflows-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --noproxy '*' -fsS http://127.0.0.1:5174/app/dashboard > /dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl --noproxy '*' -fsS http://127.0.0.1:5174/app/dashboard > /dev/null
+          node ops/e2e/smartAgenda.mjs
+          node ops/e2e/noteRecall.mjs
+          node ops/e2e/workspaceSearch.mjs
+          node ops/e2e/examLab.mjs
       - name: Keep screenshots from failed synthetic journeys
         if: failure()
         uses: actions/upload-artifact@v4

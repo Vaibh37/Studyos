@@ -1,8 +1,10 @@
+import { Link } from "react-router";
+import { workspaceScope } from "../services/workspaceSearch.mjs";
 import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import DialogSurface from "../components/DialogSurface";
-import { ArrowLeft, ArrowRight, Cards, CheckCircle2, Clock3, Pencil, Plus, RefreshCw, Search, Speaker, Trash2, Upload, X } from "../components/icons";
+import { ArrowLeft, ArrowRight, Cards, CheckCircle2, CheckSquare, Clock3, Pencil, Plus, RefreshCw, Search, Speaker, Trash2, Upload, X } from "../components/icons";
 import { WorkspaceSkeleton } from "../components/WorkspaceStates";
 import { createLocalId } from "../services/localDb";
 import { JAPANESE_PACKS } from "../services/japaneseDecks";
@@ -289,6 +291,7 @@ function FlashcardsWorkspace({ guest, user }) {
         <p>{session ? "Recall the answer before revealing it." : deck ? "Learn a little every day. Review when cards are due." : "Build lasting memory with spaced repetition."}</p>
       </div>
       {!session && <div className="fc-header-actions">
+        <Link className="fc-button" to="/app/exam" state={deck ? { examDeck: { scope: workspaceScope(guest, user), id: deck._id } } : null}><CheckSquare size={17} /> Exam Lab</Link>
         <button type="button" className="fc-button fc-icon-button" aria-label="Refresh flashcards" title="Refresh flashcards" disabled={busy} onClick={refresh}><RefreshCw size={17} /></button>
         <button type="button" className="fc-button fc-primary" disabled={busy || stale || !decks} onClick={() => showDialog(deck ? "card" : "deck")}><Plus size={18} /> {deck ? "Add card" : "New deck"}</button>
       </div>}

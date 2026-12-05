@@ -1,3 +1,4 @@
+import { examMemory } from "../services/examMemory.mjs";
 import { exportDecks, restoreDecks } from "../services/flashcards";
 import { applyTheme, readTheme, saveTheme, ILLUSTRATED_THEMES } from "../services/theme";
 import { readProfileName, writeProfileName, clearProfileName } from "../services/profileName";
@@ -1934,9 +1935,11 @@ function Settings() {
           await localDb.clearStudyData();
           // Keep in-memory unsaved drafts if the storage transaction fails.
           noteDrafts.clear(GUEST_DRAFT_SCOPE);
+          examMemory.clear(GUEST_DRAFT_SCOPE);
         } else {
           await clearAccountStudyData(firebaseUser, deleteText);
           noteDrafts.clear(firebaseUser);
+          examMemory.clear(firebaseUser);
         }
 
         dispatchStudyDataUpdated();

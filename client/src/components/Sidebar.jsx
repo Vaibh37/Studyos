@@ -35,6 +35,7 @@ const groups = [
       ["Subjects", "/app/subjects", BookOpen],
       ["Notes", "/app/notes", FileText],
       ["Flashcards", "/app/flashcards", Cards],
+      ["Exam Lab", "/app/exam", CheckSquare],
       ["Calendar", "/app/calendar", CalendarDays],
     ],
   },

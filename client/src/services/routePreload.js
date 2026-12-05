@@ -5,6 +5,7 @@ const loaders = {
   subjects: () => import("../pages/Subjects"),
   notes: () => import("../pages/Notes"),
   flashcards: () => import("../pages/Flashcards"),
+  exam: () => import("../pages/ExamLab"),
   calendar: () => import("../pages/Calendar"),
   focus: () => import("../pages/StudyRooms"),
   progress: () => import("../pages/Progress"),

@@ -5,6 +5,7 @@ export const workspacePages = [
   ["subjects", "Subjects", "courses classes"],
   ["notes", "Notes", "notebook writing"],
   ["flashcards", "Flashcards", "recall revision decks cards"],
+  ["exam", "Exam Lab", "test quiz practice mock assessment"],
   ["calendar", "Calendar", "schedule deadlines dates"],
   ["focus", "Focus", "timer pomodoro session"],
   ["progress", "Progress", "analytics stats study history"],

@@ -44,6 +44,7 @@ for (const [label, entries, maxKiB] of budgets) {
   assert(kib <= maxKiB, label + " exceeds the cold-route asset budget");
   assert(!result.visited.has("src/services/guestMigration.js"), label + " unnecessarily includes guest upload code");
   assert(!result.visited.has(tour), label + " unnecessarily includes onboarding");
+  assert(!result.visited.has("src/pages/ExamLab.jsx"), label + " unnecessarily includes Exam Lab");
   assert(!result.visited.has("src/components/WorkspaceSearch.jsx"), label + " unnecessarily includes workspace search");
   assert(!result.visited.has("src/components/mobile/MobileMoreSheet.jsx"), label + " unnecessarily includes the mobile More sheet");
   assert(!result.visited.has("src/components/RichNoteEditor.jsx"), label + " unnecessarily includes the rich editor");

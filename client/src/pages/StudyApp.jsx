@@ -78,6 +78,7 @@ const VALID_PAGES = [
   "subjects",
   "notes",
   "flashcards",
+  "exam",
   "calendar",
   "focus",
   "progress",
@@ -100,6 +101,7 @@ const PAGE_LABELS = {
     "Notes",
 
   flashcards: "Flashcards",
+  exam: "Exam Lab",
 
   calendar:
     "Calendar",

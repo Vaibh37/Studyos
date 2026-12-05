@@ -1,3 +1,4 @@
+import { examMemory } from "../services/examMemory.mjs";
 import { requestOnboarding } from "../services/onboarding";
 import { validateSignup } from "../services/signupValidation";
 import { noteDrafts, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
@@ -114,6 +115,7 @@ export function AuthProvider({
       if (window.location.pathname === "/" || window.location.pathname === "/get-started" ||
           /^\/app(?:\/|$)/.test(window.location.pathname)) void getAppCheckToken();
       noteDrafts.activate(user);
+      examMemory.activate(user);
       rememberGuestMode(false);
 
       setGuestMode(
@@ -152,6 +154,7 @@ export function AuthProvider({
             } else {
               const guest = readGuestMode();
               noteDrafts.activate(guest ? GUEST_DRAFT_SCOPE : null);
+              examMemory.activate(guest ? GUEST_DRAFT_SCOPE : null);
               if (guest && (window.location.pathname === "/" || /^\/app(?:\/|$)/.test(window.location.pathname))) preloadStudyApp();
               disconnectSocket();
               setFirebaseUser(
@@ -293,6 +296,7 @@ export function AuthProvider({
       requestOnboarding(localStorage, null, true);
       rememberGuestMode(true);
       noteDrafts.activate(GUEST_DRAFT_SCOPE);
+      examMemory.activate(GUEST_DRAFT_SCOPE);
 
       setFirebaseUser(
         null
@@ -326,6 +330,7 @@ export function AuthProvider({
       }
 
       noteDrafts.activate(null);
+      examMemory.activate(null);
       setFirebaseUser(
         null
       );

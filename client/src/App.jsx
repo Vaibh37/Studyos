@@ -97,6 +97,7 @@ const Subjects = lazy(() => loadWorkspacePage("subjects"));
 
 const Notes = lazy(() => loadWorkspacePage("notes"));
 const Flashcards = lazy(() => loadWorkspacePage("flashcards"));
+const ExamLab = lazy(() => loadWorkspacePage("exam"));
 
 const Calendar = lazy(() => loadWorkspacePage("calendar"));
 
@@ -489,6 +490,7 @@ function App() {
             />
 
             <Route path="flashcards" element={<Flashcards />} />
+            <Route path="exam" element={<ExamLab />} />
 
             <Route
               path="calendar"
