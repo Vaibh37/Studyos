@@ -1,3 +1,4 @@
+import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import DialogSurface from "../components/DialogSurface";
@@ -54,7 +55,7 @@ const FlashcardTable = memo(function FlashcardTable({ cards, total, language, ha
   </section>;
 });
 
-function FlashcardsWorkspace({ guest }) {
+function FlashcardsWorkspace({ guest, user }) {
   const [decks, setDecks] = useState(null);
   const [starterOpen, setStarterOpen] = useState(false);
   const [deck, setDeck] = useState(null);
@@ -143,6 +144,11 @@ function FlashcardsWorkspace({ guest }) {
       if (review) start(value);
     });
   }
+  useWorkspaceSearchIntent({ guest, user, kind: "deck", rows: decks, ready: Boolean(decks) && !busy && !dialog,
+    select: item => {
+      if (session) { setError("Finish or leave your current review before opening another deck."); return; }
+      open(item._id);
+    } });
   function refresh() {
     if (!deck) return void loadLibrary();
     void run(async () => {
@@ -402,5 +408,5 @@ function FlashcardsWorkspace({ guest }) {
 
 export default function Flashcards() {
   const { isGuest, firebaseUser } = useAuth();
-  return <FlashcardsWorkspace guest={isGuest} key={isGuest ? "guest" : firebaseUser?.uid || "account"} />;
+  return <FlashcardsWorkspace guest={isGuest} user={firebaseUser} key={isGuest ? "guest" : firebaseUser?.uid || "account"} />;
 }

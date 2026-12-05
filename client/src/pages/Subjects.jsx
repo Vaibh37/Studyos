@@ -1,3 +1,4 @@
+import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock, WorkspaceDisclosure } from "../components/WorkspaceStates";
 import {
@@ -213,7 +214,7 @@ const formatRelativeDate = (
 
 function Subjects() {
   const {
-    isGuest,
+    isGuest, firebaseUser,
   } = useAuth();
 
   const [
@@ -825,6 +826,9 @@ function Subjects() {
     () => buildSubjectList(subjects, subjectMetrics, sortBy),
     [subjects, subjectMetrics, sortBy]
   );
+  useWorkspaceSearchIntent({ guest: isGuest, user: firebaseUser, kind: "subject", rows: subjects, ready: !loading && !refreshing,
+    select: subject => setSearch(subject.name) });
+
   const visibleSubjects = useMemo(() => subjectList.filter(search), [subjectList, search]);
 
   // =======================================================

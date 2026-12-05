@@ -1,0 +1,45 @@
+.workspace-search-overlay {
+  position: fixed; inset: 0; z-index: 1200; display: flex; align-items: flex-start;
+  justify-content: center; background: rgba(15, 23, 42, .48); padding: min(12vh, 100px) 16px 16px;
+  overscroll-behavior: contain;
+}
+.workspace-search {
+  width: min(100%, 580px); max-height: calc(100dvh - min(12vh, 100px) - 16px);
+  display: flex; flex-direction: column; color: var(--color-text); background: var(--color-surface);
+  border: 1px solid var(--color-border); border-radius: 20px; box-shadow: 0 24px 90px rgba(15, 23, 42, .24);
+  overflow: hidden;
+}
+.workspace-search-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 22px 15px; }
+.workspace-search-eyebrow, .workspace-search-section { font-size: 10px; font-weight: 700; letter-spacing: .09em; color: var(--color-text-muted); }
+.workspace-search-header h2 { font-size: 24px; letter-spacing: -.045em; margin: 3px 0 0; color: var(--color-text); }
+.workspace-search-close { border: 1px solid var(--color-border); background: var(--color-surface-subtle); color: var(--color-text-muted); border-radius: 10px; width: 42px; height: 42px; display: grid; place-items: center; cursor: pointer; }
+.workspace-search-input { margin: 0 20px; display: flex; align-items: center; gap: 10px; padding: 0 13px; min-height: 52px; border-radius: 12px; border: 1px solid var(--color-border); background: var(--color-surface-subtle); color: var(--color-text-muted); }
+.workspace-search-input:focus-within { outline: 2px solid #6366f1; outline-offset: 2px; }
+.workspace-search-input input { min-width: 0; width: 100%; border: 0; background: transparent; color: var(--color-text); font: inherit; font-size: 16px; outline: none; padding: 12px 0; }
+.workspace-search-input input::placeholder { color: var(--color-text-muted); }
+.workspace-search-section { display: flex; justify-content: space-between; gap: 8px; padding: 20px 22px 8px; }
+.workspace-search-section span:last-child { letter-spacing: 0; font-weight: 500; text-transform: none; }
+.workspace-search-results { min-height: 0; overflow-y: auto; padding: 0 12px 12px; }
+.workspace-search-result { display: flex; align-items: center; gap: 12px; min-height: 58px; border-radius: 11px; padding: 8px 10px; cursor: pointer; }
+.workspace-search-result.is-active { background: var(--color-surface-hover); outline: 1px solid var(--color-border); outline-offset: -1px; }
+.workspace-search-icon { flex: 0 0 37px; height: 37px; display: grid; place-items: center; border-radius: 10px; color: #4f46e5; background: #eeedff; }
+.workspace-search-icon.task { background: #e1f5e9; color: #067647; }
+.workspace-search-icon.note { background: #fff1d7; color: #9a5809; }
+.workspace-search-icon.subject { background: #deefff; color: #1555a4; }
+.workspace-search-icon.deck { background: #f4e7ff; color: #8730aa; }
+.workspace-search-label { min-width: 0; flex: 1; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-search-label small { display: block; color: var(--color-text-muted); font-size: 12px; font-weight: 400; margin-top: 3px; }
+.workspace-search-arrow { color: var(--color-text-muted); flex-shrink: 0; }
+.workspace-search-empty, .workspace-search-warning { padding: 8px 22px 18px; font-size: 13px; color: var(--color-text-muted); }
+.workspace-search-warning button { font: inherit; color: var(--color-text); background: transparent; border: 0; text-decoration: underline; cursor: pointer; }
+.workspace-search-footer { display: flex; justify-content: space-between; gap: 10px; align-items: center; border-top: 1px solid var(--color-border); padding: 12px 20px; color: var(--color-text-muted); font-size: 11px; }
+.workspace-search-keys { white-space: nowrap; }
+.workspace-search-keys kbd { border: 1px solid var(--color-border); border-radius: 4px; padding: 2px 4px; font: inherit; }
+@media (max-width: 600px) {
+  .workspace-search-overlay { padding: max(12px, env(safe-area-inset-top)) 10px 12px; }
+  .workspace-search { max-height: calc(100dvh - 28px); border-radius: 16px; }
+  .workspace-search-header { padding: 16px 16px 12px; }
+  .workspace-search-input { margin: 0 16px; }
+  .workspace-search-keys { display: none; }
+  .workspace-search-footer { padding: 12px 16px; }
+}
