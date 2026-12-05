@@ -1,3 +1,4 @@
+import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import { noteDrafts, noteFields, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
 import { loadModuleWithDeadline } from "../services/deadline";
@@ -534,6 +535,10 @@ export default function Notes() {
   const openNoteRef = useRef(null);
   useLayoutEffect(() => { openNoteRef.current = openNote; });
   const openNoteFromLibrary = useCallback(note => openNoteRef.current?.(note), []);
+  useWorkspaceSearchIntent({ guest: isGuest, user: firebaseUser, kind: "note", rows: notes,
+    ready: !loading && !refreshing && !saving && !creating && !deleting && !confirmDelete,
+    select: note => { setSearch(""); setSubjectFilter("all"); void openNoteFromLibrary(note); } });
+
 
   const closeEditor = async () => {
     if (savingRef.current || deleting || refreshing) return;

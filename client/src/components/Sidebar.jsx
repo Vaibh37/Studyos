@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   MessageCircle,
   Settings,
+  Search,
   Timer,
   Trophy,
   UsersRound,
@@ -57,7 +58,7 @@ const groups = [
 
 const STORAGE_KEY = "studyos_sidebar_collapsed";
 
-function Sidebar({ isOpen = false, onClose }) {
+function Sidebar({ isOpen = false, onClose, onSearch }) {
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(STORAGE_KEY) === "true";
@@ -190,6 +191,9 @@ function Sidebar({ isOpen = false, onClose }) {
           aria-label="Main navigation"
         >
 
+          <button type="button" className="nav-item" onClick={onSearch} aria-label="Search workspace" title="Search workspace (Ctrl/⌘ K)">
+            <Search size={19} aria-hidden="true" /><span>Search</span><kbd className="ss-search-shortcut" aria-hidden="true">Ctrl K</kbd>
+          </button>
           {groups.map(group => (
 
             <div
@@ -226,6 +230,7 @@ function Sidebar({ isOpen = false, onClose }) {
             "Settings",
             "/app/settings",
             Settings,
+  Search,
           ])}
 
         </nav>

@@ -355,3 +355,9 @@
     transition: none !important;
   }
 }
+
+.study-sidebar .ss-search-shortcut {
+  margin-left: auto; padding: 2px 5px; border: 1px solid var(--color-border);
+  border-radius: 5px; font: inherit; font-size: 10px; white-space: nowrap;
+}
+.study-sidebar.is-collapsed .ss-search-shortcut { display: none; }

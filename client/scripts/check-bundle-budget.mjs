@@ -44,6 +44,8 @@ for (const [label, entries, maxKiB] of budgets) {
   assert(kib <= maxKiB, label + " exceeds the cold-route asset budget");
   assert(!result.visited.has("src/services/guestMigration.js"), label + " unnecessarily includes guest upload code");
   assert(!result.visited.has(tour), label + " unnecessarily includes onboarding");
+  assert(!result.visited.has("src/components/WorkspaceSearch.jsx"), label + " unnecessarily includes workspace search");
+  assert(!result.visited.has("src/components/mobile/MobileMoreSheet.jsx"), label + " unnecessarily includes the mobile More sheet");
   assert(!result.visited.has("src/components/RichNoteEditor.jsx"), label + " unnecessarily includes the rich editor");
 }
 assert(manifest["src/services/guestMigration.js"]?.isDynamicEntry, "Guest uploads must remain a lazy module");
