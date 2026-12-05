@@ -282,6 +282,7 @@ export const migrateGuestDataToAccount =
 
                 dueTime:
                   safeDueTime,
+                ...(task.examPlan ? { examPlan: task.examPlan } : {}),
               }),
           }
         );
