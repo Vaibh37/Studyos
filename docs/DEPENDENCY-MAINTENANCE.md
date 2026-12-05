@@ -4,6 +4,12 @@ StudyOS uses committed npm lockfiles in `client/` and `server/` and installs
 them with `npm ci` in CI and production. The daily security workflow and every
 PR run audit production dependencies at moderate severity or higher.
 
+The backend development command uses Node 24's built-in `node --watch`:
+it restarts on imported source changes without a separate watcher dependency.
+Nodemon and its vulnerable transitive minimatch dependency were removed instead
+of forcing an incompatible major-version override; production `npm start`
+is unchanged.
+
 ## Routine updates
 
 [Dependabot configuration](../.github/dependabot.yml) schedules routine

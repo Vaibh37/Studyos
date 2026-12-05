@@ -120,8 +120,7 @@ router.get(
           priority
         )
       ) {
-        filter.priority =
-          priority;
+        filter.priority = { $eq: priority };
       }
 
       // =====================================
@@ -130,9 +129,8 @@ router.get(
 
       if (subjectId) {
         if (
-          !mongoose.Types.ObjectId.isValid(
-            subjectId
-          )
+          typeof subjectId !== "string" ||
+          !mongoose.Types.ObjectId.isValid(subjectId)
         ) {
           return res
             .status(400)
@@ -142,8 +140,7 @@ router.get(
             });
         }
 
-        filter.subjectId =
-          subjectId;
+        filter.subjectId = { $eq: subjectId };
       }
 
       // =====================================
@@ -158,7 +155,8 @@ router.get(
       }
 
       if (searchPattern) {
-        filter.title = searchPattern;
+        // Only the bounded, escaped literal expression may reach $regex.
+        filter.title = { $regex: searchPattern };
       }
 
       const tasks =

@@ -93,10 +93,12 @@ test("compact review retains owner and revision isolation, reads and writes one 
     const read=commands.find(e=>e.commandName==="find").command;
     const write=commands.find(e=>e.commandName==="findAndModify").command;
     assert.equal(read.filter.userId,alice);
-    assert.deepEqual(read.projection.cards,{$elemMatch:{id:"card-251"}});
+    assert.deepEqual(read.filter.deckId, {$eq:"large"});
+    assert.deepEqual(read.projection.cards,{$elemMatch:{id:{$eq:"card-251"}}});
     assert.equal(write.query.userId,alice);
     assert.equal(write.query.revision,0);
-    assert.equal(write.query["cards.id"],"card-251");
+    assert.deepEqual(write.query.deckId,{$eq:"large"});
+    assert.deepEqual(write.query["cards.id"],{$eq:"card-251"});
     assert.equal(write.update.$set["cards.$"].id,"card-251");
     assert(!Object.hasOwn(write.update.$set,"cards"));
     const readReply=replies.find(e=>e.commandName==="find").reply.cursor.firstBatch[0];

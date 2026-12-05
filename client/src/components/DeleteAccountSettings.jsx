@@ -23,13 +23,11 @@ export default function DeleteAccountSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const providers = firebaseUser?.providerData?.map(
-    p => p.providerId
-  ) || [];
-
-  const provider = providers.includes("password")
+  // Provider IDs are exact Firebase identifiers, never URL substring checks.
+  const providers = firebaseUser?.providerData || [];
+  const provider = providers.some(p => p.providerId === EmailAuthProvider.PROVIDER_ID)
     ? "password"
-    : providers.includes("google.com")
+    : providers.some(p => p.providerId === GoogleAuthProvider.PROVIDER_ID)
       ? "google"
       : "unsupported";
 
