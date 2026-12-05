@@ -8,6 +8,7 @@ import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
 import { guestCalendarConflictsJourney } from "./guestCalendarConflicts.mjs";
+import { offlineWorkspaceJourney } from "./offlineWorkspaceJourney.mjs";
 import { guestNoteConflictsJourney } from "./guestNoteConflicts.mjs";
 import { guestSubjectConflictsJourney } from "./guestSubjectConflicts.mjs";
 import { spawn } from "node:child_process";
@@ -2360,6 +2361,7 @@ try {
     await guestMigrationDialogJourney();
   }
   if (suite !== "guest-and-chaos") {
+    await offlineWorkspaceJourney({newPage,WEB,API,emailForm,credentials,go,button,visible,responseFor});
     await journeys();
   }
   if (suite !== "authenticated") {

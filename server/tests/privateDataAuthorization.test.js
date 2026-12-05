@@ -181,6 +181,26 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
       title: "stolen subject", subjectId,
     })).status, 404);
 
+    // Offline creation is deterministic, scoped to the authenticated owner,
+    // and a replay never replaces the existing note.
+    assert.deepEqual((await call(alice, "/api/notes/offline-capability")).body, { version: 1 });
+    assert.equal((await call("unauthorized", "/api/notes/offline-capability")).status, 401);
+    const offlineNonce = "01559cdb86134d2791bf4c9a73f03e88";
+    const offlinePayload = { title: "Offline fixture", content: "First save", offlineNonce };
+    const createdOffline = await call(alice, "/api/notes", "POST", offlinePayload);
+    assert.equal(createdOffline.status, 201);
+    const replayedOffline = await call(alice, "/api/notes", "POST", { ...offlinePayload, content: "Replay" });
+    assert.equal(replayedOffline.status, 200);
+    assert.equal(replayedOffline.body._id, createdOffline.body._id);
+    assert.equal(replayedOffline.body.content, "First save");
+    const otherOffline = await call(bob, "/api/notes", "POST", offlinePayload);
+    assert.equal(otherOffline.status, 201);
+    assert.notEqual(otherOffline.body._id, createdOffline.body._id);
+    assert.equal((await call(bob, "/api/notes/" + createdOffline.body._id)).status, 404);
+    assert.equal((await call(alice, "/api/notes", "POST", { ...offlinePayload, offlineNonce: "bad" })).status, 400);
+    assert.equal((await call(alice, "/api/notes/" + createdOffline.body._id, "DELETE")).status, 200);
+    assert.equal((await call(bob, "/api/notes/" + otherOffline.body._id, "DELETE")).status, 200);
+
     // Two tabs read the same revision. Exactly one can commit; a stale
     // request must not silently replace the winning note, even for pin-only
     // edits. The conflict contains no other user's data.
