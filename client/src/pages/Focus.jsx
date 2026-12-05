@@ -28,7 +28,7 @@ import {
 
 import StudySelect from "../components/StudySelect";
 import FocusZen from "../components/FocusZen";
-import { AmbientControls, StrictFocusControls, PomodoroControls } from "../components/AndroidDeviceSettings";
+import NativeFocusTools from "../components/NativeFocusTools";
 import FocusCompletion from "../components/FocusCompletion";
 
 import apiRequest, { readStudyData } from "../services/api";
@@ -3028,14 +3028,23 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
     }} />}
     {view === "focus" && <div className="v2f-page v2f-clean">
 
-      <header className="v2f-header">
+      {isAndroidPreview ? <>
+        <h1 className="ws-sr-only">Focus</h1>
+        <NativeFocusTools
+          timerActive={status!=="idle"}
+          timerRunning={status==="running"}
+          zenDisabled={loading || !hydrated || savingSession || startingSession}
+          onZen={() => setZenOpen(true)}
+          refreshing={refreshing}
+          onRefresh={refreshData}
+        />
+      </> : <header className="v2f-header">
         <div>
           <h1>Focus</h1>
           <p>Make time for deep work.</p>
         </div>
 
         <div className="v2f-header-actions">
-          {!loading && <StrictFocusControls inFocus timerRunning={status==="running"} />}
           <button
             type="button"
             className="v2f-refresh"
@@ -3065,7 +3074,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
             </span>
           </button>
         </div>
-      </header>
+      </header>}
 
       {message && (
         <div className="v2f-message is-success" role="status">
@@ -3419,10 +3428,6 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive, onTimerActive }
             </div>
           </section>
 
-          <div className="v2f-device-tools">
-            <PomodoroControls timerActive={status!=="idle"}/>
-            <AmbientControls inFocus />
-          </div>
           <section
             className="v2f-history"
             aria-label="Study history"

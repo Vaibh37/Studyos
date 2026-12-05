@@ -882,6 +882,7 @@ function StudyApp() {
                 : <><button type="button" className="native-icon-button" aria-label="Go back" onClick={requestNativeBack}><ArrowLeft size={20} /></button><span className="native-workspace-title">{PAGE_LABELS[activePage]}</span></>}
             </div>
             {activePage === "dashboard" && <button type="button" className="native-icon-button" aria-label="Settings" onClick={() => navigate("/app/settings")}><SettingsIcon size={20} /></button>}
+            {activePage === "focus" && <div id="native-focus-tools-slot" />}
           </header> : <header className="app-shell-v2-mobile-bar">
 
             <button

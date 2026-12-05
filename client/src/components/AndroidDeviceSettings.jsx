@@ -10,7 +10,7 @@ import "./AndroidDeviceSettings.css";
 
 const sounds = [{value:"rain",label:"Rain"},{value:"ocean",label:"Ocean waves"},{value:"brown",label:"Brown noise"},{value:"fan",label:"Soft fan"}];
 const timeString = minute => String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
-function useDeviceStatus() {
+export function useDeviceStatus() {
   const [status,setStatus]=useState(null);
   useEffect(()=>{
     let live=true;
@@ -56,7 +56,7 @@ export function NativeReminderSettings(){
     <div className="android-device-actions"><button className="settings-v2-secondary-button" disabled={!status||busy||!time} onClick={save}>Save reminder</button>{message&&<span role="status">{message}</span>}</div>
   </Panel>;
 }
-export function AmbientControls({inFocus=false}){
+export function AmbientControls({inFocus=false,embedded=false}){
   const [status]=useDeviceStatus(),[kind,setKind]=useState("rain"),[volume,setVolume]=useState(35),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
   useEffect(()=>{if(status){setKind(status.ambientKind);setVolume(status.ambientVolume);}},[status?.ambientKind,status?.ambientVolume]);
   const playing=status?.ambientPlaying===true;
@@ -73,22 +73,25 @@ export function AmbientControls({inFocus=false}){
     {message&&<p role="status">{message}</p>}
   </div>;
   if(!hasNativeDevice())return null;
+  if(embedded)return content;
   return inFocus ? <details className="android-ambient-focus"><summary>Ambient audio {playing?"· Playing":""}</summary>{content}</details> : <Panel title="Ambient audio" description="Original noise loops, played by Android." Icon={Timer}>{content}</Panel>;
 }
-export function PomodoroControls({timerActive=false}){
+export function PomodoroControls({timerActive=false,embedded=false}){
   const [status,setStatus]=useDeviceStatus(),[focus,setFocus]=useState(25),[rest,setRest]=useState(5),[cycles,setCycles]=useState(4),[now,setNow]=useState(Date.now()),[message,setMessage]=useState("");
   const p=status?.pomodoro,active=!!p?.active;
   useEffect(()=>{if(!active)return;const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t);},[active]);
   const seconds=Math.max(0,Math.ceil(((p?.deadline||0)-now)/1000));
   async function run(){try{setStatus(await callDevice(active?"stopPomodoro":"startPomodoro",active?{}:{focus:Number(focus),rest:Number(rest),cycles:Number(cycles)}));setMessage("");}catch(e){setMessage(e.message);}}
   if(!hasNativeDevice())return null;
-  return <details className="android-ambient-focus" open={active||undefined}><summary>Pomodoro cycles {active?"· "+p.stage:""}</summary><div className="android-ambient-controls">
+  const content=<div className="android-ambient-controls">
     {active?<><strong>{p.stage==="break"?"Break":"Focus"} · {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</strong><p>{p.left} focus intervals left. Cycles advance automatically using Android alarms.</p></>:<>
     <label><span>Focus minutes</span><input type="number" min="1" max="120" value={focus} onChange={e=>setFocus(e.target.value)}/></label>
     <label><span>Break minutes</span><input type="number" min="1" max="60" value={rest} onChange={e=>setRest(e.target.value)}/></label>
     <label><span>Cycles</span><input type="number" min="1" max="8" value={cycles} onChange={e=>setCycles(e.target.value)}/></label></>}
     <button className="settings-v2-secondary-button" disabled={!status||(!active&&timerActive)} onClick={run}>{active?"Stop cycles":"Start personal Pomodoro"}</button><p>Personal history only; no verified leaderboard credit. Completed focus intervals are saved locally, even if the app is closed.</p>{message&&<p role="status">{message}</p>}
-  </div></details>;
+  </div>;
+  if(embedded)return content;
+  return <details className="android-ambient-focus" open={active||undefined}><summary>Pomodoro cycles {active?"· "+p.stage:""}</summary>{content}</details>;
 }
 const PROTECTION_MODES = [
   {id:"normal", title:"Off", description:"No app restrictions."},

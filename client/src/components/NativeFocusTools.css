@@ -1,0 +1,75 @@
+/* Android Focus shortcuts – local to the app bar and its own sheet. */
+#native-focus-tools-slot { display: flex; flex: none; align-items: center; }
+.focus-tools-fallback { display: flex; justify-content: flex-end; }
+.focus-tools-launcher, .focus-tools-dismiss {
+  position: relative; display: grid; place-items: center; width: 44px; min-width: 44px; height: 44px;
+  padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--color-text); cursor: pointer;
+}
+.focus-tools-dot {
+  position: absolute; top: 7px; right: 7px; width: 8px; height: 8px;
+  border: 1px solid var(--app-chrome-bg, var(--color-bg)); border-radius: 50%; background: var(--color-solid);
+}
+.focus-tools-dot.needs-attention { background: var(--color-warning, #d9a441); }
+.focus-tools-launcher:active, .focus-tools-dismiss:active { background: var(--color-surface-hover); }
+.focus-tools-backdrop {
+  position: fixed; inset: 0; z-index: 17000; display: flex; align-items: flex-end; justify-content: center;
+  padding: 12px; background: rgba(0,0,0,.48); overscroll-behavior: contain;
+}
+.focus-tools-backdrop[hidden], .focus-tools-sheet [hidden] { display: none !important; }
+.focus-tools-sheet {
+  box-sizing: border-box; width: min(100%, 440px); max-height: calc(100dvh - 24px);
+  overflow: auto; overscroll-behavior: contain; background: var(--color-bg); color: var(--color-text);
+  border: 1px solid var(--color-border); border-radius: 20px; outline: none;
+  padding: 14px 15px max(14px, env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 12px 45px #0005;
+}
+.focus-tools-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.focus-tools-title { min-width: 0; }
+.focus-tools-title > span {
+  display: block; color: var(--color-text-muted); font-size: 10px; font-weight: 600;
+  letter-spacing: .12em; line-height: 1.3;
+}
+.focus-tools-title h2 { margin: 4px 0 0; color: var(--color-text); font-size: 21px; font-weight: 700; letter-spacing: -.035em; line-height: 1.2; }
+.focus-tools-dismiss { color: var(--color-text-muted); }
+.focus-tools-description { margin: 9px 0 13px; font-size: 13px; line-height: 1.4; color: var(--color-text-muted); }
+.focus-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
+.focus-tools-grid :is(.focus-tools-tile,.fp-entry-focus) {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 112px;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start;
+  gap: 10px; padding: 12px; margin: 0; color: var(--color-text); text-align: left; font: inherit;
+  border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); cursor: pointer;
+}
+.focus-tools-grid :is(.focus-tools-tile,.fp-entry-focus):disabled { opacity: .55; cursor: not-allowed; }
+.focus-tools-grid :is(.focus-tools-tile,.fp-entry-focus):active:not(:disabled) {
+  background: var(--color-surface-hover); border-color: var(--color-border-strong);
+}
+.focus-tools-grid :is(.focus-tools-symbol,.fp-entry-icon) {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+  border-radius: 8px; background: var(--color-bg); color: var(--color-text-muted);
+}
+.focus-tools-grid :is(.focus-tools-symbol.is-active,.fp-entry-icon.active) {
+  color: var(--color-success, #43a879); background: var(--color-bg);
+}
+.focus-tools-grid :is(.focus-tools-tile-copy,.fp-entry-copy) { display: grid; min-width: 0; gap: 4px; flex: none; }
+.focus-tools-grid :is(.focus-tools-tile-copy,.fp-entry-copy) strong { font-size: 14px; line-height: 1.25; font-weight: 650; color: var(--color-text); }
+.focus-tools-grid :is(.focus-tools-tile-copy,.fp-entry-copy) small { font-size: 11px; line-height: 1.35; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.focus-tools-grid .fp-entry-status { display: inline; font-size: inherit; }
+.focus-tools-refresh {
+  width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin-top: 12px; padding: 8px; border: 1px solid var(--color-border); border-radius: 9px; background: transparent;
+  color: var(--color-text-muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.focus-tools-panel { margin-top: 13px; }
+.focus-tools-panel .android-ambient-controls { padding: 0; gap: 12px; }
+.focus-tools-panel .android-ambient-controls input[type=number] { font: inherit; min-height: 44px; padding: 8px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); border-radius: 8px; }
+.focus-tools-panel .settings-v2-secondary-button { min-height: 44px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--color-border); color: var(--color-text); background: var(--color-surface); font: inherit; font-size: 13px; cursor: pointer; }
+.focus-tools-panel .settings-v2-secondary-button:disabled, .focus-tools-refresh:disabled { opacity: .55; cursor: not-allowed; }
+.focus-tools-panel .android-device-actions { margin: 0; }
+.focus-tools-sheet button:focus-visible, .focus-tools-launcher:focus-visible { outline: 2px solid var(--color-text-muted); outline-offset: 2px; }
+@media (max-width: 350px) {
+  .focus-tools-backdrop { padding: 8px; }
+  .focus-tools-sheet { padding-inline: 12px; }
+  .focus-tools-grid { gap: 7px; }
+  .focus-tools-grid :is(.focus-tools-tile,.fp-entry-focus) { padding: 10px; }
+}
+@media (min-width: 701px) { .focus-tools-backdrop { align-items: center; } }
