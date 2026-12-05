@@ -1,0 +1,38 @@
+.n3-clean .note-recall-dialog {
+  width: min(620px, calc(100vw - 28px)); max-height: calc(100dvh - 42px); overflow: auto;
+  background: var(--color-surface); border: 1px solid var(--color-border-strong);
+  border-radius: 14px; color: var(--color-text); box-shadow: 0 16px 64px #0005;
+  padding: 18px; display: grid; gap: 14px; font: 500 14px/1.5 var(--font-sans);
+}
+.note-recall-header, .note-recall-footer { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.note-recall-header > div { min-width: 0; }
+.note-recall-header span { display: flex; align-items: center; gap: 6px; color: var(--color-success); font-size: 12px; font-weight: 600; }
+.note-recall-header h2 { font-size: 21px; letter-spacing: -.035em; margin: 4px 0 0; color: var(--color-text); font-weight: 700; }
+.note-recall-dialog button, .note-recall-success a { font: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; border: 1px solid var(--color-border-strong); background: var(--color-surface-subtle); color: var(--color-text); border-radius: 7px; padding: 8px 11px; cursor: pointer; text-decoration: none; }
+.note-recall-dialog button:disabled { opacity: .5; cursor: not-allowed; }
+.note-recall-dialog button:focus-visible, .note-recall-dialog :is(input,textarea,a):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.note-recall-dialog .note-recall-icon { width: 44px; padding: 0; }
+.note-recall-form { display: grid; gap: 12px; min-width: 0; }
+.note-recall-description { color: var(--color-text-secondary); margin: 0; font-size: 13px; }
+.note-recall-dialog label { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 12px; font-weight: 600; }
+.note-recall-dialog input:not([type=checkbox]), .note-recall-dialog textarea { width: 100%; min-width: 0; font: 500 14px/1.45 var(--font-sans); color: var(--color-text); background: var(--color-bg); border: 1px solid var(--color-border-strong); padding: 9px 10px; border-radius: 6px; resize: vertical; }
+.note-recall-list { display: grid; grid-template-columns: 1fr; gap: 12px; min-width: 0; }
+.note-recall-card { display: grid; gap: 8px; border: 1px solid var(--color-border); background: var(--color-surface-subtle); border-radius: 9px; padding: 8px 10px; margin: 0; min-width: 0; }
+.note-recall-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.note-recall-row input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--color-solid); }
+.note-recall-dialog .note-recall-expand { border: 0; background: transparent; flex: 1 1 0; width: auto; min-width: 0; justify-content: space-between; padding: 2px 4px; text-align: left; }
+.note-recall-expand > span:first-child { display: grid; gap: 2px; min-width: 0; }
+.note-recall-expand small { font-size: 12px; color: var(--color-text-muted); }
+.note-recall-expand strong { overflow-wrap: anywhere; font-size: 14px; }
+.note-recall-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note-recall-fields { display: grid; gap: 8px; padding: 3px 2px 4px; }
+.note-recall-footer { position: sticky; bottom: -18px; flex-wrap: wrap; background: var(--color-surface); border-top: 1px solid var(--color-border); padding: 10px 0; }
+.note-recall-footer span { color: var(--color-text-muted); font-size: 12px; margin-left: auto; }
+.note-recall-dialog .note-recall-primary, .note-recall-success a { background: var(--color-solid); color: var(--color-solid-text); font-weight: 650; }
+.note-recall-error { margin: 0; padding: 10px; border-radius: 6px; background: var(--color-danger-bg); color: var(--color-danger); overflow-wrap: anywhere; }
+.note-recall-success { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 18px 0; overflow-wrap: anywhere; }
+.note-recall-success > svg { color: var(--color-success); }
+.note-recall-success h3, .note-recall-success p { margin: 0; }
+.note-recall-success p { color: var(--color-text-secondary); }
+.note-recall-success > div { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+@media (max-width: 600px) { .n3-clean .note-recall-dialog { padding: 14px; max-height: calc(100dvh - 24px); } .note-recall-header h2 { font-size: 18px; } .note-recall-footer { bottom: -14px; } }
