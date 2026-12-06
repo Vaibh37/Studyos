@@ -469,3 +469,57 @@ test("a private-only refresh does not allocate or publish a maximum-capacity pub
   const privateBytes = clients.reduce((n, client) => n + Buffer.byteLength(JSON.stringify(client.deliveries[0].payload)), 0);
   t.diagnostic(`200 private refreshes at maximum room capacity: prior behavior would broadcast 200 full ${oldBytes}-byte JSON rosters to 200 recipients each; now 0 roster publications and ${privateBytes} total private JSON bytes (uncompressed payload model, not network bytes)`);
 });
+
+test("room publication reuses only unchanged immutable public rows", async () => {
+  const { DESK_DEFAULT } = require("../utils/studyDesk");
+  const packets = [];
+  let now = 100_000;
+  const manager = createStudyRoomPresence({
+    to: () => ({ emit: (name, packet) => {
+      if (name === "study-room:snapshot") packets.push(packet);
+    } }),
+  }, { clock: () => now });
+  function open(uid) {
+    const handlers = new Map();
+    const socket = {
+      user: { uid, name: uid }, connected: true, rooms: new Set(),
+      on: (event, handler) => handlers.set(event, handler),
+      join: room => socket.rooms.add(room), leave: room => socket.rooms.delete(room),
+      emit() {},
+    };
+    manager.register(socket);
+    return (event, payload) => new Promise(resolve => handlers.get(event)(payload, resolve));
+  }
+  const a = open("a"), b = open("b");
+  await a("study-room:join", data(PUBLIC, "running", "Math"));
+  const joined = await b("study-room:join", data());
+  const original = packets.at(-1);
+  assert.deepEqual(original.participants, joined.participants);
+  assert.strictEqual(original.participants[0], joined.participants[0]);
+  assert(Object.isFrozen(original.participants[0]));
+  assert(Object.isFrozen(original.participants[0].desk));
+  now += 5000;
+  await a("study-room:state", data(PUBLIC, "paused", "Physics"));
+  const paused = packets.at(-1);
+  assert.equal(paused.serverNow, now);
+  assert.notStrictEqual(paused.participants, original.participants);
+  assert.notStrictEqual(paused.participants[0], original.participants[0]);
+  assert.strictEqual(paused.participants[1], original.participants[1]);
+  assert.equal(original.participants[0].status, "running");
+  assert.equal(original.participants[0].subject, "Math");
+  assert.equal(paused.participants[0].elapsedMs, 5000);
+  assert.equal(paused.participants[0].startedAt, null);
+  await b("study-room:desk", { roomId: PUBLIC, ...DESK_DEFAULT, lamp: "round" });
+  const changedDesk = packets.at(-1);
+  assert.strictEqual(changedDesk.participants[0], paused.participants[0]);
+  assert.notStrictEqual(changedDesk.participants[1], paused.participants[1]);
+  assert.equal(paused.participants[1].desk.lamp, "angle");
+  assert.equal(changedDesk.participants[1].desk.lamp, "round");
+  assert.deepEqual(Object.keys(changedDesk.participants[1]).sort(),
+    ["id", "name", "subject", "status", "elapsedMs", "startedAt", "desk"].sort());
+  await a("study-room:leave", { roomId: PUBLIC });
+  assert.deepEqual(packets.at(-1).participants, [changedDesk.participants[1]]);
+  await a("study-room:join", data(PUBLIC, "idle"));
+  assert.notEqual(packets.at(-1).participants[1].id, original.participants[0].id);
+  assert.strictEqual(packets.at(-1).participants[0], changedDesk.participants[1]);
+});
