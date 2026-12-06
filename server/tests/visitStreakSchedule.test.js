@@ -27,6 +27,21 @@ test("server day boundary uses the pinned timezone, including DST and skipped da
   boundary("America/Santiago", "2026-09-05T04:00:00Z", "2026-09-05", "2026-09-06T04:00:00Z");
 });
 
+test("cached zone formatters preserve midnight results after cache churn and invalid zone requests", () => {
+  const check = Date.parse("2026-11-30T10:30:00Z");
+  const first = createVisitStreakDay("Asia/Kolkata", check);
+  for (const zone of Intl.supportedValuesOf("timeZone").slice(0,80)) {
+    const value = createVisitStreakDay(zone, check);
+    assert.match(value.today, /^\d{4}-\d{2}-\d{2}$/);
+    assert(value.nextCheckInDelay(check) > 0);
+  }
+  assert.throws(() => createVisitStreakDay("Invalid/Zone", check), RangeError);
+  const after = createVisitStreakDay("Asia/Kolkata", check);
+  assert.equal(after.today, first.today);
+  assert.equal(after.nextCheckInDelay(check), first.nextCheckInDelay(check));
+  assert.equal(first.nextCheckInDelay(check), 8 * 60 * 60 * 1000);
+});
+
 test("actual auth check-in keeps the server's timezone and concurrency/owner semantics", async () => {
   if (process.env.STUDYOS_TEST_MONGO_URI !== "mongodb://127.0.0.1:27017/studyos_security_ci") throw Error("Isolated MongoDB required");
   const alice = "ci-streak-alice", bob = "ci-streak-bob", zone = "Asia/Kolkata";

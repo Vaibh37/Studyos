@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node ./node_modules/nodemon/bin/nodemon.js server.js"
+    "dev": "node --watch server.js"
   },
   "engines": {
     "node": "24.x"
@@ -29,8 +29,5 @@
     "firebase-admin": "^14.3.0",
     "mongoose": "^9.13.1",
     "socket.io": "^4.8.4"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.14"
   }
 }

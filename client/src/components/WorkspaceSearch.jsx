@@ -5,7 +5,7 @@ import { ArrowRight, BookOpen, Cards, CheckSquare, FileText, Search, X } from ".
 import { localDb } from "../services/localDb";
 import { readStudyData } from "../services/api";
 import { listDecks } from "../services/flashcards";
-import { indexStudyRecords, matchWorkspace, searchIntent, workspaceScope, searchKinds } from "../services/workspaceSearch.mjs";
+import { indexStudyRecords, createWorkspaceSearchIndex, searchIntent, workspaceScope, searchKinds } from "../services/workspaceSearch.mjs";
 import "../styles/workspace-search.css";
 
 const icons = { page: ArrowRight, task: CheckSquare, note: FileText, subject: BookOpen, deck: Cards };
@@ -20,7 +20,8 @@ export default function WorkspaceSearch({ guest, user, onClose }) {
   const [data, setData] = useState({ records: [], failed: 0, loading: false });
   const [active, setActive] = useState(0);
   const list = useRef(null);
-  const results = useMemo(() => matchWorkspace(query, data.records), [query, data.records]);
+  const searchIndex = useMemo(() => createWorkspaceSearchIndex(data.records), [data.records]);
+  const results = useMemo(() => searchIndex.match(query), [query, searchIndex]);
   const index = Math.min(active, Math.max(0, results.length - 1));
 
   useEffect(() => {

@@ -2,6 +2,7 @@
 // Never included by the normal Vite build or deployed to Vercel.
 import { build, preview } from "vite";
 import { offlineShell } from "../scripts/offlineShell.mjs";
+import { documentEngineAssets } from "../scripts/documentEngineAssets.mjs";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -38,7 +39,7 @@ const emulator = {
 try {
   await build({
     root, configFile: false, envDir: false,
-    plugins: [emulator, react(), offlineShell()],
+    plugins: [emulator, react(), documentEngineAssets(), offlineShell()],
     define: Object.fromEntries(Object.entries(values).map(([key, value]) => ["import.meta.env." + key, JSON.stringify(value)])),
     build: { outDir, emptyOutDir: true },
   });

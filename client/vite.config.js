@@ -1,4 +1,5 @@
 import { offlineShell } from "./scripts/offlineShell.mjs";
+import { documentEngineAssets } from "./scripts/documentEngineAssets.mjs";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -23,6 +24,7 @@ export default defineConfig({
   plugins: [
     react(),
     featurePages(),
+    documentEngineAssets(),
     offlineShell(),
   ],
 

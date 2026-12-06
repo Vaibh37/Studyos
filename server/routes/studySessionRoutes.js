@@ -401,7 +401,7 @@ router.post(
       // invalid reference. A lookup error instead follows the normal retry
       // path, including release of any pending verified-run claim.
       const subject = cleanId === null ? null : await Subject.findOne({
-        _id: cleanId,
+        _id: { $eq: cleanId },
         userId: req.user.uid,
       }).select("name").lean();
       const historicalName = typeof subjectName === "string" && subjectName.trim()

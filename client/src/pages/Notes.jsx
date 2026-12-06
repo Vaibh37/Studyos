@@ -1,3 +1,6 @@
+import { useSearchParams } from "react-router";
+import { auth } from "../firebase";
+import { validDocumentId, pageNumber, firstDocumentSource } from "../services/documentStudyCore.mjs";
 import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import { noteDrafts, noteFields, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
@@ -34,6 +37,7 @@ import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
 
 const NoteRecallDialog = lazy(() => loadModuleWithDeadline(() => import("../components/NoteRecallDialog")));
+const DocumentStudy = lazy(() => loadModuleWithDeadline(() => import("../components/DocumentStudy")));
 const RichNoteEditor = lazy(() => loadModuleWithDeadline(() => import("../components/RichNoteEditor")));
 
 const NoteTile = memo(function NoteTile({ note, subject, active, updatedLabel, onOpen }) {
@@ -180,6 +184,19 @@ export default function Notes() {
   const [draftRecovery, setDraftRecovery] = useState(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [recallOpen, setRecallOpen] = useState(null);
+  const [documentOpen,setDocumentOpen]=useState(null);
+  const [searchParams,setSearchParams]=useSearchParams();
+  const requestedSource=searchParams.get("source");
+  const requestedPage=pageNumber(searchParams.get("page"));
+  useEffect(()=>{
+    if(validDocumentId(requestedSource))setDocumentOpen({scope:draftScope,sourceId:requestedSource,page:requestedPage});
+  },[draftScope,requestedSource,requestedPage]);
+  const closeDocument=()=>{
+    setDocumentOpen(null);
+    if(searchParams.has("source")){
+      const next=new URLSearchParams(searchParams);next.delete("source");next.delete("page");setSearchParams(next,{replace:true});
+    }
+  };
   const fieldsRef = useRef(noteFields(null));
 
   const selectedNoteRef = useRef(null);
@@ -597,6 +614,32 @@ export default function Notes() {
     setEditorOpen(false);
   };
 
+  const openDocument = async (intent) => {
+    if(creating||savingRef.current||deleting||loading||refreshing)return;
+    if(dirty&&!(await saveNote({silent:true})))return;
+    setDocumentOpen({scope:draftScope,sourceId:intent?.sourceId||"",page:intent?.page||1});
+  };
+  const saveReadingNote = async (fields) => {
+    if(documentOpen?.scope!==draftScope || (isGuest ? Boolean(auth.currentUser) : auth.currentUser!==firebaseUser))
+      throw Error("Your account changed. Open the PDF again.");
+    if(dirty&&!(await saveNote({silent:true})))throw Error("Save or discard your current note draft first.");
+    if(isGuest ? Boolean(auth.currentUser) : auth.currentUser!==firebaseUser)throw Error("Your account changed. Open the PDF again.");
+    const payload={...fields,subjectId:null,pinned:false};
+    let newNote;
+    if(isGuest){
+      const now=new Date().toISOString();
+      newNote={_id:createLocalId(),...payload,subjectName:"",createdAt:now,updatedAt:now};
+      await localDb.put("notes",newNote);
+    }else newNote=await apiRequest("/api/notes",{method:"POST",body:JSON.stringify(payload)});
+    if(!newNote?._id)throw Object.assign(Error("The save could not be verified. Copy your note and check the library before trying again."),{uncertain:true});
+    if(isGuest ? Boolean(auth.currentUser) : auth.currentUser!==firebaseUser)return;
+    setNotes(current=>[newNote,...current.filter(note=>idOf(note._id)!==idOf(newNote._id))]);
+    setSearch("");setSubjectFilter("all");
+    selectNote(newNote);setEditorOpen(window.matchMedia("(max-width: 900px)").matches);
+    closeDocument();
+    window.dispatchEvent(new Event("studyos-notes-updated"));
+  };
+
   const createNote = async () => {
     if (creating || savingRef.current || deleting || loading || refreshing) return;
 
@@ -912,6 +955,8 @@ export default function Notes() {
           </p>
         </div>
 
+        <div className="n3-header-actions">
+          <button type="button" className="n3-new n3-pdf-trigger" onClick={()=>void openDocument()} disabled={creating||saving||loading||refreshing||deleting}><BookOpen size={17}/><span>Read PDF</span></button>
         <button
           className="n3-new"
           type="button"
@@ -924,6 +969,7 @@ export default function Notes() {
             {creating ? "Creating…" : "New note"}
           </span>
         </button>
+        </div>
       </header>
 
       {error && (
@@ -1189,6 +1235,7 @@ export default function Notes() {
                   </span>
                 </div>
 
+                {firstDocumentSource(content)&&<button className="n3-source-link" type="button" onClick={()=>void openDocument(firstDocumentSource(content))}><BookOpen size={15}/> Open PDF source</button>}
                 <div className="n3-editor-paper">
 
                   {selectedNote._offlineConflict && (
@@ -1224,6 +1271,7 @@ export default function Notes() {
                       key={idOf(selectedNote._id)}
                       value={content}
                       onChange={value => changeField("content", value)}
+                      onOpenSource={intent=>void openDocument(intent)}
                     />
                   </Suspense>
                   </RecoveryBoundary>
@@ -1260,6 +1308,13 @@ export default function Notes() {
         )}
       </div>
 
+      {documentOpen && documentOpen.scope===draftScope && (
+        <RecoveryBoundary fallback={()=> <div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="PDF reader unavailable" onDismiss={closeDocument}><p>Couldn't load the PDF reader. Your original file hasn't been changed.</p><button type="button" onClick={closeDocument}>Close</button></DialogSurface></div>}>
+          <Suspense fallback={<div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Loading PDF reader" onDismiss={closeDocument}><WorkspaceSkeleton count={2} label="PDF reader"/><button type="button" onClick={closeDocument}>Cancel</button></DialogSurface></div>}>
+            <DocumentStudy key={`${isGuest?"guest":firebaseUser?.uid}:${documentOpen.sourceId}`} owner={isGuest?"guest":"account:"+firebaseUser?.uid} initialSource={documentOpen.sourceId} initialPage={documentOpen.page} onDismiss={closeDocument} onSave={saveReadingNote}/>
+          </Suspense>
+        </RecoveryBoundary>
+      )}
       {recallOpen && recallOpen.scope === draftScope && selectedNote && (
         <RecoveryBoundary fallback={() => <div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Recall unavailable" onDismiss={() => setRecallOpen(null)}><p>Couldn't load the recall builder.</p><div><button type="button" onClick={() => setRecallOpen(null)}>Close</button></div></DialogSurface></div>}>
           <Suspense fallback={<div className="n3-confirm-overlay"><DialogSurface className="n3-confirm" aria-label="Loading recall builder" onDismiss={() => setRecallOpen(null)}><WorkspaceSkeleton count={2} label="Recall builder" /><div><button type="button" onClick={() => setRecallOpen(null)}>Cancel</button></div></DialogSurface></div>}>

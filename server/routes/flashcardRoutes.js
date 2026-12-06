@@ -13,7 +13,8 @@ const present = doc => ({
   _id: doc.deckId, name: doc.name, language: doc.language || "", cards: doc.cards,
   revision: doc.revision, createdAt: doc.createdAt, updatedAt: doc.updatedAt,
 });
-const owned = req => ({ userId: req.user.uid, deckId: validateId(req.params.id) });
+// Keep identifier equality explicit so request values cannot become selectors.
+const owned = req => ({ userId: req.user.uid, deckId: { $eq: validateId(req.params.id) } });
 const wrap = fn => async (req, res) => {
   try { await fn(req, res); }
   catch (err) {
@@ -30,7 +31,7 @@ router.get("/", wrap(async (req, res) => {
 
 router.post("/", wrap(async (req, res) => {
   const deck = makeDeck(req.body);
-  const query = { userId: req.user.uid, deckId: deck._id };
+  const query = { userId: req.user.uid, deckId: { $eq: deck._id } };
   // Idempotent creation keeps retries and starter packs from duplicating decks.
   const existing = await FlashcardDeck.findOne(query).lean();
   if (existing) return res.json(present(existing));
@@ -39,7 +40,7 @@ router.post("/", wrap(async (req, res) => {
   }
   const { _id, createdAt, updatedAt, ...values } = deck;
   try {
-    const doc = await FlashcardDeck.create({ ...query, ...values });
+    const doc = await FlashcardDeck.create({ userId: req.user.uid, deckId: _id, ...values });
     res.status(201).json(present(doc.toObject()));
   } catch (err) {
     if (err.code !== 11000) throw err;
@@ -55,22 +56,34 @@ router.get("/:id", wrap(async (req, res) => {
   res.json(present(doc));
 }));
 
-// Review requests may opt in to a small, revisioned response. Read and
-// replace just the selected card, keeping the same scheduler and owner/CAS
-// predicates as the full-deck route. A concurrent edit or review loses the
+// All review requests read and replace just the selected card. Only clients
+// opting in to the compact response receive the one-card update result.
+// Both use the same scheduler and owner/CAS predicates. A concurrent edit or review loses the
 // revision check rather than overwriting another device's changes.
-async function reviewOneCard(query, payload, res) {
-  const cardId = validateId(payload.cardId);
-  const projection = { _id: 0, deckId: 1, revision: 1, updatedAt: 1, cards: { $elemMatch: { id: cardId } } };
+async function reviewOneCard(query, payload, res, compact) {
+  let cardId;
+  try { cardId = validateId(payload.cardId); }
+  catch (error) {
+    if (compact) throw error;
+    // The original full-response API checked existence and revision before
+    // validating the card ID. Preserve that precedence on malformed requests
+    // without allowing an unvalidated value into a MongoDB selector.
+    const metadata = await FlashcardDeck.findOne(query).select({ _id: 0, revision: 1 }).lean();
+    if (!metadata) return res.status(404).json({ message: "Deck not found." });
+    applyDeckAction({ revision: metadata.revision, cards: [] }, payload);
+    throw error;
+  }
+  const projection = { _id: 0, deckId: 1, revision: 1, updatedAt: 1, cards: { $elemMatch: { id: { $eq: cardId } } } };
   const doc = await FlashcardDeck.findOne(query).select(projection).lean();
   if (!doc) return res.status(404).json({ message: "Deck not found." });
   const next = applyDeckAction({ revision: doc.revision, cards: doc.cards || [] }, payload);
   const updated = await FlashcardDeck.findOneAndUpdate(
-    { ...query, revision: doc.revision, "cards.id": cardId },
+    { ...query, revision: doc.revision, "cards.id": { $eq: cardId } },
     { $set: { "cards.$": next.cards[0], revision: next.revision } },
-    { returnDocument: "after", runValidators: true, projection }
+    { returnDocument: "after", runValidators: true, ...(compact ? { projection } : {}) }
   ).lean();
   if (!updated) return res.status(409).json({ message: "This deck changed on another device. Refresh and try again." });
+  if (!compact) return res.json(present(updated));
   res.json({
     view: "review",
     _id: updated.deckId,
@@ -80,11 +93,28 @@ async function reviewOneCard(query, payload, res) {
   });
 }
 
+// Renaming never changes cards. Read only the revision and keep the
+// legacy full-deck response from the atomic update, not a second read.
+async function renameDeck(query, payload, res) {
+  const doc = await FlashcardDeck.findOne(query).select({ _id: 0, revision: 1 }).lean();
+  if (!doc) return res.status(404).json({ message: "Deck not found." });
+  const next = applyDeckAction({ revision: doc.revision, cards: [] }, payload);
+  const updated = await FlashcardDeck.findOneAndUpdate(
+    { ...query, revision: doc.revision },
+    { $set: { name: next.name, revision: next.revision } },
+    { returnDocument: "after", runValidators: true }
+  ).lean();
+  if (!updated) return res.status(409).json({ message: "This deck changed on another device. Refresh and try again." });
+  return res.json(present(updated));
+}
+
 router.patch("/:id", wrap(async (req, res) => {
   const query = owned(req);
-  if (req.query.view === "review" && req.body?.action === "review") {
-    return reviewOneCard(query, req.body, res);
+  if (req.body?.action === "review") {
+    return reviewOneCard(query, req.body, res, req.query.view === "review");
   }
+  if (req.body?.action === "rename") return renameDeck(query, req.body, res);
+
   const doc = await FlashcardDeck.findOne(query).lean();
   if (!doc) return res.status(404).json({ message: "Deck not found." });
   const next = applyDeckAction(present(doc), req.body);

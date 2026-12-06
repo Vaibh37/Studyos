@@ -36,14 +36,24 @@ function createStudyRoomPresence(io, {
     for (const [uid, visit] of recent) if (visit.until <= now) recent.delete(uid);
   };
 
-  const snapshot = id => ({
-    roomId: id,
-    serverNow: clock(),
-    participants: Array.from(rooms.get(id)?.values() || [], member => ({
-      id: member.id, name: member.name, subject: member.subject, status: member.status,
-      elapsedMs: member.elapsedMs, startedAt: member.startedAt, desk: member.desk,
-    })),
+  // A published row is immutable. Changing one participant should not
+  // allocate fresh objects for every other participant in a full room.
+  // The roster array and server timestamp remain fresh on every snapshot.
+  const publicParticipant = member => member.publicRow ||= Object.freeze({
+    id: member.id, name: member.name, subject: member.subject, status: member.status,
+    elapsedMs: member.elapsedMs, startedAt: member.startedAt,
+    desk: Object.freeze({ ...member.desk }),
   });
+  const snapshot = id => {
+    const serverNow = clock();
+    const members = rooms.get(id);
+    const participants = new Array(members?.size || 0);
+    if (members) {
+      let index = 0;
+      for (const member of members.values()) participants[index++] = publicParticipant(member);
+    }
+    return { roomId: id, serverNow, participants };
+  };
   const isStudying = member => member.status === "running";
   const occupancy = id => {
     const members = rooms.get(id);
@@ -85,6 +95,7 @@ function createStudyRoomPresence(io, {
       member.status = state.status;
     }
     member.subject = nextSubject;
+    member.publicRow = null;
     return true;
   }
 
@@ -94,6 +105,7 @@ function createStudyRoomPresence(io, {
     const desk = allowedDesk(requestedDesk, member.progress);
     if (!Object.keys(desk).some(key => desk[key] !== member.desk[key])) return false;
     member.desk = desk;
+    member.publicRow = null;
     return true;
   }
 
@@ -188,7 +200,7 @@ function createStudyRoomPresence(io, {
         uid, roomId: id, socket, id: randomUUID(),
         name: cleanText(memberRecord?.displayName || socket.user.name, 60) || "Student",
         status: "idle", subject: "", elapsedMs: 0, startedAt: null,
-        desk: { ...DESK_DEFAULT }, progress, progressGeneration: 0, lastEncouragementAt: -Infinity,
+        desk: { ...DESK_DEFAULT }, publicRow: null, progress, progressGeneration: 0, lastEncouragementAt: -Infinity,
       };
       if (sameRoom) {
         member.id = previous.id;

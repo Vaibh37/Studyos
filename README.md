@@ -52,7 +52,7 @@ not a new version of the entire application.
 | Dashboard | See daily focus, weekly activity, XP, streaks, pending tasks and upcoming events. |
 | Tasks | Create, prioritize, filter and complete assignments; set subject links and deadlines. |
 | Subjects | Organize tasks and notes by color-coded subject and review subject-level study metrics. |
-| Notes | Write rich-text and Markdown notes with TipTap, pinned notes, search, filters, sorting and draft recovery. |
+| Notes | Write rich-text and Markdown notes, read/search local PDFs, capture passages with page citations, pin, filter and recover drafts. |
 | Calendar | Manage events and task deadlines, and review study sessions by date. |
 | Flashcards | Create private decks, import tab-separated cards and review with scheduled spaced repetition. |
 | Progress | Explore study history, focus duration, completed tasks, daily/weekly activity and subject breakdowns. |
@@ -64,6 +64,12 @@ themes (including Coffee, Cloud, Rain and Stargaze), responsive mobile navigatio
 keyboard-accessible controls and reduced-motion support.
 
 [Browse repository screenshots](docs/screenshots) or [explore the live workspace](https://studyos37.space).
+
+### Document study
+
+Open a PDF from Notes, select passages, and save an ordinary reading note with
+clickable citations. Remember an original PDF on a trusted browser to reopen
+its exact cited pages. [Document study details](docs/DOCUMENT-STUDY.md).
 
 ### Flashcards
 

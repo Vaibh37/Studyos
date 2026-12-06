@@ -25,6 +25,17 @@ The application JSON export in Settings is not a substitute for infrastructure-l
 4. Record the recovery time, evidence and unresolved problems without including user details or credentials. Delete temporary restore artifacts only after the authorized retention period.
 5. Review backup access, encryption, retention and restore success regularly. Never treat a successful backup job alone as proof of recoverability.
 
+## Guest migration concurrency
+
+Guest-to-account transfers hold an exclusive, origin-scoped browser Web Lock
+through the snapshot, account uploads and conditional local cleanup. A second
+tab receives a recoverable error before sending any duplicate upload. Account
+identity and snapshot checks remain authoritative; a failure releases the lock
+but does not clear the guest workspace. Browsers without Web Locks have a
+same-tab guard only. This is not a server-side idempotency protocol: a previous
+interrupted transfer can still have committed cloud records, so check the
+account before repeating an uncertain transfer.
+
 ## Large-list performance
 
 The existing task and note reads return complete arrays and downstream views, search, exports and data deletion depend on that contract. A safe pagination migration should introduce a separate bounded, user-scoped listing contract with deterministic ordering, preserve exports and bulk actions, and test filtering, mutations, concurrent changes, account isolation and guest/cloud parity before switching these views. A hard limit on the existing response would silently hide study data and can produce incomplete backups, so this change deliberately leaves the current data contract intact.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  formatDayLabel, formatMessageTime, getInitial, getReactionGroups, getReplyPreviewText,
+  createChatDateFormatters, formatDayLabel, formatMessageTime, getInitial, getReactionGroups, getReplyPreviewText,
   isSameMessageDay, shouldShowSender, REACTION_OPTIONS,
 } from "../src/services/chatMessagePresentation.js";
 
@@ -57,4 +57,21 @@ test("reply previews retain text, attachment names, counts and missing-message f
   assert.equal(getReplyPreviewText({ attachmentCount: 3 }), "3 attachments");
   assert.equal(getReplyPreviewText({ messageId: "missing" }), "Message unavailable");
   assert.equal(getReplyPreviewText(null), "Message");
+});
+
+test("shared formatters preserve localized dates, relative labels and invalid values", () => {
+  const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  const formatters = createChatDateFormatters(locale, timeZone);
+  const today = new Date(2026, 0, 2).getTime();
+  const dates = [
+    new Date(2026, 0, 2, 15), new Date(2026, 0, 1, 23, 59),
+    new Date(2025, 11, 31, 23, 59), new Date(2026, 0, 10, 0),
+    "2026-03-08T07:30:00Z", "2026-11-01T06:30:00Z", "invalid", null,
+  ];
+  for (const date of dates) {
+    assert.equal(formatMessageTime(date, formatters), formatMessageTime(date));
+    assert.equal(formatDayLabel(date, today, formatters), formatDayLabel(date, today));
+  }
+  const indian = createChatDateFormatters("en-GB", "Asia/Kolkata");
+  assert.equal(formatMessageTime("2026-01-01T12:00:00Z", indian), "17:30");
 });
