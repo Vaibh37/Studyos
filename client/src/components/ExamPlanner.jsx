@@ -117,10 +117,12 @@ export default function ExamPlanner({ tasks, subjects, isGuest, owner, onClose }
     if (!recovery) setAttempted(true);
     try {
       if (recovery) {
-        const changes = preview.scheduled.filter(r => {
+        const changes = preview.scheduled.flatMap(r => {
           const original = plan.tasks.find(item => item._id === r._id);
-          return taskDay(original.dueDate) !== r.dueDate;
-        }).map(r => ({ id: r._id, dueDate: r.dueDate, updatedAt: r.updatedAt, version: r.__v }));
+          if (taskDay(original.dueDate) === r.dueDate) return [];
+          return [{ id: r._id, dueDate: r.dueDate, updatedAt: r.updatedAt, version: r.__v,
+            ...(isGuest ? { expectedDueDate: original.dueDate ?? null } : {}) }];
+        });
         if (changes.length) {
           if (isGuest) await localDb.recoverExamPlanTasks(target, changes);
           else await apiRequest("/api/tasks/exam-plan/" + encodeURIComponent(target), { method: "PATCH", body: JSON.stringify({ changes }) });

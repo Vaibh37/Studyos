@@ -1053,7 +1053,11 @@ async function recoverExamPlanTasks(planId, changes) {
       const get = store.get(change.id);
       get.onsuccess = () => {
         const row = get.result;
+        // Two guest tabs can commit in the same millisecond, or have a skewed
+        // clock. Compare the original deadline itself before changing it.
         if (!row || row.completed || row.examPlan?.planId !== planId || row.updatedAt !== change.updatedAt ||
+            !Object.hasOwn(change, "expectedDueDate") ||
+            String(row.dueDate ?? "") !== String(change.expectedDueDate ?? "") ||
             change.dueDate >= row.examPlan.examDate) {
           failure = new Error("This plan changed. Refresh before rescheduling.");
           tx.abort();

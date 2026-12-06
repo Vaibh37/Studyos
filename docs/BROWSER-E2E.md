@@ -1,6 +1,6 @@
 # StudyOS browser regression tests
 
-The [browser journeys workflow](https://github.com/Vaibh37/Studyos/actions/workflows/browser-e2e.yml) runs on relevant pull requests, pushes to main, and manual dispatch. It uses Playwright Chromium, including a Pixel 7 viewport/touch context. Tests exercise the actual React production bundle, Express entry point, Firebase SDKs, MongoDB models and Socket.IO handlers.
+The [browser journeys workflow](https://github.com/Vaibh37/Studyos/actions/workflows/browser-e2e.yml) runs on every pull request, relevant pushes to main, and manual dispatch. It uses Playwright Chromium, including a Pixel 7 viewport/touch context. Tests exercise the actual React production bundle, Express entry point, Firebase SDKs, MongoDB models and Socket.IO handlers.
 
 ## What it exercises
 
@@ -21,10 +21,19 @@ The test bundle lives in a temporary directory; the standard production Vite bui
 
 ## Run locally
 
-Use a **disposable** MongoDB 7 instance on 127.0.0.1:27017 and Node 24. Do not run against production credentials. Install the locked app dependencies and exact test tool versions from the workflow in a separate temporary directory; install Chromium with Playwright. Run the frontend preparation script, set `PLAYWRIGHT_MODULE` to the test package's `index.mjs`, set `STUDYOS_E2E=isolated-local-only`, then from the repository root:
+Use a **disposable** MongoDB 7 instance on 127.0.0.1:27017 and Node 24. Do not run against production credentials. Install the locked app dependencies and separate, locked test-only tools. From the repository root (POSIX shell):
 
 ```sh
-firebase emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/e2e/run.mjs"
+npm ci --prefix client
+npm ci --prefix server
+npm ci --prefix ops/ci-tools
+ops/ci-tools/node_modules/.bin/playwright install --with-deps --only-shell chromium
+npm run prebuild --prefix client
+PLAYWRIGHT_MODULE="$PWD/ops/ci-tools/node_modules/playwright/index.mjs" \
+  STUDYOS_E2E=isolated-local-only \
+  ops/ci-tools/node_modules/.bin/firebase emulators:exec --only auth \
+  --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive \
+  "node ops/e2e/run.mjs"
 ```
 
 The test runner launches and cleans up the loopback backend, object fixture and production-style frontend preview. Use the job logs and any failure screenshots to diagnose regressions. Keep the real user journeys intact when updating selectors; avoid replacing failures with mocked happy-path responses.
