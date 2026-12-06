@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
+import { createModalIsolation } from "../services/modalIsolation.js";
 
 const focusSelector = 'button, a[href], input:not([type="hidden"]), select, textarea, [contenteditable="true"], [tabindex]';
-const stack = [];
+const isolation = createModalIsolation();
 const canFocus = element => element instanceof HTMLElement && element.isConnected &&
   !element.closest("[inert]") && !element.matches(":disabled") &&
   element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
@@ -16,22 +17,8 @@ export function useDialogFocus(ref, active, onDismiss, initialFocus) {
     if (!active || !ref.current) return;
     const surface = ref.current;
     const opener = document.activeElement;
-    const entry = { surface };
-    const changed = [];
-    stack.push(entry);
-
-    // The backdrop remains usable; everything outside this branch is inert.
-    for (let branch = surface; branch.parentElement; branch = branch.parentElement) {
-      for (const sibling of branch.parentElement.children) {
-        if (sibling !== branch && sibling instanceof HTMLElement && !sibling.inert && !sibling.hasAttribute("data-dialog-backdrop")) {
-          sibling.inert = true;
-          changed.push(sibling);
-        }
-      }
-      if (branch.parentElement === document.body) break;
-    }
-
-    const top = () => stack.at(-1) === entry;
+    const entry = isolation.add(surface);
+    const top = () => isolation.top() === entry;
     const elements = () => [...surface.querySelectorAll(focusSelector)].filter(tabbable);
     const initial = () => {
       const preferred = latest.current.initialFocus && surface.querySelector(latest.current.initialFocus);
@@ -72,17 +59,16 @@ export function useDialogFocus(ref, active, onDismiss, initialFocus) {
         }
       }
     };
-    initial().focus({ preventScroll: true });
+    if (top()) initial().focus({ preventScroll: true });
     document.addEventListener("focusin", handleFocus);
     document.addEventListener("keydown", handleKey, true);
     return () => {
       document.removeEventListener("focusin", handleFocus);
       document.removeEventListener("keydown", handleKey, true);
-      stack.splice(stack.indexOf(entry), 1);
-      changed.forEach(element => { element.inert = false; });
+      if (!isolation.remove(entry)) return;
       if (opener !== document.body && canFocus(opener)) opener.focus({ preventScroll: true });
       else {
-        const fallback = stack.at(-1)?.surface || document.getElementById("workspace-main");
+        const fallback = isolation.top()?.surface || document.getElementById("workspace-main");
         if (canFocus(fallback)) fallback.focus({ preventScroll: true });
       }
     };

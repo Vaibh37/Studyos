@@ -380,7 +380,17 @@ test("typing and reaction events read only the current membership profile withou
     };
     return query;
   };
-  GroupMessage.findOne = async () => { messageReads++; return message; };
+  GroupMessage.findOne = filter => {
+    const query = originalMessageLookup.call(GroupMessage, filter);
+    query.exec = async () => {
+      messageReads++;
+      assert.deepEqual(query.getFilter(), { _id: msg, groupId: id, deletedFor: { $ne: "typing-test-member" } });
+      assert.deepEqual(query.projection(), { _id: 1, groupId: 1, isUnsent: 1, reactions: 1, __v: 1 });
+      assert.equal(query.mongooseOptions().lean, undefined);
+      return message;
+    };
+    return query;
+  };
   try {
     const handlers = new Map(), updates = [];
     const broadcaster = { emit: (event, update) => updates.push({ event, update }) };
@@ -425,6 +435,47 @@ test("typing and reaction events read only the current membership profile withou
   } finally {
     GroupMember.findOne = originalMemberLookup;
     GroupMessage.findOne = originalMessageLookup;
+  }
+});
+
+test("projected reaction documents preserve Mongoose add/remove update and version semantics", async () => {
+  const { Types } = require("mongoose");
+  const GroupMessage = require("../models/social/GroupMessage");
+  const raw = {
+    _id: new Types.ObjectId(), __v: 2, groupId: new Types.ObjectId(),
+    userId: "synthetic-author", message: "test", displayName: null, picture: null,
+    isUnsent: false, attachments: [], replyTo: null, deletedFor: [], editedAt: null,
+    unsentAt: null, createdAt: new Date(0), updatedAt: new Date(0),
+  };
+  const projection = { _id: 1, groupId: 1, isUnsent: 1, reactions: 1, __v: 1 };
+  const reaction = { emoji: "👍", userId: "synthetic-peer", reactedAt: new Date(0) };
+  const commands = [];
+  const original = GroupMessage.collection.updateOne;
+  GroupMessage.collection.updateOne = async (filter, update) => {
+    // Compare the real Mongoose save commands; normalize the generated time.
+    assert(update.$set.updatedAt instanceof Date);
+    const snapshot = JSON.parse(JSON.stringify({ filter, update }));
+    delete snapshot.update.$set.updatedAt;
+    if (!Object.keys(snapshot.update.$set).length) delete snapshot.update.$set;
+    commands.push(snapshot);
+    return { matchedCount: 1, modifiedCount: 1 };
+  };
+  try {
+    for (const add of [true, false]) {
+      const source = { ...raw, reactions: add ? [] : [{ ...reaction, displayName: null, picture: null }] };
+      const selected = Object.fromEntries(Object.keys(projection).map(key => [key, source[key]]));
+      for (const doc of [GroupMessage.hydrate(source), GroupMessage.hydrate(selected, projection)]) {
+        if (add) doc.reactions.push(reaction);
+        else doc.reactions.splice(0, 1);
+        await doc.save();
+      }
+      assert.deepEqual(commands[0], commands[1], "projection changed the write or version filter");
+      assert.equal(commands[1].update.$inc.__v, 1);
+      if (!add) assert.equal(commands[1].filter.__v, 2);
+      commands.length = 0;
+    }
+  } finally {
+    GroupMessage.collection.updateOne = original;
   }
 });
 
