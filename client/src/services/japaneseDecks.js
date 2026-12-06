@@ -1,3 +1,5 @@
+import { JAPANESE_PACK_METADATA } from "./japaneseDeckMetadata.js";
+
 // Original beginner-study cards; these are starter selections, not official JLPT lists.
 const makeCards = (key, rows) => rows.map(([front, back, reading = "", example = ""], i) =>
   ({ id: `${key}-${i + 1}`, front, back, reading, example }));
@@ -152,10 +154,13 @@ const grammar = [
   ["〜てもいいです", "It is okay to do something.", "", "ここで食べてもいいです。 — It is okay to eat here."],
 ];
 
-export const JAPANESE_PACKS = [
-  { id: "ja-hiragana", name: "Hiragana", mark: "あ", description: "46 basic characters · start here", rows: kanaRows(hira) },
-  { id: "ja-katakana", name: "Katakana", mark: "ア", description: "46 basic characters · loanwords", rows: kanaRows(kata) },
-  { id: "ja-vocab", name: "N5 Vocabulary", mark: "言", description: "Everyday words and readings", rows: words },
-  { id: "ja-kanji", name: "N5 Kanji", mark: "漢", description: "Core characters and common readings", rows: kanji },
-  { id: "ja-grammar", name: "N5 Grammar", mark: "文", description: "Particles and essential patterns", rows: grammar },
-].map(({ rows, ...pack }) => ({ ...pack, cards: makeCards(pack.id, rows) }));
+const rowsById = {
+  "ja-hiragana": kanaRows(hira),
+  "ja-katakana": kanaRows(kata),
+  "ja-vocab": words,
+  "ja-kanji": kanji,
+  "ja-grammar": grammar,
+};
+
+export const JAPANESE_PACKS = JAPANESE_PACK_METADATA.map(({ cardCount: _cardCount, ...pack }) =>
+  ({ ...pack, cards: makeCards(pack.id, rowsById[pack.id]) }));

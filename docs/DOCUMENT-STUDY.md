@@ -39,6 +39,8 @@ unsaved reading draft is discarded after confirmation.
 - Capture is bounded to 40 passages of at most 3,000 characters per note;
   the existing 200,000-character Notes limit still applies. Search yields
   between pages and caches a bounded amount of extracted text in memory.
+  Search uses literal Unicode case-insensitive matching (not regular-expression
+  queries or locale-specific linguistic search), with excerpts from the original text.
   The heavy PDF parser and worker load only when opening a document.
 
 ## Reproduce and verify
