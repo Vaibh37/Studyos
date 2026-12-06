@@ -35,9 +35,27 @@ function mongoTarget(value) {
   } catch {
     return null;
   }
-  const hosts = match[2].toLowerCase().split(",").map((host) =>
-    host.replace(/^localhost(?=:|$)/, "127.0.0.1")).sort().join(",");
-  return { endpoint: hosts, database };
+  const srv = Boolean(match[1]);
+  const hosts = match[2].toLowerCase().split(",");
+  const seeds = [];
+  const names = [];
+  for (const host of hosts) {
+    // A direct MongoDB seed defaults to 27017. Match bracketed IPv6 as a
+    // unit so that the address's colons are not mistaken for a port.
+    const seed = /^(\[[^\]]+\]|[^:\s]+)(?::([0-9]+))?$/.exec(host);
+    if (!seed) return null;
+    const name = seed[1] === "localhost" ? "127.0.0.1" : seed[1];
+    names.push(name);
+    if (srv) {
+      if (hosts.length !== 1 || seed[2] !== undefined) return null;
+      seeds.push(name);
+    } else {
+      const port = Number(seed[2] ?? 27017);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+      seeds.push(name + ":" + port);
+    }
+  }
+  return { endpoint: (srv ? "srv:" : "direct:") + [...new Set(seeds)].sort().join(","), database, srv, names };
 }
 
 export function inspectLocalConfig(directory) {
@@ -80,6 +98,9 @@ export function inspectLocalConfig(directory) {
     }
     if (core && social && core.endpoint === social.endpoint && core.database === social.database) {
       error("server/.env", "MONGO_SOCIAL_URI", "Core and social target the same database.");
+    } else if (core && social && core.database === social.database && core.srv !== social.srv &&
+      core.names.some(name => social.names.includes(name))) {
+      warn("server/.env", "MONGO_SOCIAL_URI", "Direct and SRV targets share a host and database name; verify they are isolated.");
     }
     if (adminFirebase.every((name) => present(server[name]))) {
       adminProject = server.FIREBASE_PROJECT_ID;
