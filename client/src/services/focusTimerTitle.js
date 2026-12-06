@@ -15,7 +15,7 @@ export function removeFocusTimerStorage(key) {
 // Only a running countdown needs a scheduled update. Paused/missing timers
 // wait for a change event; use the absolute target so throttling cannot drift.
 export function watchFocusTimerTitle(key, {
-  win = window, doc = document, storage, now = Date.now,
+  win = window, doc = document, storage, now = Date.now, onUpdate, manageTitle = true,
 } = {}) {
   let timeout = null;
   let ownedTitle = null;
@@ -34,20 +34,24 @@ export function watchFocusTimerTitle(key, {
     stop();
     if (!snapshot || !["running", "paused"].includes(snapshot.status)) {
       restore();
+      onUpdate?.(null);
       return;
     }
     const running = snapshot.status === "running";
     const remainingMs = Number(snapshot.targetEndAt) - now();
     const seconds = running ? Math.ceil(remainingMs / 1000) : Number(snapshot.remainingSeconds);
-    if (!Number.isFinite(seconds)) { restore(); return; }
+    if (!Number.isFinite(seconds)) { restore(); onUpdate?.(null); return; }
     const safe = Math.max(0, Math.floor(seconds));
     const hours = Math.floor(safe / 3600);
     const minutes = String(Math.floor(safe % 3600 / 60)).padStart(2, "0");
     const secs = String(safe % 60).padStart(2, "0");
-    if (ownedTitle === null || doc.title !== ownedTitle) originalTitle = doc.title;
-    ownedTitle = safe === 0 ? "Focus complete — StudyOS"
-      : (hours ? hours + ":" : "") + minutes + ":" + secs + (running ? "" : " · Paused") + " — StudyOS";
-    if (doc.title !== ownedTitle) doc.title = ownedTitle;
+    const display = (hours ? hours + ":" : "") + minutes + ":" + secs;
+    onUpdate?.({ status: snapshot.status, seconds: safe, display, taskId: typeof snapshot.taskId === "string" ? snapshot.taskId : null });
+    if (manageTitle) {
+      if (ownedTitle === null || doc.title !== ownedTitle) originalTitle = doc.title;
+      ownedTitle = safe === 0 ? "Focus complete — StudyOS" : display + (running ? "" : " · Paused") + " — StudyOS";
+      if (doc.title !== ownedTitle) doc.title = ownedTitle;
+    }
     // Update at the next second boundary, not four times per second.
     if (running && safe > 0) {
       timeout = win.setTimeout(tick, Math.max(16, Math.min(1000, remainingMs - (safe - 1) * 1000)));

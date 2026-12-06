@@ -186,7 +186,7 @@ export default function StudyRoomPanel({
   subjectOptions, selectedSubjectId, setSelectedSubjectId, activeSubjectName,
   plannedMinutes, chooseDuration, customDuration, customUnit, handleCustomDuration, handleCustomUnit,
   savingSession, startingSession, startSession, pauseSession, resumeSession, finishSession,
-  onSavePersonal, error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion,
+  onSavePersonal, error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion, completionActions,
   roomView = true, onRoomActive = () => {},
 }) {
   const { logout } = useAuth();
@@ -418,6 +418,6 @@ export default function StudyRoomPanel({
       audio, motion, onFinish: () => finishSession(false),
       roster: <ZenRoomRoster presence={presence} now={clockNow} />,
     }} />}
-    {completion && <FocusCompletion seconds={completion.seconds} onClose={() => setCompletion(null)} />}
+    {completion && <FocusCompletion seconds={completion.seconds} extraActions={completionActions} onClose={() => setCompletion(null)} />}
   </div>;
 }
