@@ -1,4 +1,5 @@
 import usePickerFocus from "../hooks/usePickerFocus";
+import { reuseSelectPosition, watchSelectPosition } from "../services/studySelectPosition";
 import {
   useEffect,
   useId,
@@ -270,12 +271,11 @@ function StudyDatePicker({
           )
         );
 
-      setPopoverPosition({
+      setPopoverPosition(previous => reuseSelectPosition(previous, {
         top,
         left,
-        width:
-          popoverWidth,
-      });
+        width: popoverWidth,
+      }));
 
       setPositioned(
         true
@@ -325,34 +325,7 @@ function StudyDatePicker({
         return undefined;
       }
 
-      const reposition =
-        () => {
-          updatePopoverPosition();
-        };
-
-      window.addEventListener(
-        "resize",
-        reposition
-      );
-
-      window.addEventListener(
-        "scroll",
-        reposition,
-        true
-      );
-
-      return () => {
-        window.removeEventListener(
-          "resize",
-          reposition
-        );
-
-        window.removeEventListener(
-          "scroll",
-          reposition,
-          true
-        );
-      };
+      return watchSelectPosition(window, () => popoverRef.current, updatePopoverPosition);
     },
     [
       open,

@@ -48,3 +48,18 @@ updates:
       workflow-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+
+  - package-ecosystem: "npm"
+    directory: "/ops/ci-tools"
+    schedule:
+      interval: "weekly"
+      day: "thursday"
+      time: "07:00"
+      timezone: "Asia/Kolkata"
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
+    groups:
+      ci-tools-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
