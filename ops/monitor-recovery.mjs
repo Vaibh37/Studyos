@@ -5,6 +5,10 @@ import { pathToFileURL } from "node:url";
 
 export const PROBE_STEP = "Probe public pages, assets, readiness and authorization";
 export const MAX_AGE_MS = 60 * 60 * 1000;
+// Bound the created-run lookup independently from the probe completion window.
+// This includes delayed runs from the preceding two days without letting years
+// of historical schedules make an otherwise complete lookup appear truncated.
+const HISTORY_LOOKBACK_MS = 48 * MAX_AGE_MS;
 const WORKFLOWS = ["production-monitor.yml", "production-monitor-recovery.yml"];
 const EVENTS = ["schedule", "workflow_dispatch"];
 const BASE = "https://api.github.com/repos/Vaibh37/Studyos";
@@ -16,6 +20,7 @@ function time(value) {
 export async function recoveryDecision({ token, runId, now = Date.now(), fetcher = fetch }) {
   if (!token || !Number.isSafeInteger(runId) || runId <= 0) throw new Error("Missing monitor credentials or run ID");
   const cutoff = now - MAX_AGE_MS;
+  const created = encodeURIComponent(">=" + new Date(now - HISTORY_LOOKBACK_MS).toISOString());
   const get = async path => {
     const response = await fetcher(BASE + path, {
       method: "GET", redirect: "error", signal: AbortSignal.timeout(10_000),
@@ -26,8 +31,9 @@ export async function recoveryDecision({ token, runId, now = Date.now(), fetcher
   };
   // Inspect both schedules and intentional manual checks, never PR/push fixtures.
   const lists = await Promise.all(WORKFLOWS.flatMap(workflow => EVENTS.map(async event => {
-    const payload = await get("/actions/workflows/" + workflow + "/runs?branch=main&event=" + event + "&per_page=100");
-    if (!Array.isArray(payload?.workflow_runs)) throw new Error("Invalid workflow history");
+    const payload = await get("/actions/workflows/" + workflow + "/runs?branch=main&event=" + event + "&per_page=100&created=" + created);
+    if (!Array.isArray(payload?.workflow_runs) || !Number.isSafeInteger(payload.total_count) ||
+        payload.total_count < payload.workflow_runs.length) throw new Error("Invalid workflow history");
     return payload;
   })));
   const candidates = new Map();
@@ -60,12 +66,8 @@ export async function recoveryDecision({ token, runId, now = Date.now(), fetcher
     }
   }
   // Do not infer a gap from a potentially truncated history.
-  if (lists.some(list => list.total_count > list.workflow_runs.length && list.workflow_runs.length < 100)) {
+  if (lists.some(list => list.total_count > list.workflow_runs.length)) {
     throw new Error("Incomplete workflow history");
-  }
-  if (lists.some(list => list.workflow_runs.length === 100 &&
-      list.workflow_runs.some(run => time(run.updated_at) >= cutoff))) {
-    throw new Error("Recent workflow history may be truncated");
   }
   return { due: true };
 }
