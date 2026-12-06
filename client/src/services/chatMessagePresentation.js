@@ -11,7 +11,18 @@ export const getInitial = (value) => {
 };
 
 
-export const formatMessageTime = (value) => {
+// Construct these expensive Intl formatters once per chat list, not per
+// message (or per reaction/menu update). The list supplies the resolved
+// browser locale/time zone so a context change creates a new set.
+export function createChatDateFormatters(locale, timeZone) {
+  return {
+    time: new Intl.DateTimeFormat(locale, { timeZone, hour: "2-digit", minute: "2-digit" }),
+    day: new Intl.DateTimeFormat(locale, { timeZone, day: "numeric", month: "short" }),
+    dayWithYear: new Intl.DateTimeFormat(locale, { timeZone, day: "numeric", month: "short", year: "numeric" }),
+  };
+}
+
+export const formatMessageTime = (value, formatters) => {
   const date =
     new Date(value);
 
@@ -23,6 +34,8 @@ export const formatMessageTime = (value) => {
     return "";
   }
 
+  if (formatters) return formatters.time.format(date);
+
   return date.toLocaleTimeString(
     undefined,
     {
@@ -33,7 +46,7 @@ export const formatMessageTime = (value) => {
 };
 
 
-export const formatDayLabel = (value, todayStart) => {
+export const formatDayLabel = (value, todayStart, formatters) => {
   const date =
     new Date(value);
 
@@ -82,6 +95,12 @@ export const formatDayLabel = (value, todayStart) => {
     )
   ) {
     return "Yesterday";
+  }
+
+  if (formatters) {
+    const formatter = date.getFullYear() === today.getFullYear()
+      ? formatters.day : formatters.dayWithYear;
+    return formatter.format(date);
   }
 
   return date.toLocaleDateString(
