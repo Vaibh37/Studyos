@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "ops/capacity/**"
+      - "ops/ci-tools/**"
       - ".github/workflows/capacity-benchmark.yml"
 
 permissions:
@@ -29,17 +30,19 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: server/package-lock.json
+          cache-dependency-path: |
+            server/package-lock.json
+            ops/ci-tools/package-lock.json
       - name: Validate benchmark counting and concurrency
         run: node --test ops/capacity/stats.test.mjs
       - name: Install locked API dependencies
         run: npm ci --prefix server
-      - name: Install pinned local Firebase emulator tooling
-        run: npm install --prefix "$RUNNER_TEMP/studyos-capacity-tools" --no-audit --no-fund --save-exact firebase-tools@15.37.0
+      - name: Install locked local Firebase emulator tooling
+        run: npm ci --prefix ops/ci-tools --no-audit --no-fund
       - name: Measure authenticated local API
         run: |
           set -o pipefail
-          "$RUNNER_TEMP/studyos-capacity-tools/node_modules/.bin/firebase" emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/capacity/run.mjs" | tee "$RUNNER_TEMP/studyos-capacity.log"
+          ops/ci-tools/node_modules/.bin/firebase emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/capacity/run.mjs" | tee "$RUNNER_TEMP/studyos-capacity.log"
       - name: Summarize measured stages
         if: always()
         run: |

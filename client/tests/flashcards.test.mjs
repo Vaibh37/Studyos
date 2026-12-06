@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { makeDeck, reviewCard, applyDeckAction, reviewQueue, summarizeDeck, DAY, MINUTE, normalizeCard } from "../src/services/flashcardCore.mjs";
+import { JAPANESE_PACK_METADATA } from "../src/services/japaneseDeckMetadata.js";
 import { JAPANESE_PACKS } from "../src/services/japaneseDecks.js";
 
 const now = 1_800_000_000_000;
@@ -47,6 +48,12 @@ test("editing preserves progress, restoring is idempotent, and input is bounded"
   assert.throws(() => normalizeCard({ id: "x", front: " ", back: "answer" }), { status: 400 });
   assert.throws(() => normalizeCard({ id: "x", front: "x".repeat(241), back: "answer" }), { status: 400 });
   assert.throws(() => applyDeckAction(original, { action: "add", revision: 0, cards: original.cards }, now), { status: 409 });
+});
+test("starter metadata has accurate counts and no eager card payload", () => {
+  assert.deepEqual(JAPANESE_PACK_METADATA, JAPANESE_PACKS.map(({ cards, ...pack }) => ({
+    ...pack, cardCount: cards.length,
+  })));
+  assert.ok(JAPANESE_PACK_METADATA.every(pack => !Object.hasOwn(pack, "cards")));
 });
 test("all starter decks have valid unique cards, and server and client schedulers match exactly", async () => {
   assert.equal(JAPANESE_PACKS[0].cards.length, 46);
