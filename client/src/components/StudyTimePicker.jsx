@@ -1,4 +1,5 @@
 import usePickerFocus from "../hooks/usePickerFocus";
+import { reuseSelectPosition, watchSelectPosition } from "../services/studySelectPosition";
 import {
   useEffect,
   useId,
@@ -397,11 +398,7 @@ function StudyTimePicker({
           )
         );
 
-      setPosition({
-        top,
-        left,
-        width,
-      });
+      setPosition(previous => reuseSelectPosition(previous, { top, left, width }));
 
       setPositioned(
         true
@@ -439,10 +436,6 @@ function StudyTimePicker({
         return undefined;
       }
 
-      const reposition =
-        () =>
-          updatePosition();
-
       const handleOutside =
         (
           event
@@ -463,16 +456,7 @@ function StudyTimePicker({
           );
         };
 
-      window.addEventListener(
-        "resize",
-        reposition
-      );
-
-      window.addEventListener(
-        "scroll",
-        reposition,
-        true
-      );
+      const stopReposition = watchSelectPosition(window, () => popoverRef.current, updatePosition);
 
       document.addEventListener(
         "mousedown",
@@ -482,16 +466,7 @@ function StudyTimePicker({
 
 
       return () => {
-        window.removeEventListener(
-          "resize",
-          reposition
-        );
-
-        window.removeEventListener(
-          "scroll",
-          reposition,
-          true
-        );
+        stopReposition();
 
         document.removeEventListener(
           "mousedown",
