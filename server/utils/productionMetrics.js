@@ -3,7 +3,7 @@
 // error messages, or user attributes. No third-party telemetry service.
 const { performance } = require("node:perf_hooks");
 const AREAS = new Set(["auth", "account", "security", "dashboard", "tasks", "subjects", "notes",
-  "events", "study-sessions", "groups", "leaderboard"]);
+  "events", "study-sessions", "groups", "leaderboard", "flashcards"]);
 const SYSTEM = new Set(["health", "status", "uptime", "version"]);
 const LATENCY_BOUNDS = [25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 30000];
 const emptyCounts = () => ({ requests: 0, completed: 0, success: 0, clientErrors: 0,
