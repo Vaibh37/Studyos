@@ -45,6 +45,8 @@ jobs:
         run: |
           node server/scripts/auditTrackedSecrets.js
           node server/scripts/auditHistorySecrets.js
+      - name: Ensure every backend regression suite is included in required CI
+        run: node --test ops/check-backend-test-coverage.test.mjs
       - name: Test backup and recovery on disposable MongoDB
         run: docker exec -i -e STUDYOS_BACKUP_DRILL=isolated-ci-only "${{ job.services.mongo.id }}" bash -s < ops/verify-backup-restore.sh
       - name: Install server dependencies exactly as locked
@@ -118,8 +120,8 @@ jobs:
         run: npm run build --prefix client
       - name: Verify strict realtime events, admission, session expiry and upload signing
         run: node --test server/tests/realtimeSecurity.test.js server/tests/studyRoomSocket.test.js
-      - name: Verify App Check and Turnstile bot protection
-        run: node --test server/tests/botProtection.test.js
+      - name: Verify App Check, Turnstile and enrolled Android client protection
+        run: node --test server/tests/botProtection.test.js server/tests/androidAuthorization.test.js
       - name: Real HTTP + Socket.IO isolated MongoDB integration
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
