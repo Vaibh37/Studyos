@@ -5,7 +5,7 @@ import { recoveryDecision, PROBE_STEP, MAX_AGE_MS } from "./monitor-recovery.mjs
 const now = Date.parse("2026-12-02T06:47:00Z");
 const stamp = ms => new Date(now + ms).toISOString();
 const run = (id, overrides = {}) => ({
-  id, head_branch: "main", event: "schedule", status: "completed", updated_at: stamp(-60_000), ...overrides,
+  id, created_at: stamp(-180_000), head_branch: "main", event: "schedule", status: "completed", updated_at: stamp(-60_000), ...overrides,
 });
 const job = (overrides = {}) => ({
   name: "production-smoke", status: "completed", steps: [{
@@ -21,10 +21,17 @@ function scenario({ primary = [], backup = [], manual = [], jobs = {}, apiStatus
     assert.equal(opts.method, "GET");
     const parsed = new URL(url);
     const id = parsed.pathname.match(/\/runs\/(\d+)\/jobs$/)?.[1];
-    const rows = parsed.searchParams.get("event") === "workflow_dispatch"
+    let rows = parsed.searchParams.get("event") === "workflow_dispatch"
       ? (parsed.pathname.includes("recovery") ? [] : manual)
       : parsed.pathname.includes("recovery") ? backup : primary;
-    return Response.json(id ? { jobs: jobs[id] ?? [] } : { total_count: rows.length, workflow_runs: rows }, { status: apiStatus });
+    // Emulate the workflow runs API's created filter and first-page limit.
+    const created = parsed.searchParams.get("created");
+    if (created) {
+      assert.match(created, /^>=/);
+      rows = rows.filter(row => Date.parse(row.created_at) >= Date.parse(created.slice(2)));
+    }
+    const limit = Number(parsed.searchParams.get("per_page") ?? 100);
+    return Response.json(id ? { jobs: jobs[id] ?? [] } : { total_count: rows.length, workflow_runs: rows.slice(0, limit) }, { status: apiStatus });
   };
   return { calls, decide: () => recoveryDecision({ token: "test-token", runId: 99, now, fetcher }) };
 }
@@ -71,4 +78,30 @@ test("workflow updated recently is not proof that the actual probe finished rece
 test("API errors and malformed timestamps fail closed without production requests", async () => {
   await assert.rejects(scenario({ apiStatus: 403 }).decide(), /history unavailable/);
   await assert.rejects(scenario({ primary: [run(1)], jobs: { 1: [job({ completed_at: "invalid" })] } }).decide(), /timestamps/);
+});
+
+test("long historical schedule does not suppress recovery during a missed probe", async () => {
+  const older = Array.from({ length: 130 }, (_, i) => run(i + 100, {
+    created_at: stamp(-(i + 1) * MAX_AGE_MS - MAX_AGE_MS),
+    updated_at: stamp(-(i + 2) * MAX_AGE_MS),
+  }));
+  const { decide, calls } = scenario({
+    backup: [run(99, { status: "in_progress" }), run(98), ...older],
+    jobs: { 98: [job({ conclusion: "skipped" })] },
+  });
+  assert.deepEqual(await decide(), { due: true });
+  assert.equal(calls.filter(url => url.includes("/jobs")).length, 1);
+});
+
+test("a genuinely incomplete recent history remains fail-closed", async () => {
+  const recent = Array.from({ length: 101 }, (_, i) => run(i + 100));
+  await assert.rejects(scenario({ primary: recent }).decide(), /Incomplete workflow history|truncated/);
+});
+
+test("recent actual probe can cover a delayed workflow created before the one-hour cutoff", async () => {
+  const { decide } = scenario({
+    primary: [run(1, { created_at: stamp(-2 * MAX_AGE_MS) })],
+    jobs: { 1: [job()] },
+  });
+  assert.equal((await decide()).due, false);
 });
