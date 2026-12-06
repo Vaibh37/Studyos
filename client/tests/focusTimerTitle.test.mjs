@@ -75,6 +75,27 @@ test("cross-tab changes, visibility and teardown are account scoped", () => {
   assert.equal(f.reads(), 3);
 });
 
+test("focus indicator publishes only changed display state and unsubscribes", async () => {
+  const { createFocusIndicator, hasStoredFocusTimer } = await import("../src/services/focusTimerTitle.js");
+  const indicator = createFocusIndicator();
+  let notifications = 0;
+  const stop = indicator.subscribe(() => notifications++);
+  const running = { status: "running", label: "01:00" };
+  indicator.publish(running);
+  indicator.publish({ ...running });
+  assert.equal(indicator.getSnapshot(), running);
+  assert.equal(notifications, 1);
+  indicator.publish({ status: "paused", label: "01:00" });
+  indicator.publish(null);
+  assert.equal(indicator.getSnapshot(), null);
+  assert.equal(notifications, 3);
+  stop();
+  indicator.publish(running);
+  assert.equal(notifications, 3);
+  for (const [value, expected] of [[{status:"running",targetEndAt:1000},true],[{status:"paused",remainingSeconds:0},true],[{status:"idle"},false],[{status:"running",targetEndAt:null},false]]) {
+    assert.equal(hasStoredFocusTimer("guest", {getItem:()=>JSON.stringify(value)}), expected);
+  }
+});
 test("passive timer subscribers receive live state without taking ownership of the tab title", () => {
   const updates = [];
   const f = fixture({ status: "running", targetEndAt: 2500, taskId: "task-1" }, { manageTitle: false, onUpdate: value => updates.push(value) });

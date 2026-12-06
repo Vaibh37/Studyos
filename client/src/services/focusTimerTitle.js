@@ -15,7 +15,7 @@ export function removeFocusTimerStorage(key) {
 // Only a running countdown needs a scheduled update. Paused/missing timers
 // wait for a change event; use the absolute target so throttling cannot drift.
 export function watchFocusTimerTitle(key, {
-  win = window, doc = document, storage, now = Date.now, onUpdate, manageTitle = true,
+  win = window, doc = document, storage, now = Date.now, onChange = () => {}, onUpdate, manageTitle = true,
 } = {}) {
   let timeout = null;
   let ownedTitle = null;
@@ -34,18 +34,20 @@ export function watchFocusTimerTitle(key, {
     stop();
     if (!snapshot || !["running", "paused"].includes(snapshot.status)) {
       restore();
+      onChange(null);
       onUpdate?.(null);
       return;
     }
     const running = snapshot.status === "running";
     const remainingMs = Number(snapshot.targetEndAt) - now();
     const seconds = running ? Math.ceil(remainingMs / 1000) : Number(snapshot.remainingSeconds);
-    if (!Number.isFinite(seconds)) { restore(); onUpdate?.(null); return; }
+    if (!Number.isFinite(seconds)) { restore(); onChange(null); onUpdate?.(null); return; }
     const safe = Math.max(0, Math.floor(seconds));
     const hours = Math.floor(safe / 3600);
     const minutes = String(Math.floor(safe % 3600 / 60)).padStart(2, "0");
     const secs = String(safe % 60).padStart(2, "0");
     const display = (hours ? hours + ":" : "") + minutes + ":" + secs;
+    onChange({ status: safe === 0 ? "complete" : snapshot.status, label: safe === 0 ? "Finish" : display, description: safe === 0 ? "Open Focus to check completion" : (running ? "Focus running" : "Focus paused") + " · " + display });
     onUpdate?.({ status: snapshot.status, seconds: safe, display, taskId: typeof snapshot.taskId === "string" ? snapshot.taskId : null });
     if (manageTitle) {
       if (ownedTitle === null || doc.title !== ownedTitle) originalTitle = doc.title;
@@ -77,6 +79,28 @@ export function watchFocusTimerTitle(key, {
     win.removeEventListener("storage", onStorage);
     win.removeEventListener(FOCUS_TIMER_EVENT, onLocalChange);
     doc.removeEventListener("visibilitychange", refresh);
-    restore();
+    restore(); onChange(null);
   };
+}
+
+// Only navigation status subscribers rerender on a countdown tick.
+export function createFocusIndicator() {
+  let snapshot = null;
+  const subscribers = new Set();
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: listener => { subscribers.add(listener); return () => subscribers.delete(listener); },
+    publish: value => {
+      if (snapshot?.status === value?.status && snapshot?.label === value?.label) return;
+      snapshot = value;
+      for (const listener of subscribers) listener();
+    },
+  };
+}
+export function hasStoredFocusTimer(key, storage) {
+  try {
+    const value = JSON.parse((storage ?? localStorage).getItem(key) || "null");
+    return Boolean(value && (value.status === "paused" && Number.isFinite(value.remainingSeconds) ||
+      value.status === "running" && Number.isFinite(value.targetEndAt)));
+  } catch { return false; }
 }

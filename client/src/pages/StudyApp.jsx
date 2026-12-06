@@ -3,19 +3,19 @@ import { applyTheme, readTheme, THEME_EVENT } from "../services/theme";
 import RecoveryBoundary from "../components/RecoveryBoundary";
 import DialogSurface from "../components/DialogSurface";
 import { loadModuleWithDeadline } from "../services/deadline";
-import { watchFocusTimerTitle } from "../services/focusTimerTitle";
+import { watchFocusTimerTitle, createFocusIndicator, hasStoredFocusTimer, FOCUS_TIMER_EVENT } from "../services/focusTimerTitle";
 import { onboardingKey, shouldOfferOnboarding, writeOnboarding } from "../services/onboarding";
 import {
   Suspense,
   lazy,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
 import {
   Cloud,
-  Menu,
 } from "../components/icons";
 
 import {
@@ -56,10 +56,29 @@ const WorkspaceOnboarding = lazy(() => loadModuleWithDeadline(() => import("../c
 
 // A separate lifetime from the route error boundary: room presence and audio
 // survive navigation, but inactive users never load or fetch Focus off-route.
-function WorkspaceFocusHost({ uid, page, pathname }) {
+function WorkspaceFocusHost({ uid, page, pathname, focusKey }) {
   const [roomActive, setRoomActive] = useState(() => Boolean(uid && readRoomSelection(sessionStorage, uid)));
   const view = page === "focus" || page === "study-rooms" ? page : "background";
-  if (view === "background" && !roomActive) return null;
+  const [retainTimer, setRetainTimer] = useState(false);
+  useEffect(() => {
+    if (!focusKey) return;
+    // Keep this tab's live controller after navigating away. Merely observing
+    // another tab's timer must not instantiate a second background controller.
+    const changedHere = event => {
+      if (event.detail === focusKey) setRetainTimer(hasStoredFocusTimer(focusKey));
+    };
+    const changedElsewhere = event => {
+      if (view === "background" && (event.key === focusKey || event.key === null)) setRetainTimer(false);
+    };
+    if (view !== "background") setRetainTimer(hasStoredFocusTimer(focusKey));
+    window.addEventListener(FOCUS_TIMER_EVENT, changedHere);
+    window.addEventListener("storage", changedElsewhere);
+    return () => {
+      window.removeEventListener(FOCUS_TIMER_EVENT, changedHere);
+      window.removeEventListener("storage", changedElsewhere);
+    };
+  }, [focusKey, view]);
+  if (view === "background" && !roomActive && !retainTimer) return null;
 
   return <RecoveryBoundary scope="route" silent={view === "background"}>
     <Suspense fallback={view === "background" ? null : <WorkspaceRouteLoading pathname={pathname} />}>
@@ -71,20 +90,6 @@ function WorkspaceFocusHost({ uid, page, pathname }) {
 // =========================================================
 // APPLICATION PAGE LABELS
 // =========================================================
-
-const VALID_PAGES = [
-  "dashboard",
-  "tasks",
-  "subjects",
-  "notes",
-  "flashcards",
-  "calendar",
-  "focus",
-  "progress",
-  "leaderboard",
-  "study-rooms",
-  "settings",
-];
 
 const PAGE_LABELS = {
   dashboard:
@@ -114,6 +119,8 @@ const PAGE_LABELS = {
     "Leaderboard",
 
   "study-rooms": "Study Rooms",
+  groups: "Study Groups",
+  chats: "Chats",
 
   settings:
     "Settings",
@@ -246,23 +253,7 @@ function StudyApp() {
   const routePage =
     routeParts[1]?.toLowerCase();
 
-  const activePage =
-    VALID_PAGES.includes(
-      routePage
-    )
-      ? routePage
-      : "dashboard";
-
-  // =======================================================
-  // MOBILE NAVIGATION
-  // =======================================================
-
-  const [
-    sidebarOpen,
-    setSidebarOpen,
-  ] = useState(
-    false
-  );
+  const activePage = Object.hasOwn(PAGE_LABELS, routePage) ? routePage : "dashboard";
 
   // =======================================================
   // GUEST MIGRATION
@@ -369,16 +360,15 @@ function StudyApp() {
     setTourOpen(false);
   }
 
-  // Display the persisted, account-scoped timer even on other app pages.
+  // One account-scoped observer updates the browser title and the Focus
+  // navigation badge. Only badge components subscribe to second-by-second ticks.
+  const focusKey = isGuest ? "studyos_active_focus_timer:guest" : firebaseUser?.uid
+    ? "studyos_active_focus_timer:account:" + firebaseUser.uid : null;
+  const focusIndicator = useMemo(() => createFocusIndicator(), [focusKey]);
   useEffect(() => {
-    const key = isGuest
-      ? "studyos_active_focus_timer:guest"
-      : firebaseUser?.uid
-        ? "studyos_active_focus_timer:account:" + firebaseUser.uid
-        : null;
-    if (!key) return;
-    return watchFocusTimerTitle(key);
-  }, [isGuest, firebaseUser?.uid]);
+    if (!focusKey) return;
+    return watchFocusTimerTitle(focusKey, { onChange: focusIndicator.publish });
+  }, [focusKey, focusIndicator]);
 
   // =======================================================
   // THEME
@@ -394,135 +384,6 @@ function StudyApp() {
       window.removeEventListener("storage", syncTheme);
     };
   }, []);
-
-  // =======================================================
-  // CLOSE DRAWER AFTER ROUTE CHANGE
-  // =======================================================
-
-  useEffect(
-    () => {
-      setSidebarOpen(
-        false
-      );
-    },
-    [
-      location.pathname,
-    ]
-  );
-
-  // =======================================================
-  // MOBILE DRAWER BEHAVIOR
-  // =======================================================
-
-  useEffect(
-    () => {
-      const media =
-        window.matchMedia(
-          "(max-width: 900px)"
-        );
-
-      const closeOnDesktop =
-        () => {
-          if (
-            !media.matches
-          ) {
-            setSidebarOpen(
-              false
-            );
-          }
-        };
-
-      closeOnDesktop();
-
-      media.addEventListener(
-        "change",
-        closeOnDesktop
-      );
-
-      return () => {
-        media.removeEventListener(
-          "change",
-          closeOnDesktop
-        );
-      };
-    },
-    []
-  );
-
-  // =======================================================
-  // LOCK PAGE WHILE DRAWER OPEN
-  // =======================================================
-
-  useEffect(
-    () => {
-      const media =
-        window.matchMedia(
-          "(max-width: 900px)"
-        );
-
-      if (
-        sidebarOpen &&
-        media.matches
-      ) {
-        document.body.style.overflow =
-          "hidden";
-      } else {
-        document.body.style.overflow =
-          "";
-      }
-
-      return () => {
-        document.body.style.overflow =
-          "";
-      };
-    },
-    [
-      sidebarOpen,
-    ]
-  );
-
-  // =======================================================
-  // ESC CLOSE
-  // =======================================================
-
-  useEffect(
-    () => {
-      if (
-        !sidebarOpen
-      ) {
-        return undefined;
-      }
-
-      const handleKeyDown =
-        (
-          event
-        ) => {
-          if (
-            event.key ===
-            "Escape"
-          ) {
-            setSidebarOpen(
-              false
-            );
-          }
-        };
-
-      window.addEventListener(
-        "keydown",
-        handleKeyDown
-      );
-
-      return () => {
-        window.removeEventListener(
-          "keydown",
-          handleKeyDown
-        );
-      };
-    },
-    [
-      sidebarOpen,
-    ]
-  );
 
   // =======================================================
   // CHECK GUEST DATA AFTER LOGIN
@@ -728,10 +589,6 @@ function StudyApp() {
           false
         );
 
-        setSidebarOpen(
-          false
-        );
-
         navigate(
           "/app/dashboard",
           {
@@ -802,84 +659,17 @@ function StudyApp() {
           Skip to main content
         </a>
 
-        <button
-          type="button"
-          className={`app-shell-v2-backdrop ${
-            sidebarOpen
-              ? "is-visible"
-              : ""
-          }`}
-          onClick={() =>
-            setSidebarOpen(
-              false
-            )
-          }
-          aria-label="Close navigation"
-          tabIndex={
-            sidebarOpen
-              ? 0
-              : -1
-          }
-        />
-
         <Sidebar
-          onSearch={() => { setSidebarOpen(false); setSearchOpen(true); }}
-          isOpen={
-            sidebarOpen
-          }
-          onClose={() =>
-            setSidebarOpen(
-              false
-            )
-          }
+          focusIndicator={focusIndicator}
+          onSearch={() => setSearchOpen(true)}
         />
 
         <div className="app-shell-v2-content">
 
-          <header className="app-shell-v2-mobile-bar">
-
-            <button
-              type="button"
-              className="app-shell-v2-menu-button"
-              onClick={() =>
-                setSidebarOpen(
-                  true
-                )
-              }
-              aria-label="Open navigation"
-              aria-expanded={
-                sidebarOpen
-              }
-            >
-              <Menu
-                size={20}
-              />
-            </button>
-
-            <div className="app-shell-v2-mobile-brand">
-
-              <div className="app-shell-v2-mobile-logo">
-                S
-              </div>
-
-              <strong>
-                StudyOS
-              </strong>
-
-            </div>
-
-            <span className="app-shell-v2-mobile-page">
-              {PAGE_LABELS[
-                activePage
-              ]}
-            </span>
-
-          </header>
-
           <main id="workspace-main" ref={mainRef} className="main-content app-shell-v2-main" tabIndex={-1} aria-label={PAGE_LABELS[activePage]}>
 
             {!isGuest && <NetworkNotice />}
-            <WorkspaceFocusHost key={isGuest ? "guest" : firebaseUser?.uid || "unknown"} uid={isGuest ? null : firebaseUser?.uid} page={routePage} pathname={location.pathname} />
+            <WorkspaceFocusHost key={isGuest ? "guest" : firebaseUser?.uid || "unknown"} uid={isGuest ? null : firebaseUser?.uid} page={routePage} pathname={location.pathname} focusKey={focusKey} />
             <RecoveryBoundary key={location.pathname} scope="route">
               <Suspense fallback={<WorkspaceRouteLoading pathname={location.pathname} />}>
                 <Outlet context={{ openOnboarding }} />
@@ -891,12 +681,8 @@ function StudyApp() {
         </div>
 
         <MobileBottomNav
+          focusIndicator={focusIndicator}
           onSearch={() => setSearchOpen(true)}
-          onMore={() =>
-            setSidebarOpen(
-              true
-            )
-          }
         />
 
       </div>

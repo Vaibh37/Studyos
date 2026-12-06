@@ -1,5 +1,5 @@
 import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
-import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock } from "../components/WorkspaceStates";
+import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
   useEffect,
   useLayoutEffect,
@@ -10,8 +10,6 @@ import {
 
 import {
   AlertTriangle,
-  CalendarClock,
-  CheckCircle2,
   ListTodo,
   Search,
 } from "../components/icons";
@@ -37,6 +35,7 @@ import {
   buildTaskSubjectData,
   filterTaskLibrary,
   getTaskStats,
+  groupTasksByDeadline,
   getTaskSubjectId as getSubjectId,
   normalizeTaskPriority as normalizePriority,
 } from "../services/taskLibrary";
@@ -779,6 +778,8 @@ function Tasks() {
   );
 
 
+  const deadlineGroups = useMemo(() => groupTasksByDeadline(filteredTasks, todayKey), [filteredTasks, todayKey]);
+
   const clearFilters =
     () => {
       setSearchQuery("");
@@ -816,130 +817,20 @@ function Tasks() {
   return (
     <div className="v2t-page v2t-clean v2t-dense">
 
-      {/* HEADER */}
-
-      <header className="v2t-header">
-
+      <header className="v2t-header td-page-header">
         <div>
-
-          <span className="v2t-eyebrow">
-            Plan
-          </span>
-
-          <h1>
-            Tasks
-          </h1>
-
-          <p>
-            Manage your work and deadlines.
+          <h1>Tasks</h1>
+          <p className="td-summary">
+            {loading ? "Getting your tasks ready…" : <>
+              <strong>{stats.pending}</strong> remaining
+              {stats.overdue > 0 && <span className="td-summary-overdue"> · <strong>{stats.overdue}</strong> overdue</span>}
+              <span> · {stats.completed} completed</span>
+            </>}
           </p>
-
         </div>
-
       </header>
 
-
-      {/* STATS */}
-
-      <section className="v2t-stats">
-
-        <TaskStat
-          loading={loading}
-          icon={
-            <ListTodo
-              size={18}
-            />
-          }
-          label="Pending"
-          value={
-            stats.pending
-          }
-          description={
-            stats.pending ===
-            1
-              ? "Task remaining"
-              : "Tasks remaining"
-          }
-        />
-
-        <TaskStat
-          loading={loading}
-          icon={
-            <CalendarClock
-              size={18}
-            />
-          }
-          label="Due today"
-          value={
-            stats.dueToday
-          }
-          description="Needs attention today"
-        />
-
-        <TaskStat
-          loading={loading}
-          icon={
-            <AlertTriangle
-              size={18}
-            />
-          }
-          label="Overdue"
-          value={
-            stats.overdue
-          }
-          description={
-            stats.overdue
-              ? "Review these first"
-              : "Nothing overdue"
-          }
-        />
-
-        <TaskStat
-          loading={loading}
-          icon={
-            <CheckCircle2
-              size={18}
-            />
-          }
-          label="Completed"
-          value={
-            stats.completed
-          }
-          description={`${stats.total} total tasks`}
-        />
-
-      </section>
-
-
-      {/* WORKSPACE */}
-
-      <section className="v2t-workspace">
-
-        <div className="v2t-workspace-header">
-
-          <div>
-
-            <span className="v2t-eyebrow">
-              Planner
-            </span>
-
-            <h2>
-              Your tasks
-            </h2>
-
-          </div>
-
-          <span className="v2t-result-count">
-            {loading ? "—" : filteredTasks.length}{" "}
-            {filteredTasks.length ===
-            1
-              ? "task"
-              : "tasks"}
-          </span>
-
-        </div>
-
-
+      <section className="v2t-workspace" aria-label="Task list">
         {/* ADD */}
 
         <AddTask
@@ -1115,7 +1006,6 @@ function Tasks() {
         {error && (
           <div
             className="v2t-error" role="alert"
-            role="alert"
           >
             <AlertTriangle
               size={15}
@@ -1131,18 +1021,6 @@ function Tasks() {
 
         <div className="v2t-list">
 
-          {!loading && filteredTasks.length > 0 && (
-            <div className="td-table-heading" aria-hidden="true">
-              <span />
-              <span>Task ({filteredTasks.length})</span>
-              <span>Priority</span>
-              <span>Subject</span>
-              <span>Due date</span>
-              <span>Time</span>
-              <span />
-            </div>
-          )}
-
           {loading ? (
             <WorkspaceSkeleton kind="tasks" count={5} />
           ) : filteredTasks.length === 0 ? (
@@ -1156,17 +1034,14 @@ function Tasks() {
             />
           ) : (
 
-            filteredTasks.map(
-              (
-                task
-              ) => (
+            deadlineGroups.flatMap(group => [
+              <h2 className={"td-group-title td-group-" + group.id} key={"section:" + group.id}>
+                <span>{group.label}</span><span className="td-group-count">{group.tasks.length}</span>
+              </h2>,
+              ...group.tasks.map(task => (
                 <TaskItem
-                  key={
-                    task._id
-                  }
-                  task={
-                    task
-                  }
+                  key={"task:" + task._id}
+                  task={task}
                   subjectsById={subjectsById}
                   subjectOptions={subjectOptions}
                   dateContext={dateContext}
@@ -1174,8 +1049,8 @@ function Tasks() {
                   togglePending={pendingToggles.has(String(task._id))}
                   {...rowActions}
                 />
-              )
-            )
+              )),
+            ])
 
           )}
 
@@ -1184,45 +1059,6 @@ function Tasks() {
       </section>
 
     </div>
-  );
-}
-
-
-// =========================================================
-// STAT
-// =========================================================
-
-function TaskStat({
-  loading,
-  icon,
-  label,
-  value,
-  description,
-}) {
-  return (
-    <article className="v2t-stat">
-
-      <div className="v2t-stat-heading">
-
-        <span className="v2t-stat-icon">
-          {icon}
-        </span>
-
-        <span>
-          {label}
-        </span>
-
-      </div>
-
-      <strong>
-        {loading ? <SkeletonBlock width={42} height={22} /> : value}
-      </strong>
-
-      <small>
-        {loading ? <SkeletonBlock width={85} height={10} /> : description}
-      </small>
-
-    </article>
   );
 }
 

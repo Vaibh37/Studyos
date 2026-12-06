@@ -97,3 +97,13 @@
     padding-bottom: calc(88px + env(safe-area-inset-bottom));
   }
 }
+
+@media (max-width: 900px) {
+  #root .mobile-bottom-nav-label.mobile-focus-time {
+    color: var(--color-success); font-family: var(--font-mono);
+    font-weight: 650; font-variant-numeric: tabular-nums;
+  }
+  #root .mobile-bottom-nav-label.mobile-focus-time.paused::before { content: "Ⅱ "; }
+  #root .mobile-bottom-nav-label.mobile-focus-time.paused,
+  #root .mobile-bottom-nav-label.mobile-focus-time.complete { color: var(--color-warning); }
+}

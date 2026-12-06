@@ -117,3 +117,21 @@ export function buildTaskSubjectData(subjects) {
   }
   return { subjectsById, subjectOptions };
 }
+
+// Group references, not copies: row identity and drafts remain intact when
+// another task moves between deadline sections. Preserve the library ordering.
+export function groupTasksByDeadline(tasks, todayKey) {
+  const groups = [
+    { id: "overdue", label: "Overdue", tasks: [] },
+    { id: "today", label: "Today", tasks: [] },
+    { id: "upcoming", label: "Upcoming", tasks: [] },
+    { id: "anytime", label: "No deadline", tasks: [] },
+    { id: "completed", label: "Completed", tasks: [] },
+  ];
+  for (const task of tasks) {
+    const date = getTaskDateKey(task.dueDate);
+    const index = task.completed ? 4 : !date ? 3 : date < todayKey ? 0 : date === todayKey ? 1 : 2;
+    groups[index].tasks.push(task);
+  }
+  return groups.filter(group => group.tasks.length);
+}
