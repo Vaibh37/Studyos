@@ -62,6 +62,52 @@ export async function scheduledDatesJourney({ newPage, WEB }) {
       await visible(row.locator(".task-due-chip"));
       assert.equal((await row.locator(".task-due-chip").innerText()).trim(), label);
     }
-    console.log("PASS date-only tasks and events agree across Dashboard and Tasks in America/Los_Angeles");
+    // Actual picker DOM, not a detached helper: burst events should not
+    // synchronously force a layout read for each scroll/resize notification.
+    await page.getByRole("button", { name: "Toggle task details" }).click();
+    for (const kind of ["date", "time"]) {
+      await page.locator(".study-" + kind + "-trigger").first().click();
+      const popup = page.locator(".study-" + kind + "-popover");
+      await visible(popup);
+      await page.clock.runFor(100);
+      const internalReads = await page.evaluate(kind => {
+        const trigger = document.querySelector(".study-" + kind + "-trigger");
+        const original = trigger.getBoundingClientRect;
+        window.__pickerMeasurements = 0;
+        trigger.getBoundingClientRect = function (...args) {
+          window.__pickerMeasurements++;
+          return original.apply(this, args);
+        };
+        const popup = document.querySelector(".study-" + kind + "-popover");
+        for (let i = 0; i < 100; i++) popup.dispatchEvent(new Event("scroll"));
+        return window.__pickerMeasurements;
+      }, kind);
+      assert.equal(internalReads, 0, kind + " popup scroll must not synchronously read layout");
+      // Let focus-related native scroll events settle before measuring the
+      // external burst. Unit tests cover zero scheduled internal frames.
+      await page.clock.runFor(64);
+      const immediateReads = await page.evaluate(() => {
+        window.__pickerMeasurements = 0;
+        for (let i = 0; i < 100; i++) {
+          window.dispatchEvent(new Event("scroll"));
+          window.dispatchEvent(new Event("resize"));
+        }
+        return window.__pickerMeasurements;
+      });
+      assert.equal(immediateReads, 0, kind + " external burst must not synchronously read layout");
+      await page.clock.runFor(64);
+      assert.equal(await page.evaluate(() => window.__pickerMeasurements), 1, kind + " burst must measure once per frame");
+      await page.evaluate(kind => {
+        delete document.querySelector(".study-" + kind + "-trigger").getBoundingClientRect;
+        delete window.__pickerMeasurements;
+      }, kind);
+      if (kind === "date") {
+        await popup.getByRole("button", { name: "Today", exact: true }).click();
+      } else {
+        await popup.getByRole("button", { name: "Apply", exact: true }).click();
+      }
+      await popup.waitFor({ state: "hidden" });
+    }
+    console.log("PASS date-only tasks and events agree across Dashboard and Tasks in America/Los_Angeles; picker scroll bursts coalesce");
   } finally { await context.close(); }
 }

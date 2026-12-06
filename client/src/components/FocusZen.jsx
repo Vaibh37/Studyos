@@ -31,14 +31,20 @@ export default function FocusZen({anchor, time, status, onToggle, onClose, anima
     const g=c.getContext("2d"), original=anchor;
     const previousFocus=document.activeElement;
     let frame=0, progress=0, last=performance.now(), w=0,h=0,dpr=1, rect;
+    let normalSize=64, normalSizeClass;
     let animation=null, originalVisibility=original?.style.visibility;
     let previousOverflow=document.body.style.overflow;
     let disposed=false;
+    const measureNormalSize=()=>{
+      normalSize=original ? parseFloat(getComputedStyle(original).fontSize)||64 : 64;
+      normalSizeClass=original?.className;
+    };
     const measure=()=>{
       w=window.innerWidth; h=window.innerHeight; dpr=Math.min(window.devicePixelRatio||1,2);
       c.width=Math.round(w*dpr); c.height=Math.round(h*dpr);
       if(g) g.setTransform(dpr,0,0,dpr,0,0);
       rect=original?.getBoundingClientRect();
+      measureNormalSize();
       if(roomMode){
         modal.style.setProperty("--zen-room-y", (h*(h<450?.28:.32))+"px");
         modal.style.setProperty("--zen-room-size", Math.min(w*.175,h*.18,158)+"px");
@@ -57,7 +63,9 @@ export default function FocusZen({anchor, time, status, onToggle, onClose, anima
       const ay=rect ? rect.top+rect.height/2 : y;
       const destinationY=roomMode?h*(h<450?.28:.32):y;
       const tx=mix(x+(ax-x)*zoom,x,m), ty=mix(y+(ay-y)*zoom,destinationY,m);
-      const normalSize=original ? parseFloat(getComputedStyle(original).fontSize)||64 : 64;
+      // The timer's responsive font size is sampled on resize, not on each
+      // animation frame. Refresh if its duration class changes (e.g. 1h → 59m).
+      if(original?.className!==normalSizeClass)measureNormalSize();
       const targetSize=roomMode?Math.min(w*.175,h*.18,158):Math.min(w*.19,h*.24,180);
       const size=mix(normalSize,targetSize,m)*(1+.025*punch);
       if(g){

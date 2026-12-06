@@ -1101,3 +1101,12 @@
 }
 
 /* STUDYOS TYPOGRAPHY END */
+
+.sp-page .sp-header-actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.sp-page .sp-recap-button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--color-border-strong); border-radius: 7px; color: var(--color-text); background: var(--color-surface); font: 600 13px var(--font-sans); cursor: pointer; }
+.sp-page .sp-recap-button:hover:not(:disabled) { background: var(--color-surface-hover); }
+.sp-page .sp-recap-button:disabled { opacity: .5; cursor: not-allowed; }
+.sp-page .sp-recap-button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.sp-recap-loading { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; background: #000a; }
+.sp-recap-loading > div { padding: 18px; border-radius: 9px; background: var(--color-surface); }
+@media (max-width: 600px) { .sp-page .sp-header { flex-wrap: wrap; } .sp-page .sp-header-actions { align-items: center; } }
