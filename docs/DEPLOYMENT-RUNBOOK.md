@@ -13,6 +13,13 @@ below; automation should report incidents, not change production.
 | Backend (Render, StudyOS) | `main`, root `server`, Node 24.x, build `npm ci`, start `npm start`, HTTP health path `/`, Auto-Deploy: After CI Checks Pass | https://studyos-iego.onrender.com |
 | GitHub Actions | Node 24, required `security-checks` and `browser-journeys`; update PR to current `main` before merging | [Actions](https://github.com/Vaibh37/Studyos/actions) |
 
+The security workflow runs backend/security verification (including history and
+tracked-secret audits, the disposable MongoDB backup drill and integration
+suites) in parallel with frontend dependency audit, regression tests and build.
+The existing `security-checks` context succeeds only when both jobs succeed;
+failed, cancelled and skipped jobs are not accepted. The browser workflow
+continues to require both browser shards. No PR path filters skip required checks.
+
 Node 24.x allows patch-level updates, not untested major versions. The npm
 lockfiles are authoritative for dependency versions. Do not bypass the required
 checks, force-push main, or manually deploy an unchecked commit. Vercel builds
