@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  security-checks:
+  backend-security:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -38,9 +38,7 @@ jobs:
         with:
           node-version: "24"
           cache: "npm"
-          cache-dependency-path: |
-            server/package-lock.json
-            client/package-lock.json
+          cache-dependency-path: server/package-lock.json
       - name: Reject tracked credentials and common secret patterns
         run: |
           node server/scripts/auditTrackedSecrets.js
@@ -108,16 +106,8 @@ jobs:
         run: node --test server/tests/apiRequestSafety.test.js server/tests/privacyHardening.test.js
       - name: Test IP parsing and administrative API
         run: node --test server/tests/clientIp.test.js server/tests/securityAdmin.test.js server/tests/groupRoomAccess.test.js
-      - name: Install frontend dependencies exactly as locked
-        run: npm ci --prefix client
-      - name: Check frontend production dependency advisories
-        run: npm audit --prefix client --omit=dev --audit-level=moderate
-      - name: Test frontend reliability and account isolation
-        run: node --test client/tests/*.test.mjs
       - name: Test backend privacy-safe monitoring and readiness
         run: node --test server/tests/productionMonitoring.test.js
-      - name: Build the StudyOS UI
-        run: npm run build --prefix client
       - name: Verify strict realtime events, admission, session expiry and upload signing
         run: node --test server/tests/realtimeSecurity.test.js server/tests/studyRoomSocket.test.js
       - name: Verify App Check, Turnstile and enrolled Android client protection
@@ -184,3 +174,37 @@ jobs:
         run: node --test server/tests/r2OrphanSweep.test.js
       - name: Verify revoked Firebase sessions lose HTTP and Socket.IO access
         run: node --test server/tests/firebaseSessionRevocation.test.js
+
+  frontend-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+      - name: Install frontend dependencies exactly as locked
+        run: npm ci --prefix client
+      - name: Check frontend production dependency advisories
+        run: npm audit --prefix client --omit=dev --audit-level=moderate
+      - name: Test frontend reliability and account isolation
+        run: node --test client/tests/*.test.mjs
+      - name: Build the StudyOS UI
+        run: npm run build --prefix client
+
+  # Failed, cancelled or skipped jobs must not satisfy branch protection.
+  security-checks:
+    needs: [backend-security, frontend-security]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require both security suites
+        env:
+          BACKEND: ${{ needs.backend-security.result }}
+          FRONTEND: ${{ needs.frontend-security.result }}
+        run: |
+          printf 'backend-security: %s\nfrontend-security: %s\n' "$BACKEND" "$FRONTEND"
+          test "$BACKEND" = success && test "$FRONTEND" = success
