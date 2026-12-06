@@ -36,9 +36,11 @@ do not wait for the weekly maintenance window to fix a verified vulnerability.
   a preview, validate the same diff on a trusted review branch.
 - Merge only after review. There is no automatic merge or production deployment
   bypass for bot PRs. Apply the [deployment runbook](DEPLOYMENT-RUNBOOK.md).
-- The pinned Playwright and Firebase CLI versions in the browser shard
-  workflow are currently installed outside application manifests; review
-  those pins separately rather than assuming Dependabot tracks them.
+- Playwright and Firebase CLI are separate test-only dependencies in
+  `ops/ci-tools/package.json` and its committed lockfile. Browser and capacity
+  CI install with `npm ci`; review those versions and lockfile changes separately
+  from the application manifests. Dependabot is not currently configured to
+  make routine proposals for this directory.
 - If a routine update fails or conflicts with another PR, leave it unmerged
   until the branch has current main and passing checks. Do not disable
   protection or loosen an audit threshold to make a bot PR green.
