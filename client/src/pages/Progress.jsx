@@ -1,3 +1,8 @@
+import { lazy, Suspense } from "react";
+import { buildStudyRecap } from "../services/studyRecap";
+import DialogSurface from "../components/DialogSurface";
+import RecoveryBoundary from "../components/RecoveryBoundary";
+import { loadModuleWithDeadline } from "../services/deadline";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
   useEffect,
@@ -15,6 +20,7 @@ import {
   CalendarCheck2,
   CheckCircle2,
   Clock3,
+  Share2,
   FileText,
   Flame,
   Link2,
@@ -53,6 +59,7 @@ import {
 } from "../services/progressActivity";
 
 import "../styles/progress-v2.css";
+const StudyRecapDialog = lazy(() => loadModuleWithDeadline(() => import("../components/StudyRecapDialog")));
 
 
 // =========================================================
@@ -223,9 +230,11 @@ const formatRelativeActivity = (
 // =========================================================
 
 function Progress() {
+  const [recap, setRecap] = useState(null);
   const {
-    isGuest,
+    isGuest, firebaseUser,
   } = useAuth();
+  const owner = isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null;
 
 
   const [
@@ -1434,6 +1443,8 @@ function Progress() {
           <p>Your study activity at a glance.</p>
         </div>
 
+        <div className="sp-header-actions">
+        <button type="button" className="sp-recap-button" onClick={() => setRecap({ owner, data: buildStudyRecap(weekActivity) })} disabled={!owner || loading || refreshing || Boolean(error)}><Share2 size={17} /> Weekly recap</button>
         <button
           type="button"
           className="sp-icon-button"
@@ -1447,7 +1458,13 @@ function Progress() {
             className={refreshing ? "sp-spin" : ""}
           />
         </button>
+        </div>
       </header>
+      {recap && recap.owner === owner && <RecoveryBoundary fallback={() => <div className="sp-error" role="alert">The recap could not load.<button type="button" onClick={() => setRecap(null)}>Close</button></div>}>
+        <Suspense fallback={<div className="sp-recap-loading"><DialogSurface aria-label="Loading recap" onDismiss={() => setRecap(null)}><p>Preparing recap…</p><button type="button" onClick={() => setRecap(null)}>Cancel</button></DialogSurface></div>}>
+          <StudyRecapDialog recap={recap.data} onClose={() => setRecap(null)} />
+        </Suspense>
+      </RecoveryBoundary>}
 
       {error && (
         <div className="sp-error" role="alert">
