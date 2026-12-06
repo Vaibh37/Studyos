@@ -230,3 +230,21 @@ test("copy-only migration does not attempt cleanup", async () => {
   assert.equal(cleanupCount(), 0);
   assert.deepEqual(fixture.records, original);
 });
+
+test("concurrent calls in one tab cannot begin a second snapshot or upload", async () => {
+  migrationFixture();
+  const first = migrateGuestDataToAccount({ user: alice });
+  await assert.rejects(migrateGuestDataToAccount({ user: alice }), /already being moved/);
+  assert.equal((await first).migrated, true);
+  assert.equal(fixture.calls.filter(([type]) => type === "snapshot").length, 1);
+  assert.deepEqual(uploads().map(([, path]) => path), uploadPaths);
+});
+
+test("a failed migration releases the same-tab transfer guard", async () => {
+  migrationFixture();
+  fixture.afterUpload = () => { throw new Error("Synthetic upload failure"); };
+  await assert.rejects(migrateGuestDataToAccount({ user: alice }), /Synthetic upload failure/);
+  assert.equal(cleanupCount(), 0);
+  fixture.afterUpload = null;
+  assert.equal((await migrateGuestDataToAccount({ user: alice })).migrated, true);
+});

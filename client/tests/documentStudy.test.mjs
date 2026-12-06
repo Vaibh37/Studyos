@@ -62,3 +62,17 @@ test("scan-only page references save precise links without inventing a quotation
   assert.match(payload.content,/Page reference \(no quoted text\)/);
   assert(!payload.content.includes("\n>"));
 });
+
+test("PDF search highlights the exact source text despite Unicode case expansion", () => {
+  assert.deepEqual(searchPage("İstanbul gradient descent", "GRADIENT"), {
+    before: "İstanbul ", match: "gradient", after: " descent",
+  });
+  assert.deepEqual(searchPage("İstanbul gradient descent", "İstanbul"), {
+    before: "", match: "İstanbul", after: " gradient descent",
+  });
+  assert.deepEqual(searchPage("İstanbul C++ [tensor]", "C++ [tensor]"), {
+    before: "İstanbul ", match: "C++ [tensor]", after: "",
+  });
+  assert.equal(searchPage("İstanbul tensor operations", "t.n"), null);
+  assert.equal(searchPage("勉強 tensor   operations", "TENSOR operations").match, "tensor operations");
+});
