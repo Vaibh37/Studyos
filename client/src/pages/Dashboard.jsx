@@ -1,16 +1,13 @@
-import StudyPlan from "../components/StudyPlan";
+import { makeTaskFocusIntent } from "../services/studyPlan";
 import { readProfileName } from "../services/profileName";
 import { WorkspaceSkeleton, SkeletonBlock } from "../components/WorkspaceStates";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   ArrowRight,
   ArrowUpRight,
-  BarChart3,
   Check,
-  FileText,
-  ListChecks,
   CalendarDays,
   CheckCircle2,
   Flame,
@@ -28,8 +25,9 @@ import { getDashboardFocusSummary } from "../services/dashboardWeek";
 import { dashboardDateKey as dateKey, dashboardEventDateKey, getDashboardTaskPreview, getDashboardEventPreview } from "../services/dashboardPreview";
 import { getTaskDateKey } from "../services/taskLibrary";
 import { calculateGamification } from "../services/gamification";
-import "../styles/mobile/mobile-dashboard.css";
 import "../styles/dashboard-clean.css";
+
+const StudyPlan = lazy(() => import("../components/StudyPlan"));
 
 const formatDuration = (seconds) => {
   const safe = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -294,6 +292,7 @@ function Dashboard() {
     Number(value || 0).toLocaleString("en-IN");
 
   const ready = !loading && !error;
+  const owner = isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null;
 
   const disabled = !ready || savingTask || refreshing;
   const value = (content, width = 72, height = 20) => loading
@@ -312,8 +311,7 @@ function Dashboard() {
       {error && <div className="ds-error" role="alert">{error}</div>}
 
       <div className="ds-dashboard-grid">
-        {ready && <StudyPlan tasks={tasks} today={today} remainingMinutes={remainingMinutes}
-          owner={isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null} />}
+        <div className="ds-primary-column">
         <section className="ds-focus-panel" aria-labelledby="ds-focus-heading">
           <div className="ds-focus-header">
             <h2 id="ds-focus-heading">Today's focus</h2>
@@ -336,7 +334,10 @@ function Dashboard() {
             <Link to="/app/settings" className="ds-goal-link" aria-label="Edit daily goal">{formatDuration(dailyGoal * 60)} daily goal <ArrowUpRight size={12} /></Link>
             <span>{ready ? `${targetPercent}% of target` : "—"}</span>
           </div>
-          <Link to="/app/focus" className="ds-focus-start"><Play size={16} weight="fill" /> Start focus <ArrowUpRight size={17} /></Link>
+          {ready ? <Suspense fallback={<SkeletonBlock />}>
+            <StudyPlan key={owner} tasks={tasks} today={today} remainingMinutes={remainingMinutes} owner={owner} />
+          </Suspense> :
+            <Link to="/app/focus" className="ds-focus-start"><Play size={16} weight="fill" /> Start focus <ArrowUpRight size={17} /></Link>}
         </section>
 
         <section className="ds-task-panel" aria-labelledby="ds-task-heading">
@@ -355,6 +356,7 @@ function Dashboard() {
                       aria-label={`Mark ${task.title} as complete`} onClick={() => saveTask(task)}><span><Check size={12} weight="bold" /></span></button>
                     <div className="ds-item-copy"><strong>{task.title}</strong><span>{task.subjectName || "General"}</span></div>
                     {due && due < today ? <span className="ds-overdue">Overdue</span> : due === today ? <span className="ds-today">Today</span> : null}
+                    {(task._id || task.id) && <Link to="/app/focus" className="ds-task-focus" state={makeTaskFocusIntent(task, owner)} aria-label={`Focus on ${task.title}`} title="Focus on this task"><Play size={17} weight="fill" /></Link>}
                   </li>;
                 })}
               </ul>}
@@ -373,6 +375,8 @@ function Dashboard() {
           </>}
         </section>
 
+        </div>
+        <div className="ds-secondary-column">
         <section className="ds-activity-panel" aria-labelledby="ds-activity-heading">
           <div className="ds-panel-heading"><h2 id="ds-activity-heading">Weekly activity</h2><span className="ds-text-link">This week</span></div>
           <div className="ds-activity-value" aria-live="polite"><strong>{value(formatDuration(activeDay.seconds))}</strong><span>{activeDay.label}{activeDay.key === today ? " · Today" : ""}</span></div>
@@ -389,6 +393,14 @@ function Dashboard() {
           </div>
         </section>
 
+        <section className="ds-upcoming" aria-labelledby="ds-upcoming-heading">
+          <div className="ds-panel-heading"><h2 id="ds-upcoming-heading">Upcoming <span className="ds-count">{ready ? upcomingCount : "—"}</span></h2><Link to="/app/calendar" className="ds-text-link">Calendar <ArrowUpRight size={15} /></Link></div>
+          {loading ? <WorkspaceSkeleton label="calendar events" count={2} /> : error ? <p className="ds-placeholder">Calendar temporarily unavailable.</p> : upcomingCount === 0 ?
+            <div className="ds-empty"><CalendarDays size={22} /><div><strong>No upcoming events</strong><p>Your schedule is clear.</p></div><Link to="/app/calendar" className="ds-text-link ds-event-add" aria-label="Add event"><Plus size={19} /></Link></div> :
+            <><ul className="ds-list">{upcoming.map((event, index) => <li key={event._id || event.id || index} className="ds-event-row"><CalendarDays size={17} /><div className="ds-item-copy"><strong>{event.title}</strong><span>{new Date(`${dashboardEventDateKey(event.date)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{event.subjectName ? ` · ${event.subjectName}` : ""}</span></div>{dashboardEventDateKey(event.date) === today && <span className="ds-today">Today</span>}</li>)}</ul>
+              <div className="ds-task-footer"><Link to="/app/calendar" className="ds-text-link"><Plus size={16} /> Add event</Link>{upcomingCount > 4 && <Link to="/app/calendar" className="ds-text-link">View {upcomingCount - 4} more</Link>}</div></>}
+        </section>
+
         <section className="ds-level-panel" aria-labelledby="ds-level-heading">
           <div className="ds-panel-heading"><h2 id="ds-level-heading">{ready ? `Level ${stats.level}` : "Level progress"} {ready && <span className="ds-level-title">{stats.title}</span>}</h2>
             <Link to="/app/progress" className="ds-text-link" aria-label="View progress details"><ArrowUpRight size={17} /></Link></div>
@@ -398,19 +410,7 @@ function Dashboard() {
           <div className="ds-progress-footer"><span>{ready ? `${number(stats.totalXp)} total XP` : "—"}</span><span className="ds-study-streak" title="Consecutive days with qualifying Focus sessions"><Flame size={14} /> {ready ? `${stats.streak}d study streak` : "—"}</span></div>
         </section>
 
-        <section className="ds-upcoming" aria-labelledby="ds-upcoming-heading">
-          <div className="ds-panel-heading"><h2 id="ds-upcoming-heading">Upcoming <span className="ds-count">{ready ? upcomingCount : "—"}</span></h2><Link to="/app/calendar" className="ds-text-link">Calendar <ArrowUpRight size={15} /></Link></div>
-          {loading ? <WorkspaceSkeleton label="calendar events" count={2} /> : error ? <p className="ds-placeholder">Calendar temporarily unavailable.</p> : upcomingCount === 0 ?
-            <div className="ds-empty"><CalendarDays size={22} /><div><strong>No upcoming events</strong><p>Your schedule is clear.</p></div><Link to="/app/calendar" className="ds-text-link ds-event-add" aria-label="Add event"><Plus size={19} /></Link></div> :
-            <><ul className="ds-list">{upcoming.map((event, index) => <li key={event._id || event.id || index} className="ds-event-row"><CalendarDays size={17} /><div className="ds-item-copy"><strong>{event.title}</strong><span>{new Date(`${dashboardEventDateKey(event.date)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{event.subjectName ? ` · ${event.subjectName}` : ""}</span></div>{dashboardEventDateKey(event.date) === today && <span className="ds-today">Today</span>}</li>)}</ul>
-              <div className="ds-task-footer"><Link to="/app/calendar" className="ds-text-link"><Plus size={16} /> Add event</Link>{upcomingCount > 4 && <Link to="/app/calendar" className="ds-text-link">View {upcomingCount - 4} more</Link>}</div></>}
-        </section>
-
-        <nav className="ds-quick-access" aria-label="Quick access">
-          <Link to="/app/notes"><FileText size={17} /> Notes</Link>
-          <Link to="/app/tasks"><ListChecks size={17} /> Tasks</Link>
-          <Link to="/app/progress"><BarChart3 size={17} /> Progress</Link>
-        </nav>
+        </div>
       </div>
     </div>
   );

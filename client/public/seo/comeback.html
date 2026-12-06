@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0d0d0d">
+  <title>Academic Comeback Calculator — Free Exam Study Plan | StudyOS</title>
+  <meta name="description" content="Exam coming up? Turn your remaining days, available study time and syllabus into a practical day-by-day study plan. Free, no signup.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://studyos37.space/comeback">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="StudyOS">
+  <meta property="og:title" content="Your academic comeback starts today.">
+  <meta property="og:description" content="Make a free exam study plan in seconds. No signup required.">
+  <meta property="og:url" content="https://studyos37.space/comeback">
+  <meta property="og:image" content="https://studyos37.space/seo/comeback-og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Your academic comeback starts today.">
+  <meta name="twitter:description" content="Make a free exam study plan in seconds. No signup required.">
+  <meta name="twitter:image" content="https://studyos37.space/seo/comeback-og.png">
+  <link rel="stylesheet" href="/seo/features.css">
+  <link rel="stylesheet" href="/seo/comeback.css">
+  <script type="module" src="/seo/comeback.js"></script>
+  <script defer src="/seo/copyright.js"></script>
+</head>
+<body>
+  <header class="nav">
+    <div class="shell">
+      <a class="brand" href="/"><span class="mark" aria-hidden="true">S</span>StudyOS</a>
+      <div class="nav-right">
+        <a class="nav-link" href="/study-planner">Study tools</a>
+        <a class="button" href="/get-started">Open StudyOS <span aria-hidden="true">→</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="shell comeback">
+    <div class="page-heading">
+      <div>
+        <h1>Academic comeback.</h1>
+        <p>Create a study schedule from your exam date and remaining topics.</p>
+      </div>
+      <div class="tool-meta"><span>Free · No sign-up</span><button class="text-button" type="button" id="share-tool">Share tool →</button></div>
+    </div>
+    <div class="workbench">
+      <section class="input-panel" aria-labelledby="plan-heading">
+        <div class="input-title">
+          <h2 id="plan-heading">Plan your exam</h2>
+          <button id="sample" class="text-button" type="button">Try an example</button>
+        </div>
+        <form id="plan-form">
+          <div class="field-pair">
+            <div class="field">
+              <label id="exam-date-label" for="exam-date">Exam date</label>
+              <input id="exam-date" type="date" required>
+              <button id="date-trigger" class="date-trigger" type="button" popovertarget="date-calendar" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="exam-date-label date-value" hidden>
+                <span id="date-value">Choose date</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></svg>
+              </button>
+              <div id="date-calendar" class="date-calendar" popover="auto" role="dialog" aria-label="Choose exam date" hidden>
+                <div class="calendar-header">
+                  <button id="date-prev" type="button" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+                  <strong id="date-month" aria-live="polite"></strong>
+                  <button id="date-next" type="button" aria-label="Next month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+                </div>
+                <div class="calendar-weekdays" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+                <div id="date-grid" class="calendar-grid" role="group" aria-label="Days of the month"></div>
+                <div class="calendar-footer"><span>Exam date</span><button id="date-tomorrow" type="button">Tomorrow</button></div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="daily-hours">Daily study hours</label>
+              <input id="daily-hours" type="number" min=".25" max="12" step=".25" value="2" inputmode="decimal" aria-describedby="hours-hint" required>
+            </div>
+          </div>
+          <small id="hours-hint">Focused time, excluding breaks.</small>
+          <div class="field topic-field">
+            <label for="topics">Remaining topics</label>
+            <textarea id="topics" rows="4" maxlength="4840" placeholder="e.g. Linear algebra&#10;Probability&#10;Calculus&#10;Practice questions" aria-describedby="topics-hint" required></textarea>
+            <small id="topics-hint">One topic per line (max 40). Split large chapters.</small>
+          </div>
+          <button class="button primary-action" type="submit">Generate my comeback plan <span aria-hidden="true">→</span></button>
+          <p id="form-error" role="alert" hidden></p>
+        </form>
+        <div class="local-note">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg>
+          <p>Your inputs stay in your browser. No data is saved or sent.</p>
+        </div>
+        <noscript><p>Enable JavaScript to generate a plan. Your data is processed locally.</p></noscript>
+      </section>
+      <section class="output-panel" aria-labelledby="result-heading">
+        <div class="output-title">
+          <h2 id="result-heading" tabindex="-1">Study schedule</h2>
+          <span id="result-tag">EXAMPLE</span>
+        </div>
+        <div id="empty-state">
+          <p class="output-description">Example: 14 days, 2 hours per day. Enter your details to create a plan.</p>
+          <div class="metrics" aria-label="Example plan statistics">
+            <div><span>Days</span><strong>14</strong></div>
+            <div><span>Focus time</span><strong>28h</strong></div>
+            <div><span>Topics</span><strong>6/6</strong></div>
+            <div><span>Review</span><strong>5h 30m</strong></div>
+          </div>
+          <div class="schedule-head"><h3>Day-by-day plan</h3><span class="preview-tag">First 3 of 14 days</span></div>
+          <ol class="schedule example-schedule" aria-label="Example first three days">
+            <li><div class="day-title"><b>Day 1</b><span>Today</span></div><ul><li><span>Algebra</span><span>2h</span></li></ul></li>
+            <li><div class="day-title"><b>Day 2</b><span>Tomorrow</span></div><ul><li><span>Algebra</span><span>1h 45m</span></li><li><span>Trigonometry</span><span>15m</span></li></ul></li>
+            <li><div class="day-title"><b>Day 3</b><span></span></div><ul><li><span>Trigonometry</span><span>2h</span></li></ul></li>
+          </ol>
+          <p class="example-note">Example only. Your plan will use your own dates and topics.</p>
+        </div>
+        <div id="result" hidden>
+          <p class="output-description" id="plan-note"></p>
+          <div class="metrics">
+            <div><span>Days</span><strong id="days"></strong></div>
+            <div><span>Focus time</span><strong id="hours"></strong></div>
+            <div><span>Topics</span><strong id="coverage"></strong></div>
+            <div><span>Review</span><strong id="review"></strong></div>
+          </div>
+          <p class="warning" id="warning" tabindex="0" hidden></p>
+          <div class="schedule-head"><h3>Day-by-day plan</h3><button id="copy-plan" class="text-button" type="button">Copy plan</button></div>
+          <ol id="schedule" class="schedule" tabindex="0" aria-label="Generated daily study schedule"></ol>
+          <div class="result-actions">
+            <button id="download-plan" class="button secondary" type="button">Download plan</button>
+            <button id="download-card" class="button secondary" type="button">Download share card</button>
+          </div>
+          <p class="export-note">Share cards contain planned days and hours only.</p>
+        </div>
+        <p id="feedback" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+    <div class="utility-bar">
+      <details class="method">
+        <summary>How the calculator works</summary>
+        <p>Available time is split into 15-minute blocks, allocated across similarly sized topics, and reserved for revision when possible. This is a planning tool, not a grade prediction. Adjust for difficulty, sleep, breaks and learning needs.</p>
+      </details>
+      <a class="button next-step" href="/get-started">Start studying with StudyOS <span aria-hidden="true">→</span></a>
+    </div>
+  </main>
+  <footer class="footer"><div class="shell"><span>© <span data-copyright-year>2026</span> StudyOS</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/contact">Contact</a><a href="https://github.com/Vaibh37/Studyos">GitHub</a></div></footer>
+</body>
+</html>

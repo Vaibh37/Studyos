@@ -4,12 +4,13 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 // Serve the same static marketing URLs locally and on Vercel.
-const publicFeaturePaths = new Set(["/study-planner","/focus-timer","/study-groups","/notes","/progress","/start"]);
-function featurePages() {
+const publicFeaturePaths = new Set(["/study-planner","/focus-timer","/study-groups","/notes","/progress","/start","/comeback"]);
+export function featurePages() {
   const rewrite = (req, _res, next) => {
     const [pathname, query] = (req.url || "").split(/\?(.*)/s);
-    if (publicFeaturePaths.has(pathname)) {
-      req.url = "/seo" + pathname + ".html" + (query ? "?" + query : "");
+    const featurePath = pathname === "/comeback/" ? "/comeback" : pathname;
+    if (publicFeaturePaths.has(featurePath)) {
+      req.url = "/seo" + featurePath + ".html" + (query ? "?" + query : "");
     }
     next();
   };
