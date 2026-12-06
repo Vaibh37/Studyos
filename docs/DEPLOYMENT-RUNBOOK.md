@@ -23,7 +23,7 @@ continues to require both browser shards. No PR path filters skip required check
 Node 24.x allows patch-level updates, not untested major versions. The npm
 lockfiles are authoritative for dependency versions. Do not bypass the required
 checks, force-push main, or manually deploy an unchecked commit. Vercel builds
-a preview for PRs and production builds for main; Render waits for CI on the
+previews for ordinary PR branches and production builds for main; Render waits for CI on the
 merged commit and only redeploys when applicable backend files change. It is
 normal for a frontend-only merge to leave the live backend on an older SHA.
 
@@ -34,6 +34,41 @@ production deployment serving the production domain, and
 successful build/startup logs. Do not equate a queued deployment with a live
 one. If another merge supersedes the release, verify the newer live commit
 contains the change instead of waiting for a canceled intermediate build.
+
+## Deployment budget and selective previews
+
+Vercel's Git integration disables automatic preview deployment creation for
+branches named `ci-only/**` (see `client/vercel.json`). Use this opt-in prefix
+only for documentation, test-only changes, or isolated backend changes that
+do not require hosted frontend verification. Review the full PR diff before
+using the prefix. Do not use it for frontend, hosting configuration, public API
+contract, authentication-flow, or cross-service compatibility changes that need
+a hosted preview. Ordinary branches and main retain their deployment behavior.
+
+Every PR still requires successful current `security-checks` and
+`browser-journeys`, strict synchronization with main, and all other applicable
+GitHub rules. For CI-only branches, record why a hosted preview is not relevant
+and the equivalent isolated validation evidence. If the scope changes or
+uncertainty remains, use an ordinary branch and verify its preview before merge.
+
+If an optional Vercel preview is rejected exclusively because the provider's
+deployment quota is exhausted, defer it only for changes that qualify for the
+CI-only criteria above and only when current-head build, security, browser and
+relevant integration evidence passes, the diff is reviewed, and all repository
+requirements permit the merge. Record the provider error, exact SHA, validation
+evidence and outstanding release verification. Never mark the Vercel check as
+successful, override a required check, or defer an actual build or runtime
+failure. If a hosted preview is relevant, wait for capacity and verify it.
+
+During quota exhaustion, avoid blind retries and repeated branch pushes. Pace
+merges to preserve production deployment capacity. A merge is not a verified
+production release; record and verify the latest deployed SHA and smoke tests
+when capacity returns. Do not change the hosting plan or deployment protections
+as part of routine quota recovery.
+
+Rollback for this scheduling configuration: restore the previous
+`git.deploymentEnabled` configuration via a reviewed PR and use ordinary
+branches for all subsequent work. No existing deployment needs to be deleted.
 
 ## Triage before rollback
 

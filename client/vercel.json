@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci",
+  "git": {
+    "deploymentEnabled": {
+      "ci-only/**": false
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
