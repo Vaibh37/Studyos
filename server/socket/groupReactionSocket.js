@@ -146,6 +146,8 @@ const registerGroupReactionSocket =
           // MESSAGE CHECK
           // ---------------------------------
 
+          // Keep this hydrated for Mongoose array/version tracking, but
+          // never fetch body, attachments, reply or unrelated profile data.
           const groupMessage =
             await GroupMessage.findOne({
               _id:
@@ -153,7 +155,7 @@ const registerGroupReactionSocket =
 
               groupId,
               deletedFor: { $ne: socket.user.uid },
-            });
+            }).select({ _id: 1, groupId: 1, isUnsent: 1, reactions: 1, __v: 1 });
 
 
           if (!isCurrent()) return callback?.(groupAccessEnded());

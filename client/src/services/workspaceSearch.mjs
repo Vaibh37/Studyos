@@ -37,18 +37,40 @@ export function indexStudyRecords(kind, rows) {
 }
 
 const normalize = value => value.normalize("NFKC").toLowerCase().trim();
+const MAX_RESULTS = 18;
+
+// Keep only normalized title/alias strings from the existing title-only
+// records. The index belongs to this one palette/snapshot, never to a global
+// cache, and is dropped on unmount or library/account changes.
+export function createWorkspaceSearchIndex(records = []) {
+  let entries;
+  return {
+    match(query) {
+      const term = normalize(query);
+      if (!term) return workspacePages;
+      // Opening the palette with no query still costs no normalization work.
+      entries ??= [...workspacePages, ...records].map(item => ({
+        item, label: normalize(item.label), keywords: normalize(item.keywords || ""),
+      }));
+      const words = term.split(/\s+/);
+      // Scores are five discrete ranks. Keep only the first 18 per rank;
+      // append in source order to preserve the stable sort's tie-breaker.
+      const buckets = [[], [], [], [], []];
+      for (const { item, label, keywords } of entries) {
+        if (!words.every(word => label.includes(word) || keywords.includes(word))) continue;
+        const score = label === term ? 0 : label.startsWith(term) ? 1 : label.includes(term) ? 2 :
+          words.every(word => label.includes(word)) ? 3 : 4;
+        const bucket = buckets[score];
+        if (bucket.length < MAX_RESULTS) bucket.push(item);
+        if (buckets[0].length === MAX_RESULTS) break;
+      }
+      return buckets.flat().slice(0, MAX_RESULTS);
+    },
+  };
+}
+
 export function matchWorkspace(query, records = []) {
-  const term = normalize(query);
-  if (!term) return workspacePages;
-  const words = term.split(/\s+/);
-  return [...workspacePages, ...records].flatMap((item, index) => {
-    const label = normalize(item.label);
-    const keywords = normalize(item.keywords || "");
-    if (!words.every(word => label.includes(word) || keywords.includes(word))) return [];
-    const score = label === term ? 0 : label.startsWith(term) ? 1 : label.includes(term) ? 2 :
-      words.every(word => label.includes(word)) ? 3 : 4;
-    return [{ item, score, index }];
-  }).sort((a, b) => a.score - b.score || a.index - b.index).slice(0, 18).map(entry => entry.item);
+  return createWorkspaceSearchIndex(records).match(query);
 }
 
 export function searchIntent(scope, item) {
