@@ -32,6 +32,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
   currentUserId,
   selectedGroupId,
   todayStart,
+  formatters,
   actioning,
   menuOpen,
   seenLabel,
@@ -54,7 +55,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
     <div className="chats-message-block" data-message-id={messageId}>
       {showDay && (
         <div className="chats-day-divider">
-          <span>{formatDayLabel(chatMessage.createdAt, todayStart)}</span>
+          <span>{formatDayLabel(chatMessage.createdAt, todayStart, formatters)}</span>
         </div>
       )}
       <div className={`chats-message-row ${isYou ? "is-you" : ""} ${showSender ? "is-group-start" : "is-group-continuation"} ${chatMessage.isUnsent ? "is-unsent" : ""}`}>
@@ -67,7 +68,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
           {showSender && (
             <div className="chats-message-meta">
               <strong>{senderName}</strong>
-              <span>{formatMessageTime(chatMessage.createdAt)}</span>
+              <span>{formatMessageTime(chatMessage.createdAt, formatters)}</span>
             </div>
           )}
           {chatMessage.isUnsent ? (
