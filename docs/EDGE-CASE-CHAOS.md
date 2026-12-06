@@ -36,6 +36,19 @@ finally block and the disposable databases are dropped normally.
 | Delete, sign up again | Real emulator account + disposable MongoDB deletion; stale ID token rejected; same email creates a new UID with no prior tasks. |
 | Banned, sign up again | While loopback IP is banned, both the old and newly registered Firebase account are denied private API access; removal restores access. |
 
+## Realtime credential refresh recovery
+
+A failed forced Firebase token refresh disconnects the shared Socket.IO
+connection rather than reusing its old authentication. Transient network
+errors or credential deadlines retry with exponential delays (5 seconds up
+to 2 minutes), with only one retry pending per shared connection. Permanent
+credential failures do not schedule that retry; logout and account changes
+cancel pending recovery. Existing periodic credential validation remains in
+place. Client unit tests use synthetic credentials and sockets to verify
+recovery, timeouts, cancellation and late ordinary credential acquisition.
+The isolated authenticated browser journeys continue to exercise the real
+Socket.IO integration; no emulator outage or live credential fault is induced.
+
 ## Account-switching privacy fix
 
 The old browser-wide `studyos_name` key could cause a custom dashboard greeting
