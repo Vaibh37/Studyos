@@ -274,3 +274,21 @@ test("shutdown waits for startup and bounds a stalled or failed cleanup", async 
   assert.equal(await failed.shutdown(), false);
   assert.deepEqual(errors, ["Server shutdown deadline exceeded:", "Server shutdown failed:"]);
 });
+
+
+test("flashcard requests have their own fixed-cardinality metrics area", () => {
+  const metrics = createProductionMetrics({ write: () => {} });
+  for (const [path, status] of [["/flashcards/private-deck", 429], ["/flashcards", 200], ["/unknown/private-deck", 404]]) {
+    const reply = new EventEmitter();
+    reply.statusCode = status;
+    reply.writableFinished = true;
+    metrics.middleware({ path }, reply, () => {});
+    reply.emit("finish");
+    reply.emit("close");
+  }
+  const window = metrics.flush();
+  assert.equal(window.byArea.flashcards.requests, 2);
+  assert.equal(window.byArea.flashcards.rateLimited, 1);
+  assert.equal(window.byArea.other.requests, 1);
+  assert.ok(!JSON.stringify(window).includes("private-deck"));
+});
