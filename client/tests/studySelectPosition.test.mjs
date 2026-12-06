@@ -95,3 +95,10 @@ test("closing, unmounting or changing the option count cancels the pending measu
   assert.equal(measures, 1);
   reopen();
 });
+
+test("date and time portals reuse unchanged three-field positions without a max height", () => {
+  const previous = { top: 120, left: 12, width: 286 };
+  assert.strictEqual(reuseSelectPosition(previous, { ...previous }), previous);
+  const changed = { ...previous, top: 90 };
+  assert.strictEqual(reuseSelectPosition(previous, changed), changed);
+});

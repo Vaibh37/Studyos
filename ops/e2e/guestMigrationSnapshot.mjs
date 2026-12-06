@@ -17,6 +17,10 @@ export async function guestMigrationSnapshotJourney({ newPage, WEB, root }) {
     const network = `
       async function upload(payload) {
         window.uploads.push(structuredClone(payload));
+        if (window.failNextUpload) {
+          window.failNextUpload = false;
+          throw Error("Synthetic upload failed before commit");
+        }
         if (window.uploadGate) {
           window.uploadPaused = true;
           await window.uploadGate;
@@ -60,6 +64,52 @@ export async function guestMigrationSnapshotJourney({ newPage, WEB, root }) {
       }
       return window.migration.getGuestDataSnapshot();
     }, stores);
+
+    // Two dialogs can approve the same origin's guest snapshot before either
+    // clears it. Pause the first upload and verify the other tab never sends
+    // a duplicate request (not merely that its cleanup is rejected).
+    const sharedSnapshot = await seed();
+    await first.evaluate(() => {
+      window.uploads = [];
+      window.uploadPaused = false;
+      window.uploadGate = new Promise(resolve => { window.resumeUpload = resolve; });
+      window.attempt = window.migration.migrateGuestDataToAccount({ user: window.auth.currentUser });
+    });
+    await first.waitForFunction(() => window.uploadPaused);
+    let firstOutcome;
+    try {
+      const duplicate = await second.evaluate(async () => {
+        window.uploads = [];
+        try {
+          await window.migration.migrateGuestDataToAccount({ user: window.auth.currentUser });
+          return { error: null, uploads: window.uploads.length };
+        } catch (error) { return { error: error.message, uploads: window.uploads.length }; }
+      });
+      assert.equal(duplicate.uploads, 0, "A competing tab must not send any uploads");
+      assert.match(duplicate.error || "", /already being moved/);
+      assert.deepEqual(await second.evaluate(() => window.migration.getGuestDataSnapshot()), sharedSnapshot);
+    } finally {
+      await first.evaluate(() => window.resumeUpload());
+      firstOutcome = await first.evaluate(() => window.attempt);
+    }
+    assert.equal(firstOutcome.migrated, true);
+    assert.equal(firstOutcome.guestDataRetained, false);
+    const later = await second.evaluate(() => window.migration.migrateGuestDataToAccount({ user: window.auth.currentUser }));
+    assert.equal(later.migrated, false, "The lock releases and the next tab reads the empty source");
+    assert.equal(await second.evaluate(() => window.uploads.length), 0);
+
+    // An upload failure also releases the origin lock without clearing data.
+    const beforeFailedUpload = await seed();
+    const failure = await first.evaluate(async () => {
+      window.failNextUpload = true;
+      try { await window.migration.migrateGuestDataToAccount({ user: window.auth.currentUser }); }
+      catch (error) { return error.message; }
+    });
+    assert.match(failure, /Synthetic upload failed/);
+    assert.deepEqual(await second.evaluate(() => window.migration.getGuestDataSnapshot()), beforeFailedUpload);
+    const retried = await second.evaluate(() => window.migration.migrateGuestDataToAccount({ user: window.auth.currentUser }));
+    assert.equal(retried.migrated, true);
+    assert.equal(retried.guestDataRetained, false);
 
     // A same-count edit, a new record paired with deletion, and a nested card
     // edit must all be detectable, not just a changed collection count.
@@ -155,6 +205,6 @@ export async function guestMigrationSnapshotJourney({ newPage, WEB, root }) {
     assert.notEqual(outcome.guestDataRetained, true);
     assert.deepEqual(await second.evaluate(() => window.migration.getGuestDataSnapshot()), Object.fromEntries(stores.map(store => [store, []])));
     assert.deepEqual(await second.evaluate(() => window.db.getFlashcardDeckSummaries()), []);
-    console.log("PASS guest migration keeps concurrent edits, atomically clears unchanged snapshots, and rolls back failed cleanup");
+    console.log("PASS guest migration rejects overlapping uploads, releases locks, preserves concurrent edits, and atomically clears unchanged snapshots");
   } finally { await context.close(); }
 }
