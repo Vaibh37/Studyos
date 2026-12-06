@@ -8,6 +8,7 @@ import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
 import { guestCalendarConflictsJourney } from "./guestCalendarConflicts.mjs";
+import { offlineWorkspaceJourney } from "./offlineWorkspaceJourney.mjs";
 import { documentStudyJourney } from "./documentStudyJourney.mjs";
 import { examPlanJourney } from "./examPlanJourney.mjs";
 import { guestNoteConflictsJourney } from "./guestNoteConflicts.mjs";
@@ -2434,6 +2435,7 @@ try {
     await guestMigrationDialogJourney();
   }
   if (suite !== "guest-and-chaos") {
+    await offlineWorkspaceJourney({newPage,WEB,API,emailForm,credentials,go,button,visible,responseFor});
     await documentStudyJourney({newPage,WEB,API,emailForm,credentials,guest:false});
     await examPlanJourney({newPage,WEB,API,emailForm,credentials,guest:false});
     await journeys();

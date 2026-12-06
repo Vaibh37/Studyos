@@ -1,0 +1,17 @@
+# Offline workspace (opt-in)
+
+**Settings → Data & Backup → Make available offline.** Signed-in accounts download their private notes, tasks, subjects, events and focus-session history. The app's public files are downloaded separately by a service worker. Open an `/app/...` URL after disconnecting; edit or create notes as usual. The editor's “Saved on this device” status means the IndexedDB transaction committed, not that the server accepted it. “Saved” means the cloud version is confirmed. Reconnection triggers sync; Settings shows pending count and a manual sync action. In case of a conflict choose **Keep both** (new copy) or **Use cloud version** (explicit discard). Other downloaded account lists are read-only snapshots while disconnected. Cloud-only actions such as live rooms, flashcard sync, leaderboard updates and note deletion need a connection. Guests can download the app shell without downloading account records.
+
+## Local verification
+
+Use Node 24. Start the backend with the new note routes and a **disposable** configured Firebase/Mongo environment. Build rather than running Vite's dev server (`npm --prefix client run build`); run `npm --prefix client run preview -- --port 5173`. Use the same permitted authentication origin as the development backend. The new capability endpoint blocks enabling signed-in offline storage until the backend supports it. No provider configuration changes are required by the feature.
+
+Run `node --test client/tests/offlineWorkspace.test.mjs`, `npm --prefix client run build:budget`, and the repository security and browser CI suites. Run the offline browser journey in isolated browser CI with service workers enabled. Never test this by disconnecting or modifying production services.
+
+## Boundaries
+
+- Default private storage behavior is unchanged. Opt-in copies are account/generation scoped in IndexedDB (one active account per origin), do not include credentials, and are limited to 16 MiB and 48 pending notes. They are not encrypted independently of browser storage. Firebase's existing persistence is separate.
+- The public worker caches only build-generated assets, public fonts/favicon and the static SPA entry from credential-omitting requests. It never caches API requests, auth responses or arbitrary navigation HTML. No background server mutations when the app is closed.
+- Sync uses an origin-wide Web Lock and atomic IndexedDB transactions. Existing notes use the first saved cloud revision; new note identifiers derive from owner UID and a cryptographic nonce on client and server. Before any replay the client verifies the saved state; uncertain creates with no matching remote record require review instead of silently recreating potentially deleted notes.
+- Revoked accounts may retain access to an opted-in local copy while offline until Firebase can reverify the account. Opt in only on a trusted browser; do not use this as a security boundary against another person with device access. Sign-out must clear the private workspace and is refused with pending changes. A browser may evict storage, so reconnect and sync important notes. Offline copies are not backups.
+- Snapshot updates happen after successful list reads and ordinary record writes, not continuous background replication. Bulk and cascading mutations can leave older snapshots until a fresh read. Direct cloud export/account deletion never fall back to offline data. The static shell may remain cached after disabling private offline storage; a new service worker version waits for old clients to close.

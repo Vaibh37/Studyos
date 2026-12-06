@@ -27,7 +27,8 @@ import {
   AlertCircle,
   StickyNote,
 } from "../components/icons";
-import apiRequest, { readStudyData } from "../services/api";
+import { offlineEnabled } from "../services/offlinePreference";
+import apiRequest, { readStudyData, invalidateStudyData, runOfflineSync } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { useAuth } from "../context/AuthContext";
 import { buildNoteLibrary, createNoteTileDateLabeler, idOf, updatedNoteLabel, words } from "../services/noteLibrary";
@@ -342,11 +343,49 @@ export default function Notes() {
       content !== (selectedNote.content || "") ||
       subjectId !== idOf(selectedNote.subjectId));
 
+  useEffect(() => {
+    if (dirty || saving || creating || deleting || loading || refreshing || !offlineEnabled(firebaseUser)) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        if (savingRef.current || noteDrafts.hasUnsaved(draftScope)) return;
+        const rows = await (await import("../services/offlineWorkspace")).readOfflineList(firebaseUser,"/api/notes");
+        if (!active || savingRef.current || noteDrafts.hasUnsaved(draftScope)) return;
+        setNotes(rows);
+        const current = selectedNoteRef.current;
+        const next = rows.find(row=>idOf(row._id)===idOf(current?._id));
+        // Refresh sync status without replacing a live editor or its draft.
+        if (current?._offlinePending && next &&
+            (current._offlineConflict !== next._offlineConflict || current._offlinePending !== next._offlinePending)) {
+          selectedNoteRef.current = next;
+          setSelectedNote(next);
+        }
+      } catch { /* Keep the current editor intact; explicit refresh is available. */ }
+    };
+    window.addEventListener("studyos-offline-synced", refresh);
+    if (selectedNote?._offlinePending) void refresh();
+    return () => { active=false; window.removeEventListener("studyos-offline-synced", refresh); };
+  }, [dirty,saving,creating,deleting,loading,refreshing,draftScope,firebaseUser,selectedNote?._offlinePending]);
+
+  const resolvePending = async (keepBoth) => {
+    if (dirty || savingRef.current || !selectedNote?._offlineConflict) return;
+    if (!keepBoth && !window.confirm("Discard this saved offline edit and use the cloud version?")) return;
+    setRefreshing(true);
+    try {
+      await (await import("../services/offlineWorkspace")).resolveOfflineConflict(firebaseUser,selectedNote._id,keepBoth);
+      invalidateStudyData();
+      await loadNotes(true);
+      void runOfflineSync(firebaseUser).catch(()=>{});
+    } catch (failure) { setError(failure.message); }
+    finally { setRefreshing(false); }
+  };
+
   // A 409 is a known conflict, not an uncertain write. Read the current
   // saved version directly and keep the in-memory editor draft intact.
   // Autosave stays disabled until the user explicitly saves or discards it.
   const loadConflictingVersion = async (originalNote) => {
     const latest = isGuest ? await localDb.getOne("notes", originalNote._id)
+      : offlineEnabled(firebaseUser) ? (await (await import("../services/offlineWorkspace")).readOfflineList(firebaseUser,"/api/notes")).find(note=>idOf(note._id)===idOf(originalNote._id))
       : await apiRequest(`/api/notes/${originalNote._id}`, { cache: "no-store" });
     if (isGuest && !latest) {
       setDraftRecovery({ conflict: true, missing: true });
@@ -436,6 +475,9 @@ export default function Notes() {
 
       if (isGuest) {
         updated = await localDb.updateNoteIfUnchanged(originalNote, payload);
+      } else if (offlineEnabled(firebaseUser)) {
+        updated = await (await import("../services/offlineWorkspace")).saveOfflineNote(firebaseUser,originalNote,payload);
+        invalidateStudyData();
       } else {
         updated = await apiRequest(
           `/api/notes/${selectedNote._id}`,
@@ -480,6 +522,7 @@ export default function Notes() {
         new Event("studyos-notes-updated")
       );
 
+      if (updated._offlinePending) setTimeout(()=>void runOfflineSync(firebaseUser).catch(()=>{}),0);
       return unchanged;
     } catch (failure) {
       if (failure?.status === 409 || (isGuest && failure?.status === 404)) {
@@ -641,6 +684,10 @@ export default function Notes() {
         };
 
         await localDb.put("notes", newNote);
+      } else if (offlineEnabled(firebaseUser)) {
+        newNote = await (await import("../services/offlineWorkspace")).saveOfflineNote(firebaseUser,null,payload);
+        invalidateStudyData();
+        setTimeout(()=>void runOfflineSync(firebaseUser).catch(()=>{}),0);
       } else {
         newNote = await apiRequest("/api/notes", {
           method: "POST",
@@ -707,6 +754,11 @@ export default function Notes() {
   const deleteNote = async () => {
     if (!selectedNote || deleting || savingRef.current || refreshing) return;
 
+    if (!isGuest && (!navigator.onLine || selectedNote._offlinePending)) {
+      setError("Sync or resolve the offline note before deleting it.");
+      setConfirmDelete(false);
+      return;
+    }
     setDeleting(true);
     setError("");
 
@@ -1106,7 +1158,7 @@ export default function Notes() {
                   ) : (
                     <>
                       <Check size={15} />
-                      {savedNotice || "Saved"}
+                      {selectedNote._offlineConflict ? "Needs sync review" : selectedNote._offlinePending ? "Saved on this device" : savedNotice || "Saved"}
                     </>
                   )}
                 </span>
@@ -1186,6 +1238,13 @@ export default function Notes() {
                 {firstDocumentSource(content)&&<button className="n3-source-link" type="button" onClick={()=>void openDocument(firstDocumentSource(content))}><BookOpen size={15}/> Open PDF source</button>}
                 <div className="n3-editor-paper">
 
+                  {selectedNote._offlineConflict && (
+                    <div className="n3-recovered-draft" role="status">
+                      <span>The cloud note changed while you were away. Your offline copy is safe.</span>
+                      <button type="button" disabled={dirty || saving || refreshing} onClick={()=>resolvePending(true)}>Keep both</button>
+                      <button type="button" disabled={dirty || saving || refreshing} onClick={()=>resolvePending(false)}>Use cloud version</button>
+                    </div>
+                  )}
                   {draftRecovery && (
                     <div className="n3-recovered-draft" role="status">
                       <span>{draftRecovery.missing
@@ -1228,7 +1287,7 @@ export default function Notes() {
                 >
                   {error && dirty
                     ? error
-                    : draftRecovery ? "Save or discard recovered draft" : "Autosave enabled"}
+                    : draftRecovery ? "Save or discard recovered draft" : selectedNote?._offlinePending ? "Saved locally · syncs when connected" : "Autosave enabled"}
                 </span>
 
                 <button

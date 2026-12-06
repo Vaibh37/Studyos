@@ -1,9 +1,8 @@
-import StudyPlan from "../components/StudyPlan";
 import { makeTaskFocusIntent } from "../services/studyPlan";
 import { readProfileName } from "../services/profileName";
 import { WorkspaceSkeleton, SkeletonBlock } from "../components/WorkspaceStates";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   ArrowRight,
@@ -27,6 +26,8 @@ import { dashboardDateKey as dateKey, dashboardEventDateKey, getDashboardTaskPre
 import { getTaskDateKey } from "../services/taskLibrary";
 import { calculateGamification } from "../services/gamification";
 import "../styles/dashboard-clean.css";
+
+const StudyPlan = lazy(() => import("../components/StudyPlan"));
 
 const formatDuration = (seconds) => {
   const safe = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -333,7 +334,9 @@ function Dashboard() {
             <Link to="/app/settings" className="ds-goal-link" aria-label="Edit daily goal">{formatDuration(dailyGoal * 60)} daily goal <ArrowUpRight size={12} /></Link>
             <span>{ready ? `${targetPercent}% of target` : "—"}</span>
           </div>
-          {ready ? <StudyPlan key={owner} tasks={tasks} today={today} remainingMinutes={remainingMinutes} owner={owner} /> :
+          {ready ? <Suspense fallback={<SkeletonBlock />}>
+            <StudyPlan key={owner} tasks={tasks} today={today} remainingMinutes={remainingMinutes} owner={owner} />
+          </Suspense> :
             <Link to="/app/focus" className="ds-focus-start"><Play size={16} weight="fill" /> Start focus <ArrowUpRight size={17} /></Link>}
         </section>
 
