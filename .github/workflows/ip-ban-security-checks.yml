@@ -38,7 +38,9 @@ jobs:
         with:
           node-version: "24"
           cache: "npm"
-          cache-dependency-path: server/package-lock.json
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
       - name: Reject tracked credentials and common secret patterns
         run: |
           node server/scripts/auditTrackedSecrets.js
@@ -108,6 +110,9 @@ jobs:
         run: node --test server/tests/clientIp.test.js server/tests/securityAdmin.test.js server/tests/groupRoomAccess.test.js
       - name: Test backend privacy-safe monitoring and readiness
         run: node --test server/tests/productionMonitoring.test.js
+      # Backend realtime integration tests import the locked browser Socket.IO client.
+      - name: Install locked client dependencies for backend integration tests
+        run: npm ci --prefix client
       - name: Verify strict realtime events, admission, session expiry and upload signing
         run: node --test server/tests/realtimeSecurity.test.js server/tests/studyRoomSocket.test.js
       - name: Verify App Check, Turnstile and enrolled Android client protection
