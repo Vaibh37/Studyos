@@ -59,6 +59,48 @@ export async function examPlanJourney({newPage, WEB, API, emailForm, credentials
     await button("Replan").click();
     await visible(dialog.getByRole("heading",{name:"Get back on track"}));
     assert.equal(await dialog.locator(".ep-row").count(),3);
+    if (guest) {
+      // Two tabs can commit during one millisecond (or with a skewed wall
+      // clock). Force the same updatedAt to isolate that exact conflict.
+      const other = await context.newPage();
+      await other.goto(WEB);
+      const changedDate = new Date(now); changedDate.setDate(changedDate.getDate() + 6);
+      const readOrEdit = dueDate => other.evaluate(async ({ binary, dueDate }) => {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open("studyos_guest_db");
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction("tasks", dueDate ? "readwrite" : "readonly");
+            const store = tx.objectStore("tasks");
+            let rows;
+            tx.oncomplete = () => resolve(rows);
+            tx.onabort = () => reject(tx.error);
+            tx.onerror = () => reject(tx.error);
+            const request = store.getAll();
+            request.onsuccess = () => {
+              rows = request.result;
+              if (dueDate) {
+                const row = rows.find(row => row.title === binary);
+                row.dueDate = dueDate;
+                store.put(row); // preserve the original updatedAt
+              }
+            };
+          });
+        } finally { db.close(); }
+      }, { binary, dueDate });
+      const before = await readOrEdit(localKey(changedDate));
+      await button("Update dates").click();
+      await visible(dialog.getByText(/This plan changed/));
+      assert.deepEqual(await readOrEdit(null), before, "Stale recovery must roll back the entire transaction");
+      await other.close();
+      // Refresh after the conflict and replan from the new authoritative date.
+      await button("Replan").click();
+      await visible(dialog.getByRole("heading", {name:"Get back on track"}));
+      await visible(dialog.getByText(/All work fits/));
+    }
     const patch=!guest?page.waitForResponse(r=>r.url().startsWith(API+"/api/tasks/exam-plan/")&&r.request().method()==="PATCH"):null;
     await button("Update dates").click();
     if(patch){const response=await patch;assert(response.ok(),await response.text());}

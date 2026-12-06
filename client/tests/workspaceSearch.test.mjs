@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { indexStudyRecords, matchWorkspace, resolveSearchIntent, searchIntent, workspaceScope, workspacePages } from "../src/services/workspaceSearch.mjs";
+import { createWorkspaceSearchIndex, indexStudyRecords, matchWorkspace, resolveSearchIntent, searchIntent, workspaceScope, workspacePages } from "../src/services/workspaceSearch.mjs";
 
 test("empty search offers page shortcuts without indexing or exposing private titles", () => {
   const records = indexStudyRecords("note", [{ _id: "note", title: "Cell biology", content: "private body" }]);
@@ -46,4 +46,33 @@ test("record intents contain no title and only resolve to matching owned library
   assert.equal(resolveSearchIntent(state, alice, "task", rows), null);
   assert.equal(resolveSearchIntent(state, alice, "note", []), null);
   assert.equal(searchIntent(alice, workspacePages[0]), null);
+});
+
+test("bounded search ranks preserve exact legacy ordering, ties, accents and page aliases", () => {
+  const normalize = value => value.normalize("NFKC").toLowerCase().trim();
+  function reference(query, records) {
+    const term = normalize(query);
+    if (!term) return workspacePages;
+    const words = term.split(/\s+/);
+    return [...workspacePages, ...records].flatMap((item, index) => {
+      const label = normalize(item.label), keywords = normalize(item.keywords || "");
+      if (!words.every(word => label.includes(word) || keywords.includes(word))) return [];
+      const score = label === term ? 0 : label.startsWith(term) ? 1 : label.includes(term) ? 2 :
+        words.every(word => label.includes(word)) ? 3 : 4;
+      return [{ item, score, index }];
+    }).sort((a, b) => a.score - b.score || a.index - b.index).slice(0, 18).map(entry => entry.item);
+  }
+  const records = [
+    ...indexStudyRecords("task", Array.from({ length: 90 }, (_, i) => ({ _id: "p" + i, title: "Math " + i }))),
+    ...indexStudyRecords("note", Array.from({ length: 40 }, (_, i) => ({ _id: "n" + i, title: "Review math" }))),
+    ...indexStudyRecords("deck", Array.from({ length: 25 }, (_, i) => ({ _id: "d" + i, name: "Math" }))),
+    ...indexStudyRecords("subject", [{ _id: "late", name: "Math" }, { _id: "accent", name: "Café" }]),
+  ];
+  const index = createWorkspaceSearchIndex(records);
+  for (const query of ["", "math", "m", "Ｍａｔｈ", "Math 8", "math note", "review math", "cafe\u0301", "pomodoro", "unknown", "math   deck", "rank"]) {
+    assert.deepEqual(index.match(query), reference(query, records), query);
+  }
+  const replacement = createWorkspaceSearchIndex(indexStudyRecords("note", [{ _id: "new", title: "New title" }]));
+  assert.deepEqual(replacement.match("math"), []);
+  assert.equal(replacement.match("new title")[0].id, "new");
 });
