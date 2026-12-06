@@ -33,6 +33,7 @@ const budgets = [
   ["Landing", ["index.html", "src/pages/Landing.jsx"], 165],
   ["Dashboard", [...base, "src/pages/Dashboard.jsx"], 200],
   ["Tasks", [...base, "src/pages/Tasks.jsx"], 220],
+  ["Flashcards", [...base, "src/pages/Flashcards.jsx"], 203],
   ["Notes", [...base, "src/pages/Notes.jsx"], 210],
   ["Settings", [...base, "src/pages/Settings.jsx"], 240],
   ["Focus / Study Rooms", [...base, "src/pages/StudyRooms.jsx"], 240],
@@ -43,10 +44,14 @@ for (const [label, entries, maxKiB] of budgets) {
   console.log(label + ": " + kib.toFixed(1) + " KiB gzip / " + maxKiB + " KiB budget");
   assert(kib <= maxKiB, label + " exceeds the cold-route asset budget");
   assert(!result.visited.has("src/services/guestMigration.js"), label + " unnecessarily includes guest upload code");
+  assert(!result.visited.has("src/services/japaneseDecks.js"), label + " unnecessarily includes optional Japanese starter cards");
   assert(!result.visited.has(tour), label + " unnecessarily includes onboarding");
+  assert(!result.visited.has("src/components/WorkspaceSearch.jsx"), label + " unnecessarily includes workspace search");
+  assert(!result.visited.has("src/components/mobile/MobileMoreSheet.jsx"), label + " unnecessarily includes the mobile More sheet");
   assert(!result.visited.has("src/components/RichNoteEditor.jsx"), label + " unnecessarily includes the rich editor");
 }
 assert(manifest["src/services/guestMigration.js"]?.isDynamicEntry, "Guest uploads must remain a lazy module");
+assert(manifest["src/services/japaneseDecks.js"]?.isDynamicEntry, "Starter cards must remain a lazy module");
 assert(manifest[tour]?.isDynamicEntry, "Onboarding must remain a lazy module");
 const shellCss = manifest[shell].css || [];
 const rawCss = shellCss.reduce((total, file) => total + readFileSync(new URL(file, dist)).length, 0);

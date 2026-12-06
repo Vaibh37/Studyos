@@ -11,6 +11,38 @@ const Subject = require("../models/Subject");
 const LeaderboardProfile = require("../models/LeaderboardProfile");
 const { findMissingLeaderboardUserIds } = require("../utils/leaderboardAccountVerification");
 
+const { calculateLeaderboardScore } = require("../utils/leaderboardScore");
+
+test("ranking day buckets preserve UTC boundaries, legacy date fallback and capped task encounter order", () => {
+  const referenceDate = new Date("2026-12-06T12:00:00.000Z");
+  const sessions = [
+    { startedAt: "2026-11-29T23:59:59.999Z", durationSeconds: 10800 },
+    { startedAt: new Date("2026-11-30T00:00:00.000Z"), durationSeconds: 10800 },
+    { endedAt: "2026-11-30T20:00:00-03:00", durationSeconds: 10800 },
+    { createdAt: Date.parse("2026-11-30T23:59:59Z"), durationSeconds: 600 },
+    { startedAt: "2026-12-01T00:00:00Z", durationSeconds: 3600 },
+    { startedAt: referenceDate, durationSeconds: 60 },
+    { startedAt: "2026-12-06T12:00:00.001Z", durationSeconds: 10800 },
+    { startedAt: "invalid", durationSeconds: 10800 },
+  ];
+  const day = "2026-11-30T12:00:00Z";
+  const tasks = [
+    // Four high-priority tasks award 88 XP, the fifth low-priority
+    // task partially awards 12, and the sixth must not increment count.
+    ...Array.from({ length: 4 }, () => ({ completed: true, completedAt: day, scoredPriority: "high", priority: "low" })),
+    ...Array.from({ length: 2 }, () => ({ completed: true, completedAt: day, priority: "low" })),
+    { completed: true, completedAt: day, firstCompletedAt: "2026-11-29T23:59:59Z", priority: "high" },
+    { completed: true, completedAt: "2026-12-01T00:00:00Z", priority: "high" },
+    { completed: true, completedAt: "2026-12-06T12:00:00.001Z", priority: "high" },
+    { completed: false, completedAt: day, priority: "high" },
+  ];
+  assert.deepEqual(calculateLeaderboardScore({ sessions, tasks, referenceDate }), {
+    score: 526, focusXp: 421, taskXp: 105, focusMinutes: 421,
+    completedTasks: 6, periodDays: 7,
+    periodStart: new Date("2026-11-30T00:00:00Z"),
+  });
+});
+
 const verifiedUsers = ids => ({ users: ids.map(({ uid }) => ({ uid })), notFound: [] });
 
 test("leaderboard account lookups overlap in bounded batches and verify every UID", async () => {

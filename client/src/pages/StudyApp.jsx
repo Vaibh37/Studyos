@@ -45,6 +45,13 @@ import {
 } from "../services/guestMigrationData";
 
 const PersistentFocus = lazy(() => loadWorkspacePage("study-rooms"));
+const WorkspaceSearch = lazy(() => loadModuleWithDeadline(() => import("../components/WorkspaceSearch")));
+function SearchLoading({ onClose, failed = false }) {
+  return <div className="delete-modal-overlay"><DialogSurface className="settings-v2-modal" aria-label="Workspace search" onDismiss={onClose}>
+    <p role="status">{failed ? "Search couldn't load. Reload and try again." : "Opening workspace search…"}</p>
+    <button type="button" className="settings-v2-secondary-button" onClick={onClose}>Close</button>
+  </DialogSurface></div>;
+}
 const WorkspaceOnboarding = lazy(() => loadModuleWithDeadline(() => import("../components/WorkspaceOnboarding")));
 
 // A separate lifetime from the route error boundary: room presence and audio
@@ -305,6 +312,19 @@ function StudyApp() {
   const [migrationChecked, setMigrationChecked] = useState(isGuest);
   const autoTourAllowed = useRef(true);
   const [tourOpen, setTourOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  useEffect(() => {
+    function keyDown(event) {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k" &&
+          !event.defaultPrevented && !document.querySelector('[aria-modal="true"], dialog[open]')) {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    }
+    document.addEventListener("keydown", keyDown);
+    return () => document.removeEventListener("keydown", keyDown);
+  }, []);
+  useEffect(() => { setSearchOpen(false); }, [isGuest, firebaseUser]);
 
   useEffect(() => {
     if (routePage && routePage !== "dashboard") {
@@ -803,6 +823,7 @@ function StudyApp() {
         />
 
         <Sidebar
+          onSearch={() => { setSidebarOpen(false); setSearchOpen(true); }}
           isOpen={
             sidebarOpen
           }
@@ -870,6 +891,7 @@ function StudyApp() {
         </div>
 
         <MobileBottomNav
+          onSearch={() => setSearchOpen(true)}
           onMore={() =>
             setSidebarOpen(
               true
@@ -878,6 +900,14 @@ function StudyApp() {
         />
 
       </div>
+
+      {searchOpen && !tourOpen && !showGuestMigration && (
+        <RecoveryBoundary scope="route" fallback={() => <SearchLoading failed onClose={() => setSearchOpen(false)} />}>
+          <Suspense fallback={<SearchLoading onClose={() => setSearchOpen(false)} />}>
+            <WorkspaceSearch key={tourKey} guest={isGuest} user={firebaseUser} onClose={() => setSearchOpen(false)} />
+          </Suspense>
+        </RecoveryBoundary>
+      )}
 
       {tourOpen && !showGuestMigration && (
         <RecoveryBoundary scope="route">

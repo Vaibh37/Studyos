@@ -20,7 +20,7 @@ export function reuseSelectPosition(previous, next) {
     previous.width === next.width && previous.maxHeight === next.maxHeight ? previous : next;
 }
 
-// The menu is fixed and portaled to the body: its own scrolling cannot move
+// The select/date/time popup is fixed and portaled to the body: its own scrolling cannot move
 // the trigger. Other scroll/resize events may move it; sample once per frame.
 export function watchSelectPosition(win, getMenu, updatePosition) {
   let frame = null;

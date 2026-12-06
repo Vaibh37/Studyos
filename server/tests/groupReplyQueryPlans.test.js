@@ -4,6 +4,56 @@ const { Types } = require("mongoose");
 const { socialDB } = require("../config/socialDb");
 const GroupMessage = require("../models/social/GroupMessage");
 
+const { mongo: { BSON } } = require("mongoose");
+const { buildReplySnapshot } = require("../utils/groupMessageReply");
+
+function richMessage(groupId = new Types.ObjectId()) {
+  return {
+    _id: new Types.ObjectId(), groupId, userId: "author", displayName: "Author",
+    message: "Synthetic source", isUnsent: false, deletedFor: ["hidden-user"],
+    attachments: [{ fileName: "example.pdf", storageKey: "synthetic-key" }, {}],
+    reactions: Array.from({ length: 400 }, (_, i) => ({
+      emoji: "👍", userId: "synthetic-" + i, displayName: "Student " + i,
+      picture: "https://example.invalid/" + "x".repeat(200), reactedAt: new Date(0),
+    })),
+    replyTo: { messageId: new Types.ObjectId(), message: "Nested reply", userId: "other" },
+  };
+}
+
+test("reply preview reads only required fields while preserving authorization and legacy attachment counts", async () => {
+  const row = richMessage();
+  const oldFindOne = GroupMessage.findOne;
+  let projection;
+  GroupMessage.findOne = filter => {
+    assert.equal(filter._id, String(row._id));
+    assert.equal(filter.groupId, row.groupId);
+    return {
+      select(fields) { projection = fields; return this; },
+      async lean() { return Object.fromEntries(Object.keys(projection).filter(key => Object.hasOwn(row,key)).map(key => [key,row[key]])); },
+    };
+  };
+  const request = { groupId: row.groupId, userId: "reader", replyToMessageId: String(row._id) };
+  try {
+    const preview = await buildReplySnapshot(request);
+    assert.deepEqual(preview, {
+      messageId: row._id, userId: "author", displayName: "Author", message: row.message,
+      attachmentCount: 2, firstAttachmentName: "example.pdf",
+    });
+    assert.deepEqual(Object.keys(projection).sort(),
+      ["_id","userId","displayName","message","deletedFor","isUnsent","attachments"].sort());
+    const before = BSON.calculateObjectSize(row);
+    const after = BSON.calculateObjectSize(Object.fromEntries(Object.keys(projection).map(key => [key,row[key]])));
+    assert(after < before / 100);
+    console.info(`Synthetic source BSON: ${before} -> ${after} bytes (projection model; not network bytes)`);
+    await assert.rejects(buildReplySnapshot({ ...request, userId: "hidden-user" }), /message you deleted/);
+    row.isUnsent = true;
+    await assert.rejects(buildReplySnapshot(request), /unsent message/);
+    row.isUnsent = false;
+    delete row.attachments;
+    assert.deepEqual(await buildReplySnapshot(request), { ...preview, attachmentCount: 0, firstAttachmentName: null });
+  } finally { GroupMessage.findOne = oldFindOne; }
+});
+
 const replyIndexes = new Set(["group_message_reply_source", "group_message_reply_author"]);
 
 test("reply snapshot indexes bound unsend and account deletion scans without changing cleanup scope", async () => {
@@ -45,7 +95,7 @@ test("reply snapshot indexes bound unsend and account deletion scans without cha
   }
 
   try {
-    await socialDB.openUri(uri, { autoIndex: false, autoCreate: false });
+    await socialDB.openUri(uri, { autoIndex: false, autoCreate: false, monitorCommands: true });
     opened = true;
     await GroupMessage.createCollection();
     const records = [];
@@ -101,6 +151,35 @@ test("reply snapshot indexes bound unsend and account deletion scans without cha
     assert.equal(await GroupMessage.collection.countDocuments(deletionFilter), 0);
     assert.equal(await GroupMessage.collection.countDocuments({ "replyTo.message": "Keep this" }), groupIds.length);
     assert.equal(await GroupMessage.collection.countDocuments({}), records.length);
+
+    // Use the real driver command, including legacy attachment subdocuments,
+    // to verify projection and size reduction without touching production.
+    const row = richMessage(groupIds[0]);
+    await GroupMessage.collection.insertOne(row);
+    const full = await GroupMessage.collection.findOne({ _id: row._id });
+    const request = { groupId: row.groupId, userId: "reader", replyToMessageId: String(row._id) };
+    const client = socialDB.getClient();
+    const replies = [];
+    const succeeded = event => {
+      if (event.commandName === "find") replies.push(event.reply.cursor.firstBatch[0]);
+    };
+    client.on("commandSucceeded", succeeded);
+    let preview;
+    try { preview = await buildReplySnapshot(request); }
+    finally { client.off("commandSucceeded", succeeded); }
+    assert.deepEqual(preview, {
+      messageId: row._id, userId: "author", displayName: "Author", message: row.message,
+      attachmentCount: 2, firstAttachmentName: "example.pdf",
+    });
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].reactions, undefined);
+    assert.equal(replies[0].replyTo, undefined);
+    assert(BSON.calculateObjectSize(replies[0]) < BSON.calculateObjectSize(full) / 100);
+    await assert.rejects(buildReplySnapshot({ ...request, userId: "hidden-user" }), /message you deleted/);
+    await assert.rejects(buildReplySnapshot({ ...request, groupId: groupIds[1] }), /not found/);
+    await GroupMessage.collection.updateOne({ _id: row._id }, { $set: { isUnsent: true } });
+    await assert.rejects(buildReplySnapshot(request), /unsent message/);
+
   } finally {
     if (opened) {
       await socialDB.dropDatabase();

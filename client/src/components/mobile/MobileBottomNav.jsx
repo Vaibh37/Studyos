@@ -1,5 +1,5 @@
 import { preloadWorkspacePath } from "../../services/routePreload";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router";
 import {
   CheckSquare,
@@ -8,8 +8,10 @@ import {
   Timer,
   Trophy,
 } from "../icons";
-import MobileMoreSheet, { moreItems } from "./MobileMoreSheet";
-import "../../styles/mobile/mobile-more.css";
+import { moreItems } from "./moreItems";
+import RecoveryBoundary from "../RecoveryBoundary";
+import { loadModuleWithDeadline } from "../../services/deadline";
+const MobileMoreSheet = lazy(() => loadModuleWithDeadline(() => import("./MobileMoreSheet")));
 
 const navItems = [
   { label: "Home", to: "/app/dashboard", icon: LayoutDashboard },
@@ -18,7 +20,7 @@ const navItems = [
   { label: "Rank", to: "/app/leaderboard", icon: Trophy },
 ];
 
-export default function MobileBottomNav() {
+export default function MobileBottomNav({ onSearch }) {
   const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -67,7 +69,7 @@ export default function MobileBottomNav() {
           <button
             type="button"
             className={`mobile-bottom-nav-item${moreOpen || moreActive ? " is-active" : ""}`}
-            onClick={() => setMoreOpen(true)}
+            onClick={() => setMoreOpen(value => !value)}
             aria-label="More navigation"
             aria-haspopup="dialog"
             aria-controls={moreOpen ? "mobile-more-sheet" : undefined}
@@ -81,7 +83,9 @@ export default function MobileBottomNav() {
           </button>
         </div>
       </nav>
-      {moreOpen && <MobileMoreSheet onClose={() => setMoreOpen(false)} />}
+      {moreOpen && <RecoveryBoundary scope="route" fallback={() => <p role="alert" style={{ position: "fixed", bottom: 85, right: 12, padding: 12, background: "var(--color-surface)", zIndex: 81 }}>Menu unavailable. Reload to try again.</p>}>
+        <Suspense fallback={null}><MobileMoreSheet onClose={() => setMoreOpen(false)} onSearch={() => { setMoreOpen(false); onSearch?.(); }} /></Suspense>
+      </RecoveryBoundary>}
     </>
   );
 }

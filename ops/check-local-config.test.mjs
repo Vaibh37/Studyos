@@ -80,3 +80,32 @@ test("rejects invalid database names, URLs and ports; detects Vite override file
   const found = inspectLocalConfig(root);
   for (const name of ["MONGO_URI", "PORT", "FRONTEND_URL", "overrides"]) assert.ok(found.some((i) => i.name === name));
 });
+
+test("rejects same direct database with implicit default port or reordered seed list", (t) => {
+  for (const [core, social] of [
+    ["mongodb://localhost/demo", "mongodb://127.0.0.1:27017/demo"],
+    ["mongodb://mongo-a:27017,mongo-b/demo", "mongodb://MONGO-B:27017,mongo-a/demo"],
+    ["mongodb://[::1]/demo", "mongodb://[::1]:27017/demo"],
+  ]) {
+    const root = fixture(t, browser, { ...backend, MONGO_URI: core, MONGO_SOCIAL_URI: social });
+    assert.ok(inspectLocalConfig(root).some(i => i.name === "MONGO_SOCIAL_URI" && i.level === "error"));
+  }
+});
+
+test("different direct ports are not treated as identical", (t) => {
+  const root = fixture(t, browser, {
+    ...backend, MONGO_URI: "mongodb://localhost/demo", MONGO_SOCIAL_URI: "mongodb://localhost:27018/demo",
+  });
+  assert.deepEqual(inspectLocalConfig(root), []);
+});
+
+test("direct versus SRV names are possible aliases rather than confirmed identical targets", (t) => {
+  const root = fixture(t, browser, {
+    ...backend, MONGO_URI: "mongodb+srv://cluster.example.invalid/demo",
+    MONGO_SOCIAL_URI: "mongodb://cluster.example.invalid/demo",
+  });
+  const issues = inspectLocalConfig(root);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].level, "warning");
+  assert.equal(issues[0].name, "MONGO_SOCIAL_URI");
+});
