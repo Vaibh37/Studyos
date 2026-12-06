@@ -114,10 +114,11 @@ const getMembership =
     groupId,
     userId
   ) => {
+    // All callers check existence; only message send uses profile fields.
     return GroupMember.findOne({
       groupId,
       userId,
-    });
+    }).select({ _id: 0, displayName: 1, picture: 1 }).lean();
   };
 
 
