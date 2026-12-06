@@ -28,6 +28,10 @@ function Hero() {
             <a className="marketing-button marketing-button-secondary marketing-button-large" href="#features">
               Explore features
             </a>
+
+            <a className="marketing-button marketing-button-secondary marketing-button-large" href="/comeback">
+              Free exam planner →
+            </a>
           </div>
         </div>
 

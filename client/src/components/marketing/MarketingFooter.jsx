@@ -11,6 +11,7 @@ const columns = [
     links: [
       ["Overview", "/#overview"],
       ["Study Planner", "/study-planner"],
+      ["Academic Comeback Calculator", "/comeback"],
       ["Focus Timer", "/focus-timer"],
       ["Study Rooms", "/help#study-rooms"],
       ["Study Groups", "/study-groups"],

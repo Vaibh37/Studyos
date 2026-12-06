@@ -7,7 +7,7 @@
 An open-source study workspace for organizing your work, building consistent
 study habits, and focusing alongside other learners.
 
-[Open StudyOS](https://studyos37.space) · [Help Center](https://studyos37.space/help) · [Changelog](https://studyos37.space/changelog) · [System Status](https://studyos37.space/status)
+[Open StudyOS](https://studyos37.space) · [Free Exam Planner](https://studyos37.space/comeback) · [Help Center](https://studyos37.space/help) · [Changelog](https://studyos37.space/changelog) · [System Status](https://studyos37.space/status)
 
 [![Latest release](https://img.shields.io/github/v/release/Vaibh37/Studyos?style=flat-square&label=release)](https://github.com/Vaibh37/Studyos/releases)
 [![Security checks](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml/badge.svg?branch=main)](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml)
@@ -44,6 +44,15 @@ not a new version of the entire application.
 - [Engineering and reliability](#engineering-and-reliability)
 - [Local development](#local-development)
 - [Operations and documentation](#operations-and-documentation)
+
+## Free Academic Comeback Calculator
+
+[Make a study plan](https://studyos37.space/comeback) without creating an account.
+Enter an exam date, available daily focus hours and remaining topics to build a
+day-by-day schedule with revision time when capacity allows. Plans are calculated
+locally in the browser and can be copied or downloaded. The optional share card
+contains only study days and planned hours, not syllabus content or exam dates.
+This is an equal-topic planning estimate, not a grade prediction.
 
 ## Workspace
 
