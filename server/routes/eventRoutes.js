@@ -215,12 +215,12 @@ router.put(
       // Retain compatibility with older clients while incrementing the
       // revision on every write. A conditional save must match both owner and
       // the form's initial revision in the same atomic database operation.
-      const owner = { _id: id, userId: req.user.uid };
+      const owner = { _id: { $eq: id }, userId: req.user.uid };
       const filter = { ...owner };
       if (expectedRevision === 0) {
         filter.$or = [{ __v: 0 }, { __v: { $exists: false } }];
       } else if (expectedRevision !== undefined) {
-        filter.__v = expectedRevision;
+        filter.__v = { $eq: expectedRevision };
       }
       const event = await Event.findOneAndUpdate(
         filter,

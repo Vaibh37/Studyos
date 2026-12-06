@@ -7,7 +7,7 @@
 An open-source study workspace for organizing your work, building consistent
 study habits, and focusing alongside other learners.
 
-[Open StudyOS](https://studyos37.space) · [Help Center](https://studyos37.space/help) · [Changelog](https://studyos37.space/changelog) · [System Status](https://studyos37.space/status)
+[Open StudyOS](https://studyos37.space) · [Free Exam Planner](https://studyos37.space/comeback) · [Help Center](https://studyos37.space/help) · [Changelog](https://studyos37.space/changelog) · [System Status](https://studyos37.space/status)
 
 [![Latest release](https://img.shields.io/github/v/release/Vaibh37/Studyos?style=flat-square&label=release)](https://github.com/Vaibh37/Studyos/releases)
 [![Security checks](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml/badge.svg?branch=main)](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml)
@@ -45,6 +45,15 @@ not a new version of the entire application.
 - [Local development](#local-development)
 - [Operations and documentation](#operations-and-documentation)
 
+## Free Academic Comeback Calculator
+
+[Make a study plan](https://studyos37.space/comeback) without creating an account.
+Enter an exam date, available daily focus hours and remaining topics to build a
+day-by-day schedule with revision time when capacity allows. Plans are calculated
+locally in the browser and can be copied or downloaded. The optional share card
+contains only study days and planned hours, not syllabus content or exam dates.
+This is an equal-topic planning estimate, not a grade prediction.
+
 ## Workspace
 
 | Feature | What you can do |
@@ -52,7 +61,7 @@ not a new version of the entire application.
 | Dashboard | See daily focus, weekly activity, XP, streaks, pending tasks and upcoming events. |
 | Tasks | Create, prioritize, filter and complete assignments; set subject links and deadlines. |
 | Subjects | Organize tasks and notes by color-coded subject and review subject-level study metrics. |
-| Notes | Write rich-text and Markdown notes with TipTap, pinned notes, search, filters, sorting and draft recovery. |
+| Notes | Write rich-text and Markdown notes, read/search local PDFs, capture passages with page citations, pin, filter and recover drafts. |
 | Calendar | Manage events and task deadlines, and review study sessions by date. |
 | Flashcards | Create private decks, import tab-separated cards and review with scheduled spaced repetition. |
 | Progress | Explore study history, focus duration, completed tasks, daily/weekly activity and subject breakdowns. |
@@ -64,6 +73,12 @@ themes (including Coffee, Cloud, Rain and Stargaze), responsive mobile navigatio
 keyboard-accessible controls and reduced-motion support.
 
 [Browse repository screenshots](docs/screenshots) or [explore the live workspace](https://studyos37.space).
+
+### Document study
+
+Open a PDF from Notes, select passages, and save an ordinary reading note with
+clickable citations. Remember an original PDF on a trusted browser to reopen
+its exact cited pages. [Document study details](docs/DOCUMENT-STUDY.md).
 
 ### Flashcards
 

@@ -103,3 +103,103 @@ test("API request limits reject malformed, oversized and dangerous payloads clea
     if (server.listening) await new Promise(resolve => server.close(resolve));
   }
 });
+
+// Exercise actual route handlers without the outer API firewall: equality
+// predicates and type checks remain safe even in a separately mounted router.
+test("request-derived MongoDB selectors remain literal and owner-scoped", async t => {
+  const Module = require("node:module");
+  const { rateLimit } = require("express-rate-limit");
+  const mongoose = require("mongoose");
+  const Task = require("../models/Task");
+  const Event = require("../models/Event");
+  const Subject = require("../models/Subject");
+  const StudySession = require("../models/StudySession");
+  const FlashcardDeck = require("../models/FlashcardDeck");
+  const uid = "query-safety-fixture";
+  const id = "507f1f77bcf86cd799439011";
+  const originalLoad = Module._load;
+  Module._load = function(request, parent, isMain) {
+    if (request === "../middleware/firebaseAuth" &&
+        /(?:task|event|studySession|flashcard)Routes\.js$/.test(parent?.filename || "")) {
+      return (req, res, next) => { req.user = { uid }; next(); };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  const app = express();
+  app.use(rateLimit({ windowMs: 60_000, limit: 240 }));
+  app.use(express.json());
+  try {
+    app.use("/tasks", require("../routes/taskRoutes"));
+    app.use("/events", require("../routes/eventRoutes"));
+    app.use("/sessions", require("../routes/studySessionRoutes"));
+    app.use("/flashcards", require("../routes/flashcardRoutes"));
+  } finally { Module._load = originalLoad; }
+  const taskFilters = [];
+  const originalTaskFind = Task.find;
+  t.mock.method(Task, "find", filter => {
+    taskFilters.push(originalTaskFind.call(Task, filter).cast());
+    return { sort: async () => [] };
+  });
+  const eventFilters = [];
+  const originalEventUpdate = Event.findOneAndUpdate;
+  t.mock.method(Event, "findOneAndUpdate", (filter, update, options) => {
+    eventFilters.push(originalEventUpdate.call(Event, filter, update, options).cast());
+    return Promise.resolve({ _id: id, title: update.$set.title });
+  });
+  const subjectFilters = [];
+  const originalSubjectFind = Subject.findOne;
+  t.mock.method(Subject, "findOne", filter => {
+    subjectFilters.push(originalSubjectFind.call(Subject, filter).cast());
+    return { select: () => ({ lean: async () => null }) };
+  });
+  t.mock.method(StudySession, "create", async values => values);
+  const deckFilters = [];
+  const originalDeckFind = FlashcardDeck.findOne;
+  t.mock.method(FlashcardDeck, "findOne", filter => {
+    deckFilters.push(originalDeckFind.call(FlashcardDeck, filter).cast());
+    return { lean: async () => ({ deckId: "deck-one", name: "Existing", cards: [], revision: 0 }) };
+  });
+
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const call = async (path, method = "GET", payload) => {
+    const reply = await fetch("http://127.0.0.1:" + server.address().port + path, {
+      method, headers: payload === undefined ? {} : { "Content-Type": "application/json" },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+    return { status: reply.status, body: await reply.json() };
+  };
+  try {
+    assert.equal((await call("/tasks?subjectId=" + id + "&priority=medium&search=" + encodeURIComponent(".*"))).status, 200);
+    assert.deepEqual(taskFilters[0], {
+      userId: uid, subjectId: { $eq: new mongoose.Types.ObjectId(id) },
+      priority: { $eq: "medium" }, title: { $regex: /\.\*/i },
+    });
+    assert.equal(taskFilters[0].title.$regex.test("ordinary title"), false);
+    assert.equal(taskFilters[0].title.$regex.test("literal .* title"), true);
+    assert.equal((await call("/tasks?subjectId=" + id + "&subjectId=" + id)).status, 400);
+    assert.equal((await call("/tasks?subjectId=" + encodeURIComponent('{"$ne":null}'))).status, 400);
+    assert.equal(taskFilters.length, 1);
+
+    assert.equal((await call("/events/" + id, "PUT", { title: "Valid", expectedRevision: 2 })).status, 200);
+    assert.deepEqual(eventFilters[0], { _id: { $eq: new mongoose.Types.ObjectId(id) }, userId: uid, __v: { $eq: 2 } });
+    assert.equal((await call("/events/" + id, "PUT", { title: "Invalid", expectedRevision: { $ne: 2 } })).status, 400);
+    assert.equal(eventFilters.length, 1);
+
+    const end = Date.now();
+    const session = { plannedMinutes: 3, durationSeconds: 60,
+      startedAt: new Date(end - 60_000).toISOString(), endedAt: new Date(end).toISOString() };
+    assert.equal((await call("/sessions", "POST", { ...session, subjectId: id })).status, 201);
+    assert.deepEqual(subjectFilters[0], { _id: { $eq: new mongoose.Types.ObjectId(id) }, userId: uid });
+    assert.equal((await call("/sessions", "POST", { ...session, subjectId: { $ne: null } })).status, 400);
+    assert.equal(subjectFilters.length, 1);
+
+    assert.equal((await call("/flashcards", "POST", { _id: "deck-one", name: "Deck", userId: "other" })).status, 200);
+    assert.deepEqual(deckFilters[0], { userId: uid, deckId: { $eq: "deck-one" } });
+    assert.equal((await call("/flashcards", "POST", { _id: { $ne: "" }, name: "Invalid" })).status, 400);
+    assert.equal(deckFilters.length, 1);
+  } finally {
+    server.closeAllConnections();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  }
+});

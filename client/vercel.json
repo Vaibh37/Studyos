@@ -60,6 +60,14 @@
   ],
   "rewrites": [
     {
+      "source": "/comeback",
+      "destination": "/seo/comeback.html"
+    },
+    {
+      "source": "/comeback/",
+      "destination": "/seo/comeback.html"
+    },
+    {
       "source": "/study-planner",
       "destination": "/seo/study-planner.html"
     },

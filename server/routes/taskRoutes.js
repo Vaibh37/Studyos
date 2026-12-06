@@ -5,6 +5,8 @@ const mongoose = require("mongoose");
 const Task = require("../models/Task");
 const { parseLiteralSearch } = require("../utils/literalSearch");
 const Subject = require("../models/Subject");
+const { examPlanWriteLimiter } = require("../middleware/rateLimiters");
+const { validDay, validPlanId, parseExamPlan, parseExamBatch, examTaskId } = require("../utils/examPlan");
 
 const firebaseAuth = require(
   "../middleware/firebaseAuth"
@@ -120,8 +122,7 @@ router.get(
           priority
         )
       ) {
-        filter.priority =
-          priority;
+        filter.priority = { $eq: priority };
       }
 
       // =====================================
@@ -130,9 +131,8 @@ router.get(
 
       if (subjectId) {
         if (
-          !mongoose.Types.ObjectId.isValid(
-            subjectId
-          )
+          typeof subjectId !== "string" ||
+          !mongoose.Types.ObjectId.isValid(subjectId)
         ) {
           return res
             .status(400)
@@ -142,8 +142,7 @@ router.get(
             });
         }
 
-        filter.subjectId =
-          subjectId;
+        filter.subjectId = { $eq: subjectId };
       }
 
       // =====================================
@@ -158,7 +157,8 @@ router.get(
       }
 
       if (searchPattern) {
-        filter.title = searchPattern;
+        // Only the bounded, escaped literal expression may reach $regex.
+        filter.title = { $regex: searchPattern };
       }
 
       const tasks =
@@ -183,6 +183,101 @@ router.get(
     }
   }
 );
+
+// Create a complete, bounded plan without overwriting existing tasks on a
+// retry. The deterministic IDs are owner-scoped; normal task edits never
+// regenerate or replace the user's work.
+router.post("/exam-plan", examPlanWriteLimiter, async (req, res) => {
+  try {
+    const items = parseExamBatch(req.body);
+    if (!items) return res.status(400).json({ message: "Invalid exam plan or schedule." });
+    const uid = req.user.uid;
+    const subjectId = req.body.subjectId;
+    let subject = null;
+    if (subjectId != null && subjectId !== "") {
+      if (typeof subjectId !== "string" || !mongoose.isObjectIdOrHexString(subjectId)) {
+        return res.status(400).json({ message: "Invalid subject ID." });
+      }
+      subject = await Subject.findOne({ _id: subjectId, userId: uid });
+      if (!subject) return res.status(404).json({ message: "Subject not found." });
+    }
+    const ids = items.map(row => examTaskId(uid, row.examPlan.planId, row.examPlan.item));
+    const existing = await Task.find({ _id: { $in: ids }, userId: uid }).lean();
+    const byId = new Map(existing.map(row => [String(row._id), row]));
+    // Reject reuse of a plan item key for different content.
+    for (let i = 0; i < items.length; i++) {
+      const old = byId.get(ids[i]);
+      if (old && Object.keys(items[i].examPlan).some(k => old.examPlan?.[k] !== items[i].examPlan[k])) {
+        return res.status(409).json({ message: "This plan ID already contains different work." });
+      }
+    }
+    const now = new Date();
+    try {
+      await Task.bulkWrite(items.map((row, i) => ({
+        updateOne: {
+          filter: { _id: ids[i], userId: uid },
+          update: { $setOnInsert: {
+            ...row, userId: uid, subjectId: subject?._id || null, subjectName: subject?.name || "",
+            priority: "medium", completed: false, completedAt: null, dueTime: "",
+            firstCompletedAt: null, scoredPriority: null, createdAt: now, updatedAt: now, __v: 0,
+          } },
+          upsert: true, timestamps: false,
+        },
+      })), { ordered: false });
+    } catch (error) {
+      // Concurrent identical retries can race on the primary key. Verify
+      // the committed result below; any missing item still requires retry.
+      if (error.code !== 11000) throw error;
+    }
+    const tasks = await Task.find({ _id: { $in: ids }, userId: uid }).lean();
+    const committed = new Map(tasks.map(row => [String(row._id), row]));
+    if (tasks.length !== items.length || items.some((row,i) =>
+      Object.keys(row.examPlan).some(k => committed.get(ids[i])?.examPlan?.[k] !== row.examPlan[k]))) {
+      return res.status(409).json({ message: "Plan save incomplete. Retry the same plan." });
+    }
+    return res.status(201).json({ tasks });
+  } catch (error) {
+    logError("EXAM PLAN CREATE ERROR:", error);
+    return res.status(500).json({ message: "Could not confirm plan save. Retry the same plan." });
+  }
+});
+
+// A recovery is a deliberate change of dates only, scoped to the user's
+// own pending plan. Version checks coexist with normal optimistic saves.
+router.patch("/exam-plan/:planId", examPlanWriteLimiter, async (req, res) => {
+  try {
+    const { planId } = req.params;
+    const { changes } = req.body || {};
+    if (!validPlanId(planId) || !Array.isArray(changes) || !changes.length || changes.length > 60 ||
+      changes.some(row => !row || typeof row.id !== "string" || !mongoose.isObjectIdOrHexString(row.id) ||
+        !validDay(row.dueDate) || typeof row.updatedAt !== "string" || !Number.isFinite(Date.parse(row.updatedAt)) ||
+        !Number.isSafeInteger(row.version) || row.version < 0) ||
+      new Set(changes.map(row => row.id)).size !== changes.length) {
+      return res.status(400).json({ message: "Invalid recovery changes." });
+    }
+    const uid = req.user.uid;
+    const filter = { userId: uid, "examPlan.planId": planId, completed: false };
+    const rows = await Task.find({ ...filter, _id: { $in: changes.map(row => row.id) } }).lean();
+    const byId = new Map(rows.map(row => [String(row._id), row]));
+    if (rows.length !== changes.length || changes.some(change => {
+      const row = byId.get(change.id);
+      return !row || row.__v !== change.version || row.updatedAt.toISOString() !== new Date(change.updatedAt).toISOString() || change.dueDate >= row.examPlan.examDate;
+    })) return res.status(409).json({ message: "The plan changed. Refresh before rescheduling." });
+    const result = await Task.bulkWrite(changes.map(change => ({
+      updateOne: {
+        filter: { ...filter, _id: change.id, __v: change.version, updatedAt: new Date(change.updatedAt) },
+        update: { $set: { dueDate: new Date(change.dueDate) }, $inc: { __v: 1 } },
+      }
+    })), { ordered: false });
+    if (result.matchedCount !== changes.length) {
+      return res.status(409).json({ message: "Some dates may have been updated. Refresh to see the current plan." });
+    }
+    return res.json({ updated: result.modifiedCount });
+  } catch (error) {
+    logError("EXAM PLAN RECOVERY ERROR:", error);
+    return res.status(500).json({ message: "Could not confirm rescheduling. Refresh before retrying." });
+  }
+});
 
 // =========================================================
 // CREATE TASK
@@ -333,8 +428,13 @@ router.post(
       // CREATE
       // =====================================
 
+      const examPlan = req.body.examPlan === undefined ? undefined : parseExamPlan(req.body.examPlan);
+      if (req.body.examPlan !== undefined && !examPlan) {
+        return res.status(400).json({ message: "Invalid exam plan metadata." });
+      }
       const task =
         await Task.create({
+          ...(examPlan ? { examPlan } : {}),
           userId:
             req.user.uid,
 

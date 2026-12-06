@@ -190,6 +190,17 @@ function Privacy() {
           optional audience analytics.
         </p>
         <p>
+          The PDF reader processes document files on your device. If you choose
+          to remember a PDF, an unencrypted copy and your last page are stored
+          in this browser, scoped to the active guest or signed-in workspace.
+          Remembered files stay here after sign-out; use only a trusted browser.
+          You can forget copies from the reader, clear site data, or use the
+          study-data/account deletion controls to remove this workspace's local
+          copies. Saving a reading note includes the document name, its file
+          fingerprint, cited page numbers, selected excerpts and your own notes.
+          Signed-in notes sync like other notes; the PDF itself does not.
+        </p>
+        <p>
           Google Analytics was previously used but is no longer loaded by
           StudyOS. Optional Vercel Web Analytics is disabled unless you enable it
           below. It measures visits to selected public informational pages and

@@ -21,7 +21,31 @@ export { getGuestDataSnapshot, getGuestDataCount, hasGuestData, clearGuestData }
 // MIGRATE GUEST DATA TO CURRENT SIGNED-IN ACCOUNT
 // =========================================================
 
-export const migrateGuestDataToAccount =
+// The IndexedDB workspace is shared by same-origin tabs, so the exclusive
+// transfer lock must be origin-scoped, not scoped to an account UID. Holding
+// it through uploads AND conditional cleanup prevents duplicate cloud copies.
+let migrationActive = false;
+const alreadyMoving = () => new Error("Guest data is already being moved in another window or tab. Wait for that transfer to finish before trying again.");
+
+export async function migrateGuestDataToAccount(options = {}) {
+  if (migrationActive) throw alreadyMoving();
+  migrationActive = true;
+  try {
+    const locks = globalThis.navigator?.locks;
+    if (locks?.request) {
+      return await locks.request("studyos-guest-migration", { mode: "exclusive", ifAvailable: true }, lock => {
+        if (!lock) throw alreadyMoving();
+        return migrateGuestData(options);
+      });
+    }
+    // Older browsers without Web Locks still reject same-tab double submits.
+    return await migrateGuestData(options);
+  } finally {
+    migrationActive = false;
+  }
+}
+
+const migrateGuestData =
   async ({
     user,
     clearAfterSuccess = true,
@@ -282,6 +306,7 @@ export const migrateGuestDataToAccount =
 
                 dueTime:
                   safeDueTime,
+                ...(task.examPlan ? { examPlan: task.examPlan } : {}),
               }),
           }
         );
