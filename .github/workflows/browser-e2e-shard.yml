@@ -33,6 +33,7 @@ jobs:
           cache-dependency-path: |
             client/package-lock.json
             server/package-lock.json
+            ops/ci-tools/package-lock.json
       - name: Install locked application dependencies
         run: |
           npm ci --prefix client
@@ -40,18 +41,18 @@ jobs:
       - name: Check frontend cold-route bundle budgets
         if: inputs.suite == 'authenticated'
         run: npm run build:budget --prefix client
-      - name: Install pinned test-only tools
+      - name: Install locked test-only tools
         run: |
-          npm install --prefix "$RUNNER_TEMP/studyos-e2e-tools" --no-audit --no-fund --save-exact playwright@1.57.0 firebase-tools@15.37.0
-          "$RUNNER_TEMP/studyos-e2e-tools/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          npm ci --prefix ops/ci-tools --no-audit --no-fund
+          ops/ci-tools/node_modules/.bin/playwright install --with-deps --only-shell chromium
       - name: Prepare frontend fonts and screenshots
         run: npm run prebuild --prefix client
       - name: Run browser journeys with the local Firebase emulator
         env:
-          PLAYWRIGHT_MODULE: ${{ runner.temp }}/studyos-e2e-tools/node_modules/playwright/index.mjs
+          PLAYWRIGHT_MODULE: ${{ github.workspace }}/ops/ci-tools/node_modules/playwright/index.mjs
           E2E_ARTIFACT_DIR: ${{ runner.temp }}/studyos-e2e-failures
         run: |
-          "$RUNNER_TEMP/studyos-e2e-tools/node_modules/.bin/firebase" emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/e2e/run.mjs"
+          ops/ci-tools/node_modules/.bin/firebase emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/e2e/run.mjs"
       - name: Keep screenshots from failed synthetic journeys
         if: failure()
         uses: actions/upload-artifact@v4
