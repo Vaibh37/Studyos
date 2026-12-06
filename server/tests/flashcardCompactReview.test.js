@@ -60,19 +60,41 @@ test("compact review retains owner and revision isolation, reads and writes one 
     assert.equal((await call(alice,path,"PATCH",review({$ne:"card-0"}))).status,400);
     assert.equal((await call(alice,path,"PATCH",review("card-0","bogus"))).status,400);
     const before = await call(alice,"/large");
-    const old = await call(alice,"/legacy","PATCH",review("card-251"));
-    assert.equal(old.status,200);
-    assert.equal(old.body.cards.length,500);
     // Observe the actual wire commands rather than just the HTTP projection.
     const commands=[], replies=[];
     const dbClient=mongoose.connection.getClient();
     const started=e=>{if(["find","findAndModify"].includes(e.commandName)) commands.push(e);};
     const succeeded=e=>{if(["find","findAndModify"].includes(e.commandName)) replies.push(e);};
-    dbClient.on("commandStarted",started);
-    dbClient.on("commandSucceeded",succeeded);
-    let compact;
-    try { compact=await call(alice,path,"PATCH",review("card-251")); }
-    finally { dbClient.off("commandStarted",started); dbClient.off("commandSucceeded",succeeded); }
+    async function observe(operation) {
+      commands.length = 0; replies.length = 0;
+      dbClient.on("commandStarted",started);
+      dbClient.on("commandSucceeded",succeeded);
+      try { return await operation(); }
+      finally { dbClient.off("commandStarted",started); dbClient.off("commandSucceeded",succeeded); }
+    }
+    const old = await observe(() => call(alice,"/legacy","PATCH",review("card-251")));
+    assert.equal(old.status,200);
+    assert.equal(old.body.cards.length,500);
+    assert.equal(commands.length,2);
+    assert.equal(replies.length,2);
+    const legacyRead = commands.find(e => e.commandName === "find").command;
+    const legacyWrite = commands.find(e => e.commandName === "findAndModify").command;
+    assert.deepEqual(legacyRead.projection.cards, {$elemMatch:{id:{$eq:"card-251"}}});
+    assert.equal(legacyWrite.query.userId,alice);
+    assert.equal(legacyWrite.query.revision,0);
+    assert.deepEqual(legacyWrite.query["cards.id"],{$eq:"card-251"});
+    assert.equal(legacyWrite.update.$set["cards.$"].id,"card-251");
+    assert(!Object.hasOwn(legacyWrite.update.$set,"cards"));
+    assert.equal(replies.find(e=>e.commandName==="find").reply.cursor.firstBatch[0].cards.length,1);
+    assert.equal(replies.find(e=>e.commandName==="findAndModify").reply.value.cards.length,500);
+    assert.deepEqual(old.body.cards,before.body.cards.map((value,i)=>i===251
+      ? reviewCard(value,"good",old.body.cards[i].lastReviewedAt) : value));
+    // Legacy errors retain existence/revision precedence, while compact
+    // malformed IDs still fail before querying.
+    assert.equal((await call(bob,"/legacy","PATCH",review({$ne:"card-0"}))).status,404);
+    assert.equal((await call(alice,"/legacy","PATCH",review({$ne:"card-0"}))).status,409);
+    assert.equal((await call(alice,"/legacy","PATCH",review({$ne:"card-0"},"good",1))).status,400);
+    const compact=await observe(()=>call(alice,path,"PATCH",review("card-251")));
     assert.equal(compact.status,200,JSON.stringify(compact.body));
     assert.equal(compact.cache,"no-store");
     assert.deepEqual(Object.keys(compact.body).sort(),["_id","card","revision","updatedAt","view"]);
@@ -112,10 +134,20 @@ test("compact review retains owner and revision isolation, reads and writes one 
     const final=await call(alice,"/large");
     assert.equal(final.body.revision,2);
     assert.equal(final.body.cards[0].reviews+final.body.cards[1].reviews,1);
-    const rename=await call(alice,path,"PATCH",{action:"rename",name:"Renamed",revision:2});
+    const rename=await observe(()=>call(alice,path,"PATCH",{action:"rename",name:"Renamed",revision:2}));
     assert.equal(rename.status,200);
     assert.equal(rename.body.cards.length,500);
     assert.equal(rename.body.name,"Renamed");
+    assert.deepEqual(rename.body.cards,final.body.cards);
+    assert.equal(rename.body.revision,3);
+    assert.equal(commands.length,2);
+    assert.deepEqual(commands.find(e=>e.commandName==="find").command.projection,{_id:0,revision:1});
+    const renameWrite=commands.find(e=>e.commandName==="findAndModify").command;
+    assert.equal(renameWrite.query.userId,alice);
+    assert.equal(renameWrite.query.revision,2);
+    assert.deepEqual(Object.keys(renameWrite.update.$set).sort(),["name","revision","updatedAt"]);
+    assert.equal(replies.find(e=>e.commandName==="find").reply.cursor.firstBatch[0].cards,undefined);
+    assert.equal(replies.find(e=>e.commandName==="findAndModify").reply.value.cards.length,500);
     // A stale delete must not erase newer edits/reviews, including another
     // account's deck with the same public identifier.
     const deletePath = (deck, overrides = {}) => "/" + deck._id + "?" + new URLSearchParams({

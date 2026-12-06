@@ -43,12 +43,16 @@ export function pageText(content) {
 }
 export function searchPage(text,query) {
   const flat=String(text||"").replace(/\s+/g," ").trim();
-  const q=String(query||"").replace(/\s+/g," ").trim().toLocaleLowerCase();
+  const q=String(query||"").replace(/\s+/g," ").trim();
   if (q.length<2 || q.length>120) return null;
-  const index=flat.toLocaleLowerCase().indexOf(q);
-  if(index<0)return null;
-  const start=Math.max(0,index-55), end=Math.min(flat.length,index+q.length+90);
-  return {before:(start?"…":"")+flat.slice(start,index),match:flat.slice(index,index+q.length),after:flat.slice(index+q.length,end)+(end<flat.length?"…":"")};
+  // Match directly in the original text: case conversions can expand a
+  // character (e.g. İ → i + combining dot) and shift every later offset.
+  // Escape regex metacharacters so even code/formulas remain literal queries.
+  const hit=new RegExp(q.replace(/[.*+?^$\{\}()|[\]\\]/g,"\\$&"),"iu").exec(flat);
+  if(!hit)return null;
+  const index=hit.index, matchEnd=index+hit[0].length;
+  const start=Math.max(0,index-55), end=Math.min(flat.length,matchEnd+90);
+  return {before:(start?"…":"")+flat.slice(start,index),match:hit[0],after:flat.slice(matchEnd,end)+(end<flat.length?"…":"")};
 }
 // Treat PDF text and file names as literal content inside Markdown. Never
 // interpret PDF URLs or markup as active links/images/HTML in a saved note.

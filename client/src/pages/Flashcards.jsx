@@ -5,7 +5,7 @@ import DialogSurface from "../components/DialogSurface";
 import { ArrowLeft, ArrowRight, Cards, CheckCircle2, Clock3, Pencil, Plus, RefreshCw, Search, Speaker, Trash2, Upload, X } from "../components/icons";
 import { WorkspaceSkeleton } from "../components/WorkspaceStates";
 import { createLocalId } from "../services/localDb";
-import { JAPANESE_PACKS } from "../services/japaneseDecks";
+import { JAPANESE_PACK_METADATA } from "../services/japaneseDeckMetadata";
 import { applyDeckAction, formatInterval, MAX_CARDS, RATINGS, reviewCard, reviewQueue, summarizeDeck } from "../services/flashcardCore.mjs";
 import { changeDeck, createDeck, deleteDeck, getDeck, listDecks, parseCardText } from "../services/flashcards";
 import { cardDisplayLabel, indexFlashcardSearch, searchFlashcards, nextDeckDisplayChange, nextLibraryDue, watchFlashcardClock, watchLibraryDue } from "../services/flashcardView";
@@ -13,7 +13,7 @@ import "../styles/flashcards.css";
 
 const blankCard = { front: "", back: "", reading: "", example: "" };
 const quickRatings = ["Again", "Hard", "Good", "Easy"];
-const packFor = deck => JAPANESE_PACKS.find(p => p.id === deck._id || `migrated-${p.id}` === deck._id);
+const packFor = deck => JAPANESE_PACK_METADATA.find(p => p.id === deck._id || `migrated-${p.id}` === deck._id);
 const nextTime = (timestamp, now) => timestamp ? formatInterval(Math.max(1, timestamp - now)) : null;
 const readyCount = stats => stats.new + stats.due;
 
@@ -171,7 +171,13 @@ function FlashcardsWorkspace({ guest, user }) {
   function closeDialog() { if (!locked.current) { setDialog(null); setError(""); } }
   function addStarter(pack) {
     void run(async () => {
-      const value = await createDeck(guest, { _id: pack.id, name: pack.name, language: "ja", cards: pack.cards });
+      const { JAPANESE_PACKS } = await import("../services/japaneseDecks");
+      // Navigation or an identity change may unmount the workspace while the
+      // optional chunk is downloading. Never begin a write from a stale view.
+      if (!mounted.current) return;
+      const starter = JAPANESE_PACKS.find(candidate => candidate.id === pack.id);
+      if (!starter) throw new Error("This starter deck is unavailable. Refresh and try again.");
+      const value = await createDeck(guest, { _id: starter.id, name: starter.name, language: "ja", cards: starter.cards });
       remember(value); setSearch(""); setSession(null); setStale(false); setStarterOpen(false);
     });
   }
@@ -275,7 +281,7 @@ function FlashcardsWorkspace({ guest, user }) {
   const cards = deck?.cards;
   const searchIndex = useMemo(() => showCardList ? indexFlashcardSearch(cards) : null, [cards, showCardList]);
   const visibleCards = useMemo(() => searchIndex ? searchFlashcards(searchIndex, search) : [], [searchIndex, search]);
-  const availablePacks = JAPANESE_PACKS.filter(p => !decks?.some(d => d._id === p.id));
+  const availablePacks = JAPANESE_PACK_METADATA.filter(p => !decks?.some(d => d._id === p.id));
   const dialogTitle = dialog && ({
     deck: "New deck", rename: "Rename deck", card: dialog.card ? "Edit card" : "Add card",
     import: "Import cards", "delete-deck": "Delete deck?", "delete-card": "Delete card?",
@@ -325,7 +331,7 @@ function FlashcardsWorkspace({ guest, user }) {
         <div className="fc-packs">{availablePacks.map(pack => <article className="fc-pack" key={pack.id}>
           <span className="fc-pack-mark" lang="ja">{pack.mark}</span>
           <div className="fc-pack-copy"><h3>{pack.name}</h3><p>{pack.description}</p></div>
-          <div className="fc-pack-bottom"><span>{pack.cards.length} cards</span><button className="fc-button" type="button" disabled={busy || stale} onClick={() => addStarter(pack)}><Plus size={16} /> Add deck</button></div>
+          <div className="fc-pack-bottom"><span>{pack.cardCount} cards</span><button className="fc-button" type="button" disabled={busy || stale} onClick={() => addStarter(pack)}><Plus size={16} /> Add deck</button></div>
         </article>)}</div>
         <p className="fc-footnote">Starter selections are not exhaustive JLPT syllabi.</p>
         </>}

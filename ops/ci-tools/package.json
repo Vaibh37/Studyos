@@ -1,0 +1,13 @@
+{
+  "name": "studyos-isolated-ci-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Test-only browser and local Firebase emulator tooling",
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "firebase-tools": "15.37.0",
+    "playwright": "1.57.0"
+  }
+}
