@@ -2850,6 +2850,25 @@ ul[data-type="taskList"] {
 .n3-clean .n3-editor-tools .n3-recall-trigger { width: auto; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; font-size: 12px; font-weight: 600; }
 .n3-clean .n3-recall-trigger:disabled { opacity: .5; cursor: not-allowed; }
 
+/* With no documents, don't render a miniature library beside another empty
+   editor. One readable welcome and one action, on every screen size. */
+#root .n3-clean .n3-workspace.is-pristine {
+  display: block !important; min-height: min(380px, 62dvh);
+}
+#root .n3-workspace.is-pristine .n3-library {
+  width: 100%; padding: 0; border: 0; min-height: inherit;
+  justify-content: center;
+}
+.n3-workspace.is-pristine :is(.n3-summary, .n3-controls, .n3-library-heading) {
+  display: none !important;
+}
+#root .n3-workspace.is-pristine .ws-empty {
+  padding: 48px 16px;
+}
+#root .n3-workspace.is-pristine .n3-empty-action {
+  min-height: 44px; font-size: 14px; padding-inline: 16px;
+}
+
 /* Document reader entry point; source links appear only in reading notes. */
 .n3-header-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .n3-page.n3-clean .n3-pdf-trigger{background:transparent;color:var(--color-text);border-color:var(--color-border)}

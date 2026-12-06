@@ -104,25 +104,11 @@ const normalizePriority = (
 // backend regardless of where the API server is hosted.
 // =========================================================
 
-const getDateKey = (
-  value
-) => {
-  const date =
-    new Date(value);
+const UTC_DAY_MS = 86_400_000;
 
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return "";
-  }
-
-  return date
-    .toISOString()
-    .slice(0, 10);
-};
-
+// MongoDB returns native Date objects. Use their numeric timestamp directly,
+// while preserving parsing for legacy dates supplied as strings/numbers.
+const timestamp = value => value instanceof Date ? value.getTime() : new Date(value).getTime();
 
 // =========================================================
 // PERIOD START
@@ -242,6 +228,8 @@ const calculateLeaderboardScore =
       getLeaderboardStartDate(
         referenceDate
       );
+    const startTime = startDate.getTime();
+    const endTime = Number(referenceDate);
 
     const daily =
       new Map();
@@ -278,33 +266,30 @@ const calculateLeaderboardScore =
     sessions.forEach(
       (session) => {
         const date =
-          new Date(
+          timestamp(
             session?.startedAt ||
               session?.endedAt ||
               session?.createdAt
           );
 
         if (
-          Number.isNaN(
-            date.getTime()
-          ) ||
+          Number.isNaN(date) ||
           date <
-            startDate ||
+            startTime ||
           date >
-            referenceDate
+            endTime
         ) {
           return;
         }
 
         const key =
-          getDateKey(date);
-
-        if (!key) {
-          return;
-        }
+          Math.floor(date / UTC_DAY_MS);
 
         const day =
           ensureDay(key);
+
+        // Once the day reaches its cap, further sessions cannot affect it.
+        if (day.focusXp >= CONFIG.MAX_FOCUS_XP_PER_DAY) return;
 
         const sessionXp =
           getSessionXp(
@@ -350,32 +335,30 @@ const calculateLeaderboardScore =
         }
 
         const date =
-          new Date(
+          timestamp(
             task.firstCompletedAt ||
             task.completedAt
           );
 
         if (
-          Number.isNaN(
-            date.getTime()
-          ) ||
+          Number.isNaN(date) ||
           date <
-            startDate ||
+            startTime ||
           date >
-            referenceDate
+            endTime
         ) {
           return;
         }
 
         const key =
-          getDateKey(date);
-
-        if (!key) {
-          return;
-        }
+          Math.floor(date / UTC_DAY_MS);
 
         const day =
           ensureDay(key);
+
+        // Keep task encounter order: only positive awards contribute to
+        // completedTasks, including the final partially awarded task.
+        if (day.taskXp >= CONFIG.MAX_TASK_XP_PER_DAY) return;
 
         const taskXp =
           getTaskXp(

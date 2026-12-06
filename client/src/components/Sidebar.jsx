@@ -1,5 +1,5 @@
 import { preloadWorkspacePath } from "../services/routePreload";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import {
   BarChart3,
@@ -16,7 +16,6 @@ import {
   Trophy,
   UsersRound,
   GraduationCap,
-  X,
   PanelLeftClose,
   PanelLeftOpen,
 } from "./icons";
@@ -28,22 +27,21 @@ import "../styles/sidebar-clean.css";
 
 const groups = [
   {
-    label: "Workspace",
+    label: "Study",
     items: [
       ["Dashboard", "/app/dashboard", LayoutDashboard],
       ["Tasks", "/app/tasks", CheckSquare],
-      ["Subjects", "/app/subjects", BookOpen],
+      ["Focus", "/app/focus", Timer],
       ["Notes", "/app/notes", FileText],
       ["Flashcards", "/app/flashcards", Cards],
-      ["Calendar", "/app/calendar", CalendarDays],
     ],
   },
   {
-    label: "Activity",
+    label: "Organize",
     items: [
-      ["Focus", "/app/focus", Timer],
+      ["Subjects", "/app/subjects", BookOpen],
+      ["Calendar", "/app/calendar", CalendarDays],
       ["Progress", "/app/progress", BarChart3],
-      ["Leaderboard", "/app/leaderboard", Trophy],
     ],
   },
   {
@@ -52,13 +50,19 @@ const groups = [
       ["Study Rooms", "/app/study-rooms", GraduationCap],
       ["Study Groups", "/app/groups", UsersRound],
       ["Chats", "/app/chats", MessageCircle],
+      ["Leaderboard", "/app/leaderboard", Trophy],
     ],
   },
 ];
 
+function FocusNavStatus({ indicator }) {
+  const timer = useSyncExternalStore(indicator.subscribe, indicator.getSnapshot);
+  return timer ? <span id="desktop-focus-timer" className={"ss-focus-time " + timer.status} title={timer.description} aria-label={timer.description}>{timer.label}</span> : null;
+}
+
 const STORAGE_KEY = "studyos_sidebar_collapsed";
 
-function Sidebar({ isOpen = false, onClose, onSearch }) {
+function Sidebar({ onSearch, focusIndicator }) {
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(STORAGE_KEY) === "true";
@@ -78,8 +82,6 @@ function Sidebar({ isOpen = false, onClose, onSearch }) {
     }
   }, [collapsed]);
 
-  const closeNavigation = () => onClose?.();
-
   function renderLink([label, to, Icon]) {
     return (
       <NavLink
@@ -89,8 +91,8 @@ function Sidebar({ isOpen = false, onClose, onSearch }) {
         onFocus={() => preloadWorkspacePath(to)}
         onPointerDown={() => preloadWorkspacePath(to)}
         end
-        onClick={closeNavigation}
         aria-label={label}
+        aria-describedby={to === "/app/focus" ? "desktop-focus-timer" : undefined}
         title={collapsed ? label : undefined}
         className={({ isActive }) =>
           `nav-item${isActive ? " active" : ""}`
@@ -102,6 +104,7 @@ function Sidebar({ isOpen = false, onClose, onSearch }) {
         />
 
         <span>{label}</span>
+        {to === "/app/focus" && focusIndicator && <FocusNavStatus indicator={focusIndicator} />}
       </NavLink>
     );
   }
@@ -109,8 +112,7 @@ function Sidebar({ isOpen = false, onClose, onSearch }) {
   return (
     <aside
       className={`sidebar app-shell-v2-sidebar study-sidebar${
-        isOpen ? " is-open" : ""
-      }${collapsed ? " is-collapsed" : ""}`}
+        collapsed ? " is-collapsed" : ""}`}
       aria-label="StudyOS navigation"
     >
 
@@ -122,7 +124,6 @@ function Sidebar({ isOpen = false, onClose, onSearch }) {
           to="/app/dashboard"
           className="app-shell-v2-brand"
           aria-label="Open Dashboard"
-          onClick={closeNavigation}
         >
 
           <span
@@ -166,17 +167,6 @@ function Sidebar({ isOpen = false, onClose, onSearch }) {
             <PanelLeftClose size={18} />
           )}
 
-        </button>
-
-        {/* MOBILE DRAWER CLOSE */}
-
-        <button
-          type="button"
-          className="app-shell-v2-sidebar-close"
-          aria-label="Close navigation"
-          onClick={closeNavigation}
-        >
-          <X size={18} />
         </button>
 
       </div>

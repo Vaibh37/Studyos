@@ -1,12 +1,12 @@
 import { preloadWorkspacePath } from "../../services/routePreload";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { NavLink, useLocation } from "react-router";
 import {
   CheckSquare,
   LayoutDashboard,
   MoreHorizontal,
   Timer,
-  Trophy,
+  FileText,
 } from "../icons";
 import { moreItems } from "./moreItems";
 import RecoveryBoundary from "../RecoveryBoundary";
@@ -17,10 +17,15 @@ const navItems = [
   { label: "Home", to: "/app/dashboard", icon: LayoutDashboard },
   { label: "Tasks", to: "/app/tasks", icon: CheckSquare },
   { label: "Focus", to: "/app/focus", icon: Timer },
-  { label: "Rank", to: "/app/leaderboard", icon: Trophy },
+  { label: "Notes", to: "/app/notes", icon: FileText },
 ];
 
-export default function MobileBottomNav({ onSearch }) {
+function FocusLabel({ indicator }) {
+  const timer = useSyncExternalStore(indicator.subscribe, indicator.getSnapshot);
+  return <span id="mobile-focus-timer" aria-label={timer?.description} className={"mobile-bottom-nav-label" + (timer ? " mobile-focus-time " + timer.status : "")}>{timer?.label || "Focus"}</span>;
+}
+
+export default function MobileBottomNav({ onSearch, focusIndicator }) {
   const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -49,6 +54,8 @@ export default function MobileBottomNav({ onSearch }) {
             <NavLink
               key={to}
               to={to}
+              aria-label={label}
+              aria-describedby={to === "/app/focus" ? "mobile-focus-timer" : undefined}
               onPointerEnter={() => preloadWorkspacePath(to)}
               onFocus={() => preloadWorkspacePath(to)}
               onPointerDown={() => preloadWorkspacePath(to)}
@@ -61,7 +68,7 @@ export default function MobileBottomNav({ onSearch }) {
                   <span className="mobile-bottom-nav-icon">
                     <Icon size={23} weight={isActive ? "fill" : "regular"} aria-hidden="true" />
                   </span>
-                  <span className="mobile-bottom-nav-label">{label}</span>
+                  {to === "/app/focus" && focusIndicator ? <FocusLabel indicator={focusIndicator} /> : <span className="mobile-bottom-nav-label">{label}</span>}
                 </>
               )}
             </NavLink>

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { refinedWorkspaceJourney } from "./refinedWorkspace.mjs";
 
 // Independent tabs, actual guest Notes UI, shared IndexedDB; no cloud account.
 export async function guestNoteConflictsJourney({ newPage, WEB }) {
@@ -161,4 +162,6 @@ export async function guestNoteConflictsJourney({ newPage, WEB }) {
     assert.equal(await read(second, "guest-deleted"), null);
     console.log("PASS guest note conflicts preserve drafts, explicit resolution, rollback/retry, current subject names and deletion");
   } finally { await context.close(); }
+  await refinedWorkspaceJourney({ newPage, WEB });
+  await refinedWorkspaceJourney({ newPage, WEB, mobile: true });
 }

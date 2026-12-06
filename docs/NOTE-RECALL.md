@@ -43,6 +43,7 @@ STUDYOS_E2E=isolated-local-only PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs 
 ```
 
 The journey checks draft suggestions, editing, excluding a card, cancellation,
-exact saved content, navigation to Flashcards, unchanged note content, and no
-horizontal layout overflow. All test data is synthetic guest IndexedDB data,
+exact saved content, navigation to Flashcards, unchanged note content, responsive
+modal focus/background isolation during viewport changes, and no horizontal layout
+overflow. All test data is synthetic guest IndexedDB data,
 with external network requests blocked.

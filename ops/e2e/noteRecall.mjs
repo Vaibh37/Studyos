@@ -48,6 +48,23 @@ try {
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "Turn notes into flashcards" });
     await visible(dialog);
+    if (viewport.width < 900) {
+      // The responsive note editor ceases to be modal on a wide viewport,
+      // but the Recall dialog remains open. Its background must stay inert.
+      const sidebar = page.locator(".study-sidebar");
+      assert.equal(await sidebar.evaluate(el => !!el.closest("[inert]")), true);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForFunction(() => !document.querySelector('.n3-editor[aria-modal="true"]'));
+      assert.equal(await sidebar.evaluate(el => !!el.closest("[inert]")), true);
+      assert.equal(await dialog.evaluate(el => el.contains(document.activeElement)), true);
+      await page.setViewportSize(viewport);
+      await page.waitForFunction(() => matchMedia("(max-width: 900px)").matches);
+      assert.equal(await dialog.evaluate(el => !el.closest("[inert]") && el.contains(document.activeElement)), true);
+      assert.equal(await sidebar.evaluate(el => !!el.closest("[inert]")), true);
+      // Return to desktop for the close; the editor will remain accessible.
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForFunction(() => !document.querySelector('.n3-editor[aria-modal="true"]'));
+    }
     assert.equal(await dialog.getByRole("textbox", { name: "Question 1", exact: true }).inputValue(), "Explain: Mitochondria");
     await dialog.getByRole("button", { name: "Edit card 2" }).click();
     assert.equal(await dialog.getByRole("textbox", { name: "Answer 2", exact: true }).inputValue(), "synthesize proteins");
@@ -65,6 +82,14 @@ try {
     assert.equal((await readStore("flashcardDecks")).length, 0, "drafting must not save a deck");
     await dialog.getByRole("button", { name: "Close recall builder" }).click();
     await dialog.waitFor({ state: "hidden" });
+    if (viewport.width < 900) {
+      assert.equal(await page.locator(".study-sidebar").evaluate(el => !!el.closest("[inert]")), false);
+      // Reopen the mobile editor so the rest of the original mobile journey
+      // still exercises the narrow viewport.
+      await page.setViewportSize(viewport);
+      await page.locator(".n3-tile").filter({ hasText: "Cell biology" }).click();
+      await visible(trigger);
+    }
     assert.equal((await readStore("flashcardDecks")).length, 0);
     await trigger.click();
     await visible(dialog);

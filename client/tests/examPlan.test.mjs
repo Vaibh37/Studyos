@@ -42,3 +42,30 @@ test("recovery ignores completed work, preserves task identifiers, and reserves 
   assert.equal(rows[1].dueDate,"2028-02-27");
   assert.throws(()=>scheduleExam(rows,{today:plan.examDate,examDate:plan.examDate,dailyMinutes:60}));
 });
+
+test("tight two-day capacity permits disclosed same-day recalls rather than rejecting a feasible plan", () => {
+  const shortPlan = { ...plan, examDate: "2028-03-01" };
+  const rows = buildExamItems([{ name: "Arrays", minutes: 50 }, { name: "Graphs", minutes: 50 }], shortPlan);
+  const result = scheduleExam(rows, { today: "2028-02-28", examDate: shortPlan.examDate, dailyMinutes: 60 });
+  assert.equal(result.unscheduled.length, 0);
+  assert.equal(result.sameDayReviews, 2);
+  assert.deepEqual(result.days.map(day => day.minutes), [60, 60]);
+  assert.deepEqual(result.scheduled.map(row => row.examPlan.item), [0, 1, 2, 3]);
+  assert.equal(new Set(result.scheduled.map(row => row.examPlan.item)).size, rows.length);
+  assert.ok(result.scheduled.every(row => row.dueDate < shortPlan.examDate));
+  // With spare days, the normal spaced-recall strategy is still preferred.
+  const spaced = scheduleExam(rows, { today: "2028-02-27", examDate: "2028-03-03", dailyMinutes: 60 });
+  assert.equal(spaced.unscheduled.length, 0);
+  assert.equal(spaced.sameDayReviews, 0);
+});
+
+test("recovery never subtracts today's completed excess from future days' capacity", () => {
+  const rows = buildExamItems([{ name: "Graphs", minutes: 100 }], plan).map((row, i) => ({ ...row, _id: String(i) }));
+  rows[0].completed = true;
+  rows[0].completedAt = "2028-03-01T12:00:00";
+  const result = scheduleExam(rows, { today: "2028-03-01", examDate: "2028-03-03", dailyMinutes: 60 });
+  assert.equal(result.unscheduled.length, 0);
+  assert.equal(result.availableMinutes, 60);
+  assert.equal(result.totalMinutes, 10);
+  assert.deepEqual(result.scheduled.map(row => [row._id, row.dueDate]), [["1", "2028-03-02"]]);
+});

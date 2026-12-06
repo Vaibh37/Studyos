@@ -25,6 +25,7 @@ export function createStudyApiClient({
   isOnline = () => true,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   cacheOptions,
+  offline,
   timeoutMs = 30_000,
   credentialTimeoutMs = 15_000,
 }) {
@@ -35,7 +36,7 @@ export function createStudyApiClient({
   // Cache loaders below own their freshly parsed JSON; only the cache's
   // independent reader copies leave this client.
   const reads = createStudyReadCache(cacheOptions);
-  let tokenFlight = null;
+  let tokenFlight = null, generation = 0;
 
   // A hung credential operation must release the coalesced flight so a later
   // request can try again. Never share credentials across Firebase users.
@@ -58,7 +59,7 @@ export function createStudyApiClient({
     if (tokenFlight?.user !== user) tokenFlight = null;
   }
 
-  function invalidateStudyData() { reads.invalidate(); }
+  function invalidateStudyData() { generation++; reads.invalidate(); }
 
   function assertSameAccount(user) {
     if (getUser() !== user) throw new StudyApiError("Your sign-in changed. Please try again.", { code: "ACCOUNT_CHANGED" });
@@ -162,8 +163,15 @@ export function createStudyApiClient({
     setStudyDataScope(user);
     const method = (options.method || "GET").toUpperCase();
     const finishWrite = !safeMethod(method) && studyMutation.test(path) ? reads.beginWrite(user) : null;
-    try { return await request(path, options, user); }
-    finally { finishWrite?.(); }
+    if (finishWrite) generation++;
+    try {
+      const data = await request(path, options, user);
+      if (finishWrite && offline?.enabled(user)) {
+        await offline.mutation(user, path, method, data).catch(() => {});
+        assertSameAccount(user);
+      }
+      return data;
+    } finally { if (finishWrite) generation++; finishWrite?.(); }
   }
 
   // Only safe private list reads retry; never repeat a mutation or auth failure.
@@ -181,8 +189,14 @@ export function createStudyApiClient({
     if (!studyPaths.has(path)) throw new Error("Unexpected study data path");
     const user = getUser();
     setStudyDataScope(user);
+    if (offline?.enabled(user) && !isOnline()) return offline.read(user,path);
     return reads.read(user, path, async () => {
-      const rows = await requestRead(path, user);
+      const requestedGeneration = generation;
+      let rows = await requestRead(path, user);
+      if (offline?.enabled(user) && requestedGeneration === generation) {
+        rows = await offline.remember(user,path,rows).catch(() => rows);
+        assertSameAccount(user);
+      }
       // Older backends ignore the optional view parameter. Strip note bodies
       // before caching on the analytics path even during a rolling deploy.
       if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
@@ -202,6 +216,10 @@ export function createStudyApiClient({
     const paths = {
       tasks: "/api/tasks", sessions: "/api/study-sessions", events: "/api/events",
     };
+    if (offline?.enabled(user) && !isOnline()) {
+      return Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([key,path]) =>
+        [key,await readStudyData(path,{fresh})])));
+    }
     const missing = new Set();
     let flight;
     function load(key) {
@@ -227,7 +245,14 @@ export function createStudyApiClient({
       return flight.then(result => result[key]);
     }
     const entries = await Promise.all(Object.entries(paths).map(async ([key, path]) =>
-      [key, await reads.read(user, path, () => load(key), { fresh })]));
+      [key, await reads.read(user,path,async () => {
+        const requestedGeneration=generation;
+        const rows=await load(key);
+        if (offline?.enabled(user) && requestedGeneration===generation) {
+          return offline.remember(user,path,rows).catch(()=>rows);
+        }
+        return rows;
+      },{fresh})]));
     assertSameAccount(user);
     return Object.fromEntries(entries);
   }

@@ -1,4 +1,5 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
+import { createChatDateFormatters } from "../../services/chatMessagePresentation";
 import ChatMessageRow from "./ChatMessageRow";
 
 // Rows already skip unchanged props; this boundary also skips building and
@@ -17,6 +18,10 @@ const ChatMessageList = memo(function ChatMessageList({
   onReactionToggle,
   onOpenMenu,
 }) {
+  // Resample the context whenever the list renders. Passing a stable object
+  // preserves row memoization until locale or time zone actually changes.
+  const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  const formatters = useMemo(() => createChatDateFormatters(locale, timeZone), [locale, timeZone]);
   return (
     <div ref={listRef} className="chats-message-list">
       {messages.map((chatMessage, index) => {
@@ -29,6 +34,7 @@ const ChatMessageList = memo(function ChatMessageList({
             currentUserId={currentUserId}
             selectedGroupId={selectedGroupId}
             todayStart={todayStart}
+            formatters={formatters}
             actioning={actioningMessageId === messageId}
             menuOpen={openMenuMessageId === messageId}
             seenLabel={messageId === latestOwnMessageId ? seenLabel : ""}

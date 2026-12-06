@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { FOCUS_TIMER_EVENT, watchFocusTimerTitle } from "../src/services/focusTimerTitle.js";
 
-function fixture(initial = null) {
+function fixture(initial = null, options = {}) {
   const win = new EventTarget();
   const doc = Object.assign(new EventTarget(), { title: "StudyOS" });
   const queue = new Map();
@@ -27,7 +27,7 @@ function fixture(initial = null) {
     Object.defineProperty(event, external ? "key" : "detail", { value: eventKey });
     win.dispatchEvent(event);
   };
-  const cleanup = watchFocusTimerTitle(key, { win, doc, storage, now: () => time });
+  const cleanup = watchFocusTimerTitle(key, { win, doc, storage, now: () => time, ...options });
   return { doc, queue, set, advance, cleanup, reads: () => reads, docEvent: () => doc.dispatchEvent(new Event("visibilitychange")) };
 }
 
@@ -73,4 +73,43 @@ test("cross-tab changes, visibility and teardown are account scoped", () => {
   assert.equal(f.queue.size, 0);
   f.set({ status: "paused", remainingSeconds: 15 });
   assert.equal(f.reads(), 3);
+});
+
+test("focus indicator publishes only changed display state and unsubscribes", async () => {
+  const { createFocusIndicator, hasStoredFocusTimer } = await import("../src/services/focusTimerTitle.js");
+  const indicator = createFocusIndicator();
+  let notifications = 0;
+  const stop = indicator.subscribe(() => notifications++);
+  const running = { status: "running", label: "01:00" };
+  indicator.publish(running);
+  indicator.publish({ ...running });
+  assert.equal(indicator.getSnapshot(), running);
+  assert.equal(notifications, 1);
+  indicator.publish({ status: "paused", label: "01:00" });
+  indicator.publish(null);
+  assert.equal(indicator.getSnapshot(), null);
+  assert.equal(notifications, 3);
+  stop();
+  indicator.publish(running);
+  assert.equal(notifications, 3);
+  for (const [value, expected] of [[{status:"running",targetEndAt:1000},true],[{status:"paused",remainingSeconds:0},true],[{status:"idle"},false],[{status:"running",targetEndAt:null},false]]) {
+    assert.equal(hasStoredFocusTimer("guest", {getItem:()=>JSON.stringify(value)}), expected);
+  }
+});
+test("passive timer subscribers receive live state without taking ownership of the tab title", () => {
+  const updates = [];
+  const f = fixture({ status: "running", targetEndAt: 2500, taskId: "task-1" }, { manageTitle: false, onUpdate: value => updates.push(value) });
+  assert.equal(f.doc.title, "StudyOS");
+  assert.deepEqual(updates.at(-1), { status: "running", seconds: 2, display: "00:02", taskId: "task-1" });
+  f.advance(1500);
+  assert.equal(updates.at(-1).seconds, 0);
+  assert.equal(f.queue.size, 0);
+  f.set({ status: "paused", remainingSeconds: 80 }, "wrong-account", true);
+  assert.equal(updates.at(-1).seconds, 0);
+  f.set({ status: "paused", remainingSeconds: 80, taskId: "task-1" });
+  assert.equal(updates.at(-1).display, "01:20");
+  f.set(null);
+  assert.equal(updates.at(-1), null);
+  f.cleanup();
+  assert.equal(f.doc.title, "StudyOS");
 });

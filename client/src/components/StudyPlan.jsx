@@ -1,21 +1,37 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { ArrowRight, Play, Cards, Timer } from "./icons";
+import { ArrowRight, Play } from "./icons";
 import { buildStudyPlan, defaultPlanBudget, makePlanFocusIntent, PLAN_BUDGETS } from "../services/studyPlan";
+import { watchFocusTimerTitle } from "../services/focusTimerTitle";
 import "../styles/study-plan.css";
 
 export default function StudyPlan({ tasks, today, remainingMinutes, owner }) {
   const [override, setOverride] = useState(null);
   const [expanded, setExpanded] = useState(false);
+  const [timer, setTimer] = useState(null);
+  useEffect(() => {
+    if (!owner) return;
+    return watchFocusTimerTitle("studyos_active_focus_timer:" + owner, { manageTitle: false, onUpdate: setTimer });
+  }, [owner]);
   const budget = override ?? defaultPlanBudget(remainingMinutes);
   const plan = useMemo(() => buildStudyPlan(tasks, today, budget), [tasks, today, budget]);
   const next = plan.blocks[0];
+  const activeTask = timer?.taskId ? tasks.find(task => task && String(task._id || task.id) === timer.taskId) : null;
+  const hasTasks = tasks.some(task => task && !task.completed && typeof task.title === "string" && task.title.trim());
   return <section className="study-plan" aria-labelledby="study-plan-heading">
-    <div className="study-plan-head">
-      <div><div className="study-plan-kicker"><Timer size={16} /> Smart agenda</div>
-        <h2 id="study-plan-heading">Your next move</h2></div>
-      <Link className="study-plan-review" to="/app/flashcards"><Cards size={17} /> Review cards <ArrowRight size={14} /></Link>
-    </div>
+    <h2 id="study-plan-heading">Your next move</h2>
+    {timer ? <div className="study-plan-next study-plan-active">
+      <div className="study-plan-copy">
+        <span className="study-plan-reason"><i aria-hidden="true" />{timer.seconds === 0 ? "Focus ended" : timer.status === "paused" ? "Focus paused" : "Focus in progress"}</span>
+        <strong>{activeTask?.title || "Your focus session"}</strong>
+        <span className="study-plan-countdown" role="timer" aria-live="off">{timer.display}</span>
+      </div>
+      <Link className="study-plan-action" to="/app/focus">{timer.seconds === 0 ? "Finish session" : "Return to focus"} <ArrowRight size={15} /></Link>
+    </div> : !hasTasks ? <div className="study-plan-next">
+      <div className="study-plan-copy"><strong>{remainingMinutes ? "No pending tasks" : "Daily goal reached"}</strong>
+        <span className="study-plan-detail">{remainingMinutes ? "Start an open session or add a task below." : "You've met today's focus target."}</span></div>
+      <Link className="study-plan-action" to="/app/focus"><Play size={15} weight="fill" /> Start focus</Link>
+    </div> : <>
     <div className="study-plan-budget" role="group" aria-label="Available study time">
       <span>Time available</span>
       <button type="button" aria-pressed={override === null} onClick={() => setOverride(null)}>Auto</button>
@@ -46,6 +62,6 @@ export default function StudyPlan({ tasks, today, remainingMinutes, owner }) {
         </li>)}
       </ol>}
     </> : <div className="study-plan-rest"><strong>You've reached your focus goal.</strong><p>Take a break, review your cards, or choose extra study time above if you want to continue.</p></div>}
-    <p className="study-plan-note">Suggestions only. Complete tasks yourself when ready.</p>
+    </>}
   </section>;
 }

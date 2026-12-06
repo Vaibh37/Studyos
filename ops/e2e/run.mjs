@@ -8,6 +8,7 @@ import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
 import { guestCalendarConflictsJourney } from "./guestCalendarConflicts.mjs";
+import { offlineWorkspaceJourney } from "./offlineWorkspaceJourney.mjs";
 import { documentStudyJourney } from "./documentStudyJourney.mjs";
 import { examPlanJourney } from "./examPlanJourney.mjs";
 import { guestNoteConflictsJourney } from "./guestNoteConflicts.mjs";
@@ -238,6 +239,7 @@ async function landingJourney() {
     assert(!(await page.locator("html").evaluate(node => node.classList.contains("light-theme"))));
     assert.equal(await page.getByRole("link", { name: "Privacy Policy", exact: true }).getAttribute("href"), "/privacy");
     assert.equal(await page.getByRole("link", { name: "Terms & Conditions", exact: true }).getAttribute("href"), "/terms");
+    assert.equal(await page.getByRole("link", { name: /Free exam planner/ }).getAttribute("href"), "/comeback");
     await exact(page, "link", "Explore features").click();
     await page.waitForURL(/#features$/);
     await visible(exact(page, "heading", "Tools for everyday study."));
@@ -270,6 +272,74 @@ async function landingJourney() {
     await context.close();
   }
   console.log("PASS public landing walkthrough, screenshot loading, theme, links and responsive layout");
+}
+
+async function comebackJourney() {
+  for (const mobile of [false, true]) {
+    const { context, page } = await newPage(mobile, mobile ? {} : { viewport: { width: 1280, height: 720 } });
+    const requests = [];
+    page.on("request", request => requests.push(request.url()));
+    try {
+      await page.goto(WEB + "/comeback?utm_source=example", { waitUntil: "domcontentloaded" });
+      await visible(page.getByRole("heading", { name: "Academic comeback." }));
+      await page.evaluate(() => document.fonts.ready);
+      const assertDesktopFit = async () => {
+        if (!mobile) assert(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1),
+          "Comeback calculator must fit a laptop viewport without page scrolling");
+      };
+      await assertDesktopFit();
+      const dateTrigger = page.locator("#date-trigger");
+      const calendar = page.getByRole("dialog", { name: "Choose exam date" });
+      await dateTrigger.click();
+      await visible(calendar);
+      const firstDate = page.locator("#date-calendar button[data-date][tabindex='0']");
+      await firstDate.press("ArrowRight");
+      await page.keyboard.press("Enter");
+      await absent(calendar);
+      assert.equal(await dateTrigger.getAttribute("aria-expanded"), "false");
+      await dateTrigger.click();
+      await visible(calendar);
+      await page.keyboard.press("Escape");
+      await absent(calendar);
+      await assertDesktopFit();
+      await button(page, "Try an example").click();
+      await visible(page.locator("#result"));
+      assert.equal(await page.locator("#days").innerText(), "14");
+      assert.equal(await page.locator("#coverage").innerText(), "6/6");
+      assert.equal(await page.locator("#hours").innerText(), "28h");
+      assert.equal(await page.locator("#schedule > li").count(), 14);
+      await assertDesktopFit();
+      if (!mobile) assert(await page.locator("#schedule").evaluate(node => node.scrollHeight > node.clientHeight),
+        "Long plans must scroll inside the schedule");
+      await assertNoOverflow(page);
+      const planDownload = page.waitForEvent("download");
+      await button(page, "Download plan").click();
+      const planPath = await (await planDownload).path();
+      assert.match(await readFile(planPath, "utf8"), /Algebra/);
+      const cardDownload = page.waitForEvent("download");
+      await button(page, "Download share card").click();
+      const cardPath = await (await cardDownload).path();
+      assert.equal((await readFile(cardPath)).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      const exam = page.locator("#exam-date");
+      await dateTrigger.click();
+      await visible(calendar);
+      await button(page, "Tomorrow").click();
+      await absent(calendar);
+      assert.equal(await exam.inputValue(), await exam.getAttribute("min"));
+      await page.locator("#daily-hours").fill("0.25");
+      await page.locator("#topics").fill("A\nB\n<img src=x onerror=alert(1)>");
+      await absent(page.locator("#result"));
+      await button(page, "Generate my comeback plan").click();
+      await visible(page.locator("#warning"));
+      assert.equal(await page.locator("#coverage").innerText(), "1/3");
+      assert.match(await page.locator("#warning").innerText(), /<img src=x onerror=alert\(1\)>/);
+      assert.equal(await page.locator("#warning img").count(), 0);
+      assert.equal(await page.getByRole("link", { name: /Start studying with StudyOS/ }).getAttribute("href"), "/get-started");
+      assert(requests.every(url => url.startsWith(WEB + "/") || url.startsWith("blob:")), "Calculator must not send inputs to any service");
+      await assertNoOverflow(page);
+    } finally { await context.close(); }
+  }
+  console.log("PASS public comeback calculator, capacity warnings, local-only content and exports");
 }
 
 async function onboardingJourney() {
@@ -2332,6 +2402,7 @@ try {
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
   if (suite !== "authenticated") {
     await landingJourney();
+    await comebackJourney();
     await onboardingJourney();
     await existingGuestOnboardingJourney();
     await flashcardClockJourney();
@@ -2364,6 +2435,7 @@ try {
     await guestMigrationDialogJourney();
   }
   if (suite !== "guest-and-chaos") {
+    await offlineWorkspaceJourney({newPage,WEB,API,emailForm,credentials,go,button,visible,responseFor});
     await documentStudyJourney({newPage,WEB,API,emailForm,credentials,guest:false});
     await examPlanJourney({newPage,WEB,API,emailForm,credentials,guest:false});
     await journeys();
