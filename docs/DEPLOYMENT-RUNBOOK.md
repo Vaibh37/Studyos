@@ -70,6 +70,55 @@ Rollback for this scheduling configuration: restore the previous
 `git.deploymentEnabled` configuration via a reviewed PR and use ordinary
 branches for all subsequent work. No existing deployment needs to be deleted.
 
+## Planned six-hour release branch (disabled until cutover)
+
+The default and PR destination branch remains `main`. The scheduled release
+workflow validates a pinned main commit with both existing reusable CI suites,
+then can fast-forward `production` to that exact commit at 00:17, 06:17,
+12:17 and 18:17 UTC. GitHub schedules can be delayed. No force pushes, release
+PRs or changes to mandatory PR checks are needed. The workflow skips unchanged
+candidates and will not publish when either suite fails, is skipped or is
+cancelled. A manual run defaults to validation only.
+
+**This workflow does not change live hosting settings.** The existing main
+deployment path stays in effect until the following operator cutover is done:
+
+1. Confirm the currently deployed frontend/backend SHAs and compatibility.
+   Establish a protected `production` ref at a known-good main commit; restrict
+   updates to the trusted release mechanism/maintainers, disallow deletion and
+   non-fast-forward updates. Preserve main's existing ruleset. Verify the
+   release workflow's scoped token can advance the release ref without bypassing
+   protection. Do not enable publishing if this cannot be enforced.
+2. Confirm Vercel's production branch and Render's connected branch can both
+   be changed to `production`, with their current environment settings intact.
+   Retain Render's After CI Checks Pass policy. Confirm the same candidate
+   remains compatible across independently deployed components.
+3. Prevent automatic Vercel previews for `main` **only after** its production
+   target changes. Use the documented `git.deploymentEnabled` configuration
+   in a separately reviewed change. Keep ordinary required hosted previews
+   and the existing CI-only branch policy.
+4. Run the workflow manually with publish false from main. Confirm both full
+   suites pass on the exact pinned candidate, and verify the release branch
+   ancestry and provider deployment prerequisites. Then set the repository
+   variable `STUDYOS_RELEASE_ENABLED=true` only after successful cutover.
+5. Verify a controlled release actually creates a Vercel production deployment
+   and a Render deployment when backend files change. GitHub's workflow token
+   does not trigger ordinary push-triggered Actions runs; verify that the
+   providers accept this ref update and that Render recognizes the validated
+   commit under its CI gate. If either provider does not, leave publication
+   disabled and use an explicitly authorized compatible release mechanism.
+6. Record live SHAs and run the read-only production smoke checks below.
+   Branch advancement alone is not release verification. Pause release
+   publication if provider deployments are still pending, incompatible or
+   unhealthy. Critical fixes may use the manual publish option after full CI.
+
+To pause, remove `STUDYOS_RELEASE_ENABLED` (or set it false). To revert the
+cutover, first pause publishing, verify main's current release compatibility and
+CI, restore the previous provider branch and Git deployment configuration, and
+verify the resulting deployments. Do not force-reset production or roll back
+live data. Do not consider cutover complete until both providers and production
+smoke checks confirm success.
+
 ## Triage before rollback
 
 1. Identify the affected behavior, time, current frontend and backend SHAs,
