@@ -1,3 +1,4 @@
+import StudyPlan from "../components/StudyPlan";
 import { readProfileName } from "../services/profileName";
 import { WorkspaceSkeleton, SkeletonBlock } from "../components/WorkspaceStates";
 
@@ -311,6 +312,8 @@ function Dashboard() {
       {error && <div className="ds-error" role="alert">{error}</div>}
 
       <div className="ds-dashboard-grid">
+        {ready && <StudyPlan tasks={tasks} today={today} remainingMinutes={remainingMinutes}
+          owner={isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null} />}
         <section className="ds-focus-panel" aria-labelledby="ds-focus-heading">
           <div className="ds-focus-header">
             <h2 id="ds-focus-heading">Today's focus</h2>

@@ -75,5 +75,13 @@ node --test client/tests/*.test.mjs
 npm run build:budget --prefix client
 ```
 
+For the full-history secret audit, use a non-shallow checkout and run
+`node server/scripts/auditHistorySecrets.js`. The scanner streams expanded
+Git objects instead of allocating one buffer for the entire history; it still
+checks the same reachable refs, text objects and credential filenames. Binary
+objects remain excluded from text-pattern matching, and a single object's
+contents must fit in memory. Object-list metadata is still bounded. A missing
+or truncated Git object fails the audit; detected values are never printed.
+
 Use the [security workflow](../.github/workflows/ip-ban-security-checks.yml)
 for additional integration tests on disposable systems.

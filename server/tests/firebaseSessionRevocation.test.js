@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const Module = require("node:module");
 const express = require("express");
+const { rateLimit } = require("express-rate-limit");
 const { Server } = require("socket.io");
 const { io: connect } = require("../../client/node_modules/socket.io-client");
 
@@ -72,7 +73,7 @@ test("revoked, disabled and deleted Firebase sessions lose HTTP and live socket 
   }
 
   const app = express();
-  app.get("/api/private", firebaseAuth, (req, res) =>
+  app.get("/api/private", rateLimit({ windowMs: 60_000, limit: 240 }), firebaseAuth, (req, res) =>
     res.json({ uid: req.user.uid }));
   const httpServer = http.createServer(app);
   const io = new Server(httpServer, { transports: ["websocket"] });

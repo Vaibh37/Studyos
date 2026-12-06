@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node ./node_modules/nodemon/bin/nodemon.js server.js"
+    "dev": "node --watch server.js"
   },
   "engines": {
     "node": "24.x"
@@ -20,8 +20,8 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1177.0",
-    "@aws-sdk/s3-request-presigner": "^3.1177.0",
+    "@aws-sdk/client-s3": "^3.1179.0",
+    "@aws-sdk/s3-request-presigner": "^3.1179.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.3.0",
@@ -29,8 +29,5 @@
     "firebase-admin": "^14.3.0",
     "mongoose": "^9.13.1",
     "socket.io": "^4.8.4"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.14"
   }
 }

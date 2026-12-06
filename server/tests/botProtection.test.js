@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const express = require("express");
+const { rateLimit } = require("express-rate-limit");
 const { Server } = require("socket.io");
 const { io: connect } = require("../../client/node_modules/socket.io-client");
 const { createAppCheckGuards } = require("../middleware/appCheckGuard");
@@ -114,6 +115,7 @@ test("Turnstile: fail closed on wrong action, hostname, missing token and provid
   const app = express();
   app.use(express.json());
   app.post("/create",
+    rateLimit({ windowMs: 60_000, limit: 240 }),
     createTurnstileGuard("group-create", {
       verify: fakeVerify,
       mode: () => mode,
@@ -157,7 +159,7 @@ test("Turnstile: fail closed on wrong action, hostname, missing token and provid
     // guard is covered separately by a real/default Siteverify route.
     const defaultApp = express();
     defaultApp.use(express.json());
-    defaultApp.post("/", createTurnstileGuard("group-create"),
+    defaultApp.post("/", rateLimit({ windowMs: 60_000, limit: 240 }), createTurnstileGuard("group-create"),
       (req, res) => res.json({ ok: true }));
     const defaultServer = http.createServer(defaultApp);
     try {
@@ -237,7 +239,7 @@ test("Group bot protection accepts authenticated, attested Android requests only
     next();
   });
   for (const action of ["group-create", "group-join"]) {
-    app.post("/api/" + action, createTurnstileGuard(action, {
+    app.post("/api/" + action, rateLimit({ windowMs: 60_000, limit: 240 }), createTurnstileGuard(action, {
       mode: () => "enforce",
       verify: async token => {
         turnstileCalls++;

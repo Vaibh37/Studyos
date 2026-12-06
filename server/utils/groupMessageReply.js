@@ -77,6 +77,10 @@ const buildReplySnapshot =
 
         groupId,
       })
+        // The snapshot needs full attachment array shape for legacy counts,
+        // but never reaction histories, nested replies or unrelated metadata.
+        .select({ _id: 1, userId: 1, displayName: 1, message: 1,
+          deletedFor: 1, isUnsent: 1, attachments: 1 })
         .lean();
 
 

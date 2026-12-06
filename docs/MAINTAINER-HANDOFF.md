@@ -67,6 +67,10 @@ it uses MongoDB 7, the Firebase Auth emulator, Chromium and pinned test-only
 tools. The [security workflow](../.github/workflows/ip-ban-security-checks.yml)
 is the source of truth for current unit and real-MongoDB integration suites.
 Use only disposable resources; some tests perform cleanup writes.
+When adding a top-level `server/tests/*.test.js` suite, include it explicitly
+in the appropriate `run: node --test ...` step of security CI (with disposable
+MongoDB configuration if required). A required inventory test rejects omitted
+suites, including the Android App Check authorization regression.
 
 ## 3. Recover operational context
 

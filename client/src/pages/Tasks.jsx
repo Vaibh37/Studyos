@@ -1,3 +1,4 @@
+import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock } from "../components/WorkspaceStates";
 import {
   useEffect,
@@ -127,7 +128,7 @@ const normalizeTaskPayload = (
 
 function Tasks() {
   const {
-    isGuest,
+    isGuest, firebaseUser,
   } = useAuth();
 
 
@@ -190,6 +191,9 @@ function Tasks() {
   // =======================================================
   // FETCH
   // =======================================================
+
+  useWorkspaceSearchIntent({ guest: isGuest, user: firebaseUser, kind: "task", rows: tasks, ready: !loading,
+    select: task => { setSearchQuery(task.title); setPriorityFilter("all"); setSubjectFilter("all"); setActiveView("all"); } });
 
   const fetchPageData =
     async (fresh = false) => {

@@ -1,3 +1,5 @@
+import { useLocation } from "react-router";
+import { resolvePlanFocusIntent } from "../services/studyPlan";
 import { writeFocusTimerStorage, removeFocusTimerStorage } from "../services/focusTimerTitle";
 import { focusRemainingSeconds, watchFocusCountdown } from "../services/focusCountdown";
 import DialogSurface from "../components/DialogSurface";
@@ -287,6 +289,8 @@ const formatSessionDate =
 // =========================================================
 
 function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
+  const location = useLocation();
+  const appliedPlanKey = useRef(null);
   const {
     isGuest,
     firebaseUser,
@@ -2813,6 +2817,31 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
       void Promise.all([fetchSubjects(), fetchSessions(), fetchGroups()]).catch(() => {});
     }
   }, [view, hydrated]);
+
+  // Apply an agenda suggestion only after loading/restoring the timer. An
+  // active, paused or unsaved session always takes precedence. A navigation
+  // is consumed once even when the room keeps this controller mounted.
+  useEffect(() => {
+    if (view !== "focus" || !hydrated || loading || appliedPlanKey.current === location.key) return;
+    const owner = isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null;
+    const intent = resolvePlanFocusIntent(location.state, owner, subjects);
+    if (!intent) return;
+    appliedPlanKey.current = location.key;
+    if (status !== "idle" || startInFlightRef.current || finishInFlightRef.current || savingSession) {
+      setMessage("Your existing Focus session was preserved.");
+      return;
+    }
+    setSelectedSubjectId(intent.subjectId);
+    setPlannedMinutes(intent.minutes);
+    setRemainingSeconds(intent.minutes * 60);
+    setCustomUnit("min");
+    setCustomDuration(getCustomValueForDuration(intent.minutes));
+    // Suggestions are private by default, even when a room is mounted.
+    setSelectedShareGroupId("");
+    setMessage(intent.subjectMissing
+      ? "Agenda duration is ready. Choose a subject, then start Focus."
+      : "Agenda session is ready. Start Focus when you're ready.");
+  }, [view, hydrated, loading, location.key, location.state, isGuest, firebaseUser?.uid, subjects, status, savingSession]);
 
   // Recovery belongs to the shared timer, not an individual page.
   const canRecoverSession = !isGuest && Boolean(activeRunId) && status === "paused" && canSavePersonal;

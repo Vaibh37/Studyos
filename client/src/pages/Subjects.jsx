@@ -1,6 +1,8 @@
+import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import DialogSurface from "../components/DialogSurface";
 import { WorkspaceSkeleton, WorkspaceEmpty, SkeletonBlock, WorkspaceDisclosure } from "../components/WorkspaceStates";
 import {
+  lazy, Suspense,
   memo,
   useCallback,
   useEffect,
@@ -11,6 +13,7 @@ import {
 import {
   AlertTriangle,
   BookOpen,
+  CalendarDays,
   CheckCircle2,
   ChevronRight,
   Clock3,
@@ -46,6 +49,10 @@ import { buildSubjectList } from "../services/subjectList";
 
 import "../styles/mobile/mobile-subjects.css";
 import "../styles/subjects-v2.css";
+import "../components/ExamPlanner.css";
+import { groupExamPlans } from "../services/examPlan.mjs";
+
+const ExamPlanner = lazy(() => import("../components/ExamPlanner"));
 
 
 // =========================================================
@@ -213,7 +220,7 @@ const formatRelativeDate = (
 
 function Subjects() {
   const {
-    isGuest,
+    isGuest, firebaseUser,
   } = useAuth();
 
   const [
@@ -825,6 +832,9 @@ function Subjects() {
     () => buildSubjectList(subjects, subjectMetrics, sortBy),
     [subjects, subjectMetrics, sortBy]
   );
+  useWorkspaceSearchIntent({ guest: isGuest, user: firebaseUser, kind: "subject", rows: subjects, ready: !loading && !refreshing,
+    select: subject => setSearch(subject.name) });
+
   const visibleSubjects = useMemo(() => subjectList.filter(search), [subjectList, search]);
 
   // =======================================================
@@ -832,6 +842,8 @@ function Subjects() {
   // =======================================================
 
   const [expandedSubjectId, setExpandedSubjectId] = useState(null);
+  const [showExamPlan, setShowExamPlan] = useState(false);
+  const examPlans = useMemo(() => groupExamPlans(tasks), [tasks]);
   const toggleSubject = useCallback(id => {
     setExpandedSubjectId(current => current === id ? null : id);
   }, []);
@@ -881,6 +893,16 @@ function Subjects() {
 
       </header>
 
+      <section className="ep-entry" aria-label="Exam planning">
+        <div className="ep-entry-copy">
+          <span className="ep-entry-icon"><CalendarDays size={22}/></span>
+          <div><h2>Exam plan</h2><p>{examPlans.length ? `${examPlans.length} saved ${examPlans.length === 1 ? "plan" : "plans"} · See progress or reschedule missed work.` : "Turn your syllabus into a daily study and revision schedule."}</p></div>
+        </div>
+        <button type="button" className="ep-primary" disabled={loading || Boolean(error)} onClick={() => setShowExamPlan(true)}>{examPlans.length ? "View plans" : "Plan exam"}</button>
+      </section>
+      {showExamPlan && <Suspense fallback={<p role="status">Opening exam planner…</p>}>
+        <ExamPlanner key={isGuest ? "guest" : firebaseUser?.uid} tasks={tasks} subjects={subjects} isGuest={isGuest} owner={isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null} onClose={() => setShowExamPlan(false)}/>
+      </Suspense>}
 
       {error && (
         <div className="v2s-error" role="alert">

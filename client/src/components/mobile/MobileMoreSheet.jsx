@@ -1,34 +1,13 @@
 import { preloadWorkspacePath } from "../../services/routePreload";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { NavLink } from "react-router";
-import {
-  BarChart3,
-  BookOpen,
-  Cards,
-  CalendarDays,
-  Check,
-  ChevronRight,
-  FileText,
-  MessageCircle,
-  Settings,
-  UsersRound,
-  GraduationCap,
-  X,
-} from "../icons";
+import { Check, ChevronRight, Search, X } from "../icons";
+import { moreItems } from "./moreItems";
+import "../../styles/mobile/mobile-more.css";
 
-export const moreItems = [
-  { to: "/app/subjects", label: "Subjects", icon: BookOpen },
-  { to: "/app/notes", label: "Notes", icon: FileText },
-  { to: "/app/flashcards", label: "Flashcards", icon: Cards },
-  { to: "/app/calendar", label: "Calendar", icon: CalendarDays },
-  { to: "/app/progress", label: "Progress", icon: BarChart3 },
-  { to: "/app/study-rooms", label: "Study Rooms", icon: GraduationCap },
-  { to: "/app/groups", label: "Study Groups", icon: UsersRound },
-  { to: "/app/chats", label: "Chats", icon: MessageCircle },
-  { to: "/app/settings", label: "Settings", icon: Settings },
-];
 
-export default function MobileMoreSheet({ onClose }) {
+
+export default function MobileMoreSheet({ onClose, onSearch }) {
   const dialogRef = useRef(null);
   const drag = useRef(null);
   const closeTimer = useRef(null);
@@ -36,7 +15,7 @@ export default function MobileMoreSheet({ onClose }) {
   const [offset, setOffset] = useState(0);
   const [dragging, setDragging] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     const previousFocus = document.activeElement;
     const previousOverflow = document.body.style.overflow;
@@ -119,6 +98,9 @@ export default function MobileMoreSheet({ onClose }) {
         </button>
       </header>
       <nav className="mobile-more-list" aria-label="Additional navigation">
+        <button type="button" className="mobile-more-item" onClick={onSearch}>
+          <Search className="mobile-more-item-icon" size={23} aria-hidden="true" /><span>Search workspace</span><ChevronRight className="mobile-more-item-end" size={18} aria-hidden="true" />
+        </button>
         {moreItems.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} onPointerEnter={() => preloadWorkspacePath(to)} onFocus={() => preloadWorkspacePath(to)} onPointerDown={() => preloadWorkspacePath(to)} className="mobile-more-item" onClick={onClose}>
             {({ isActive }) => (

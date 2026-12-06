@@ -1,0 +1,44 @@
+.ds-clean .study-plan {
+  grid-area: plan; min-width: 0; background: var(--color-surface);
+  border: 1px solid var(--color-border); border-radius: 13px; padding: 15px 16px;
+  display: grid; gap: 8px; align-self: stretch;
+}
+.study-plan-head, .study-plan-budget, .study-plan-next, .study-plan-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.study-plan-kicker { display: flex; gap: 6px; align-items: center; color: var(--color-success); font-size: 12px; font-weight: 650; }
+.ds-clean .study-plan h2 { font-size: 20px; font-weight: 700; letter-spacing: -.035em; margin-top: 3px; }
+.ds-clean .study-plan-review { display: flex; gap: 6px; align-items: center; color: var(--color-text-secondary); font-size: 13px; min-height: 44px; }
+.ds-clean .study-plan-review:hover { color: var(--color-text); }
+.study-plan-budget { justify-content: flex-start; gap: 6px; }
+.study-plan-budget > span { color: var(--color-text-muted); font-size: 12px; margin-right: 4px; }
+.ds-clean .study-plan-budget button { border: 1px solid var(--color-border); background: transparent; color: var(--color-text-secondary); border-radius: 6px; font-size: 12px; padding: 6px 10px; min-height: 36px; font-weight: 600; }
+.ds-clean .study-plan-budget button[aria-pressed=true] { background: var(--color-selected); border-color: var(--color-selected-border); color: var(--color-text); }
+.ds-clean .study-plan-budget button:hover { background: var(--color-surface-hover); }
+.study-plan-next { border-radius: 8px; padding: 13px 14px; background: var(--color-surface-subtle); border: 1px solid var(--color-border); }
+.study-plan-copy { display: grid; gap: 4px; min-width: 0; flex: 1 1 180px; }
+.study-plan-reason { color: var(--color-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.study-plan-copy > strong { font-size: 17px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+.study-plan-detail, .study-plan-footer, .study-plan-note { color: var(--color-text-muted); font-size: 12px; }
+.ds-clean .study-plan-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 7px; background: var(--color-solid); color: var(--color-solid-text); padding: 0 13px; min-height: 44px; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.ds-clean .study-plan-action:hover { background: var(--color-solid-hover); }
+.study-plan-action-time { font-variant-numeric: tabular-nums; opacity: .8; }
+.ds-clean .study-plan-footer button { border: 0; background: transparent; color: var(--color-text); font-size: 12px; font-weight: 600; min-height: 32px; padding: 0 0 0 8px; }
+.study-plan-blocks { list-style: none; padding: 0; margin: 0; }
+.study-plan-blocks li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--color-border); min-width: 0; }
+.study-plan-block-number { font: 600 12px var(--font-mono); color: var(--color-text-muted); }
+.study-plan-blocks li > div { min-width: 0; flex: 1; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.study-plan-blocks li small { color: var(--color-text-muted); font-size: 12px; }
+.study-plan-blocks li strong { font-size: 14px; }
+.ds-clean .study-plan-blocks a { display: flex; gap: 5px; align-items: center; font-size: 13px; min-height: 44px; min-width: 44px; }
+.study-plan-rest { padding: 12px; background: var(--color-success-bg); border-radius: 7px; }
+.study-plan-rest strong { color: var(--color-success); font-size: 15px; }
+.study-plan-rest p { font-size: 13px; color: var(--color-text-secondary); margin-top: 4px; }
+@media (max-width: 600px) {
+  .ds-clean .study-plan { padding: 14px; gap: 8px; }
+  .study-plan-head { gap: 2px 8px; }
+  .ds-clean .study-plan h2 { font-size: 18px; }
+  .study-plan-budget > span { flex-basis: 100%; }
+  .ds-clean .study-plan-budget button { min-height: 44px; flex: 1; }
+  .ds-clean .study-plan-action { flex: 1 0 100%; }
+}

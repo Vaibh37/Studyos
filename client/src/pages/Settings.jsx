@@ -1938,6 +1938,9 @@ function Settings() {
           await clearAccountStudyData(firebaseUser, deleteText);
           noteDrafts.clear(firebaseUser);
         }
+        // Explicit "DELETE" also removes this workspace's remembered PDF
+        // copies on the current device. The original files are untouched.
+        await (await import("../services/documentLibrary")).forgetAllDocuments(isGuest?"guest":"account:"+firebaseUser.uid);
 
         dispatchStudyDataUpdated();
 
