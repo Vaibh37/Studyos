@@ -43,14 +43,15 @@ For example, **only if a disposable MongoDB container is already available**:
 
 ```sh
 npm ci --prefix server
+npm ci --prefix ops/ci-tools
 node --test ops/capacity/stats.test.mjs
-STUDYOS_CAPACITY=isolated-local-only firebase emulators:exec --only auth \
+STUDYOS_CAPACITY=isolated-local-only ops/ci-tools/node_modules/.bin/firebase emulators:exec --only auth \
   --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive \
   "node ops/capacity/run.mjs"
 ```
 
-Use Firebase CLI 15.37.0 (the same pinned version as the existing isolated
-browser CI). The benchmark does not accept a target URL or credentials.
+The shared test-only lockfile pins Firebase CLI 15.37.0 and its transitive
+dependencies (the same installation as browser CI). The benchmark does not accept a target URL or credentials.
 
 ## Read the results
 

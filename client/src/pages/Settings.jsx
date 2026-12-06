@@ -4,7 +4,7 @@ import { readProfileName, writeProfileName, clearProfileName } from "../services
 import { noteDrafts, GUEST_DRAFT_SCOPE } from "../services/noteDrafts";
 import { withDeadline } from "../services/deadline";
 import DialogSurface from "../components/DialogSurface";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from "react-router";
 import {
   BadgeCheck,
@@ -64,6 +64,7 @@ import DeleteAccountSettings from "../components/DeleteAccountSettings";
 import StudySelect from "../components/StudySelect";
 
 import "./Settings.mobile.css";
+const OfflineWorkspaceSettings = lazy(() => import("../components/OfflineWorkspaceSettings"));
 
 // =========================================================
 // LOCAL PREFERENCES
@@ -484,7 +485,7 @@ function Settings() {
         );
 
         showErrorMessage(
-          "Couldn't sign out. Please try again."
+          logoutError?.message || "Couldn't sign out. Please try again."
         );
       } finally {
         setLoggingOut(
@@ -1938,6 +1939,9 @@ function Settings() {
           await clearAccountStudyData(firebaseUser, deleteText);
           noteDrafts.clear(firebaseUser);
         }
+        // Explicit "DELETE" also removes this workspace's remembered PDF
+        // copies on the current device. The original files are untouched.
+        await (await import("../services/documentLibrary")).forgetAllDocuments(isGuest?"guest":"account:"+firebaseUser.uid);
 
         dispatchStudyDataUpdated();
 
@@ -3322,6 +3326,7 @@ function Settings() {
           {activeSection ===
             "data" && (
             <section className="settings-v2-section-stack">
+              <Suspense fallback={<p role="status">Loading offline settings…</p>}><OfflineWorkspaceSettings user={firebaseUser} isGuest={isGuest}/></Suspense>
 
               <div className="settings-v2-panel">
 

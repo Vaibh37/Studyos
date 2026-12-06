@@ -1045,6 +1045,7 @@ function Tasks() {
                   subjectsById={subjectsById}
                   subjectOptions={subjectOptions}
                   dateContext={dateContext}
+                  focusOwner={isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null}
                   togglePending={pendingToggles.has(String(task._id))}
                   {...rowActions}
                 />

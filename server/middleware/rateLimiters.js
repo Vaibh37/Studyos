@@ -170,6 +170,17 @@ const authenticatedApiLimiter = rateLimit({
   message: { message: "Too many account requests. Please slow down." },
 });
 
+// Each exam-plan write can touch up to 60 tasks. Keep bulk writes under
+// the ordinary per-account request budget (6 × 60), including retries.
+const examPlanWriteLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 6,
+  keyGenerator: userOrIpKey,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Too many exam plan writes. Try again in a minute." },
+});
+
 // Each dashboard bundle reads up to three private collections. Keep a much
 // tighter limit than a single-resource read, without relaxing other limits.
 const dashboardReadLimiter = rateLimit({
@@ -182,6 +193,7 @@ const dashboardReadLimiter = rateLimit({
 });
 
 module.exports = {
+  examPlanWriteLimiter,
   dashboardReadLimiter,
   authenticatedApiLimiter,
   globalApiLimiter,

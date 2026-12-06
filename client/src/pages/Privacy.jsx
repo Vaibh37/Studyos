@@ -190,6 +190,28 @@ function Privacy() {
           optional audience analytics.
         </p>
         <p>
+          Signed-in users can optionally enable an offline workspace in Settings.
+          This downloads private study lists and saves pending note changes in
+          this browser's IndexedDB, in addition to caching public app assets.
+          These copies are not separately encrypted. Use only a trusted device.
+          While offline StudyOS cannot reverify cloud access or detect changes
+          made elsewhere. Pending notes sync when you reconnect and conflicts
+          require review. Removing offline access or signing out clears the
+          private download; signing out is blocked while edits are pending.
+          Browser storage may be cleared or evicted, so sync important work.
+        </p>
+        <p>
+          The PDF reader processes document files on your device. If you choose
+          to remember a PDF, an unencrypted copy and your last page are stored
+          in this browser, scoped to the active guest or signed-in workspace.
+          Remembered files stay here after sign-out; use only a trusted browser.
+          You can forget copies from the reader, clear site data, or use the
+          study-data/account deletion controls to remove this workspace's local
+          copies. Saving a reading note includes the document name, its file
+          fingerprint, cited page numbers, selected excerpts and your own notes.
+          Signed-in notes sync like other notes; the PDF itself does not.
+        </p>
+        <p>
           Google Analytics was previously used but is no longer loaded by
           StudyOS. Optional Vercel Web Analytics is disabled unless you enable it
           below. It measures visits to selected public informational pages and

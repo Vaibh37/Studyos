@@ -334,7 +334,34 @@ test("removing one of two group members immediately revokes all live sockets and
     // Compare real MongoDB replies on the same member fixture. Typing and
     // reactions only need profile fields; every event must still query the
     // current authenticated membership (including duplicate typing events).
-    const reactionMessage = await GroupMessage.create({ groupId, userId: ownerUid, message: "Reaction fixture" });
+    const reactionMessage = await GroupMessage.create({
+      groupId, userId: ownerUid, message: "m".repeat(2000),
+      replyTo: { messageId: new Types.ObjectId(), userId: ownerUid, message: "r".repeat(2000) },
+      attachments: [{ storageKey: "synthetic/reaction.pdf", fileName: "document.pdf",
+        mimeType: "application/pdf", size: 1024, uploadedBy: ownerUid }],
+      deletedFor: [outsiderUid],
+    });
+    const messageBefore = await GroupMessage.findById(reactionMessage._id).lean();
+    const reactionFinds = [];
+    const pendingReactionFinds = new Map();
+    const onReactionFind = event => {
+      if (event.databaseName === socialDB.name && event.commandName === "find" &&
+          event.command.find === GroupMessage.collection.name &&
+          String(event.command.filter._id) === String(reactionMessage._id)) {
+        pendingReactionFinds.set(event.requestId, event.command);
+      }
+    };
+    const onReactionReply = event => {
+      const command = pendingReactionFinds.get(event.requestId);
+      if (!command) return;
+      pendingReactionFinds.delete(event.requestId);
+      reactionFinds.push({
+        filter: command.filter, projection: command.projection,
+        bytes: BSON.calculateObjectSize(event.reply.cursor.firstBatch[0]),
+      });
+    };
+    dbClient.on("commandStarted", onReactionFind);
+    dbClient.on("commandSucceeded", onReactionReply);
     const membershipCommands = [];
     const pendingMemberQueries = new Map();
     const onMemberFind = event => {
@@ -392,9 +419,24 @@ test("removing one of two group members immediately revokes all live sockets and
       assert.equal(removed.ok, true);
       assert.equal(removed.update.action, "removed");
       assert.deepEqual(removed.update.reactions, []);
+      assert.equal(reactionFinds.length, 2, "one selected message read per toggle");
+      for (const read of reactionFinds) {
+        assert.deepEqual(read.projection, { _id: 1, groupId: 1, isUnsent: 1, reactions: 1, __v: 1 });
+        assert.equal(String(read.filter.groupId), groupId);
+        assert.deepEqual(read.filter.deletedFor, { $ne: memberUid });
+        assert(read.bytes < BSON.calculateObjectSize(messageBefore) / 4);
+      }
+      console.info("Reaction snapshot BSON body: " + BSON.calculateObjectSize(messageBefore) +
+        " -> " + reactionFinds[0].bytes + " bytes");
+      const messageAfter = await GroupMessage.findById(reactionMessage._id).lean();
+      assert.deepEqual(messageAfter.reactions, []);
+      for (const key of ["userId", "message", "attachments", "replyTo", "deletedFor", "isUnsent"]) {
+        assert.deepEqual(messageAfter[key], messageBefore[key], key + " must not change");
+      }
 
       assert.equal(typingUpdates.length, 2, "reaction traffic must not emit typing updates");
-      assert.equal(membershipCommands.length, 7, "one membership read per event");
+      assert.equal((await join(memberA)).ok, true);
+      assert.equal(membershipCommands.length, 8, "one membership read per event");
       for (const reply of membershipCommands.slice(1)) {
         assert.deepEqual(reply.filter, baseline.filter);
         assert.deepEqual(reply.projection, { _id: 0, displayName: 1, picture: 1 });
@@ -415,6 +457,8 @@ test("removing one of two group members immediately revokes all live sockets and
         assert.deepEqual(reply.docs, []);
       }
     } finally {
+      dbClient.off("commandStarted", onReactionFind);
+      dbClient.off("commandSucceeded", onReactionReply);
       dbClient.off("commandStarted", onMemberFind);
       dbClient.off("commandSucceeded", onMemberReply);
     }

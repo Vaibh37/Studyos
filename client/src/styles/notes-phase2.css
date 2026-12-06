@@ -2868,3 +2868,10 @@ ul[data-type="taskList"] {
 #root .n3-workspace.is-pristine .n3-empty-action {
   min-height: 44px; font-size: 14px; padding-inline: 16px;
 }
+
+/* Document reader entry point; source links appear only in reading notes. */
+.n3-header-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.n3-page.n3-clean .n3-pdf-trigger{background:transparent;color:var(--color-text);border-color:var(--color-border)}
+.n3-page.n3-clean .n3-pdf-trigger:hover:not(:disabled){background:var(--color-surface-hover)}
+.n3-source-link{display:inline-flex;width:max-content;max-width:100%;align-items:center;gap:7px;margin:4px 0 10px;padding:6px 10px;border:1px solid var(--color-border);border-radius:8px;color:var(--color-text-secondary);background:var(--color-surface-subtle);font-size:12px}
+@media(max-width:440px){.n3-header-actions{gap:5px}.n3-page.n3-clean .n3-pdf-trigger{padding:0 9px;font-size:12px!important}.n3-page.n3-clean .n3-pdf-trigger svg{display:none}.n3-page.n3-clean .n3-new{padding:0 9px}}

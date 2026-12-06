@@ -9,6 +9,7 @@ on:
       - "client/**"
       - "server/**"
       - "ops/e2e/**"
+      - "ops/ci-tools/**"
       - ".github/workflows/browser-e2e.yml"
       - ".github/workflows/browser-e2e-shard.yml"
   workflow_dispatch:
