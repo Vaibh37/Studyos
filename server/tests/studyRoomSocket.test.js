@@ -523,3 +523,21 @@ test("room publication reuses only unchanged immutable public rows", async () =>
   assert.notEqual(packets.at(-1).participants[1].id, original.participants[0].id);
   assert.strictEqual(packets.at(-1).participants[0], changedDesk.participants[1]);
 });
+
+test("realtime limiter default budgets ignore wall-clock jumps", t => {
+  const { createSocketRateLimiter } = require("../utils/socketRateLimiter");
+  const wall = 1_800_000_000_000;
+  const windowMs = 60_000;
+  t.mock.method(Date, "now", () => wall);
+  const limit = createSocketRateLimiter([{ windowMs, max: 1 }], { maxKeys: 1 });
+  assert.equal(limit("first").allowed, true);
+  Date.now.mock.mockImplementation(() => wall + 86_400_000);
+  assert.equal(limit("first").allowed, false, "forward jump must not reset an active budget");
+  assert.equal(limit("second").allowed, false, "forward jump must not free active identity capacity");
+  Date.now.mock.mockImplementation(() => wall - 86_400_000);
+  const result = limit("first");
+  assert.equal(result.allowed, false);
+  assert.ok(Number.isInteger(result.retryAfterMs));
+  assert.ok(result.retryAfterMs >= 1 && result.retryAfterMs <= windowMs,
+    "backward jump must not lengthen retry time");
+});
