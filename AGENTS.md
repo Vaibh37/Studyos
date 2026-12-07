@@ -30,7 +30,7 @@ Use disposable databases, emulator identities and synthetic content for tests. N
 ## Validate and release
 
 - Run relevant local tests and the frontend build/bundle budget where applicable. The exact integration and browser commands are maintained in [security CI](.github/workflows/ip-ban-security-checks.yml) and [browser CI](.github/workflows/browser-e2e-shard.yml).
-- Require successful current `security-checks` and aggregate `browser-journeys` on PRs, including documentation changes. Verify relevant Vercel previews and respect branch protection; do not bypass a pending or failed check.
+- Require successful current `security-checks` and aggregate `browser-journeys` on PRs, including documentation changes. Verify relevant Vercel previews and respect branch protection; do not bypass required, pending or failed checks. Follow the narrowly scoped preview scheduling and quota policy in the deployment runbook; do not treat a deferred preview as a successful deployment.
 - Follow the [deployment runbook](docs/DEPLOYMENT-RUNBOOK.md) for release verification and incident response. Follow [dependency maintenance](docs/DEPENDENCY-MAINTENANCE.md) for upgrades.
 - Do not restore production data, rotate credentials, change provider settings or roll back live deployments without explicit operator authorization and a recovery plan.
 - Update documentation when a change alters development, architecture, security or operations. Explain any unverified step honestly.
