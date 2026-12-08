@@ -42,6 +42,10 @@ function createAccountGrantStore(collection,{issuer,resource,clientIds,clock=Dat
       }
       return grant;
     },
+    async listForUser(uid){
+      if(!text(uid,128))return [];
+      return collection.find({issuer,resource,uid,revokedAt:null,expiresAt:{$gt:safeTime()}},{projection:{_id:0,id:1,authorizedAt:1,expiresAt:1,scopes:1}}).sort({authorizedAt:-1}).limit(20).toArray();
+    },
     async disconnect(uid,id){
       if(!text(uid,128)||!text(id,128))return false;
       const r=await collection.updateOne({issuer,resource,uid,id,revokedAt:null},{$set:{revokedAt:safeTime()}});

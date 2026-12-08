@@ -133,7 +133,7 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   };
   const makeProof=overrides=>new SignJWT({iss:linkIssuer,aud:linkClient,sub:"fixture-external",nonce,iat:t,exp:t+120,auth_time:t,email:"fixture@example.test",email_verified:true,...overrides}).setProtectedHeader({alg:"RS256",typ:"JWT"}).sign(key.privateKey);
   const consent=createAuth0LinkConsent({issuer:linkIssuer,redirectUri,linkClientId:linkClient,mcpClientId:clientId,store,
-    grantStore:{async linkFromConsent(args){grants++;grantArgs=args;return {id:"grant-fixture",expiresAt:args.expiresAt};},async disconnect(){return true;}},
+    grantStore:{async linkFromConsent(args){grants++;grantArgs=args;return {id:"grant-fixture",expiresAt:args.expiresAt};},async disconnect(){return true;},async listForUser(uid){assert.equal(uid,"firebase-alice");return [];}},
     verifyFirebaseSession:async request=>request==="alice"?{uid:"firebase-alice",auth_time:t}:request==="bob"?{uid:"firebase-bob",auth_time:t}:null,
     clock:()=>now,keyResolver:async()=>key.publicKey,
     fetchImpl:async (url,options)=>{exchanges++;assert.equal(url.href,linkIssuer+"oauth/token");assert.equal(options.body.get("client_id"),linkClient);assert.equal(options.body.get("code_verifier").length,43);return new Response(JSON.stringify({id_token:token}),{status:200});}
@@ -176,7 +176,7 @@ test("browser account-link routes require exact origin, enrolled App Check, rece
       return {uid:"firebase-alice",auth_time:token==="stale"?t-301:t};
     },
     store:{async start(row){writes++;seenUid=row.uid;},async claim(){return null;},async finish(){return false;},async approve(){return null;},async erase(){}},
-    grantStore:{async linkFromConsent(){throw Error("Not reached");},async disconnect(){return false;}}
+    grantStore:{async linkFromConsent(){throw Error("Not reached");},async disconnect(){return false;},async listForUser(uid){assert.equal(uid,"firebase-alice");return [];}}
   });
   const app=express();app.use("/api/mcp-link",router);
   const server=http.createServer(app);
@@ -198,6 +198,7 @@ test("browser account-link routes require exact origin, enrolled App Check, rece
     assert.equal((await post("/start",{uid:"firebase-bob"})).status,400);
     assert.equal((await post("/approve",{approvalId:"x",confirmed:true,scopes:["studyos:tasks:write"]})).status,400);
     assert.equal(writes,0);
+    assert.deepEqual((await post("/status",{})).body,{connections:[]});
     const started=await post("/start",{});
     assert.equal(started.status,200);assert.equal(writes,1);assert.equal(seenUid,"firebase-alice");
     const url=new URL(started.body.authorizeUrl);

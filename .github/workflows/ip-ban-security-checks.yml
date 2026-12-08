@@ -54,7 +54,6 @@ jobs:
         run: npm ci --prefix server
       - name: Resolve and test isolated official MCP SDK transport
         run: |
-          npm install --prefix server/mcp/sdk-package --package-lock-only --ignore-scripts --no-fund
           npm ci --prefix server/mcp/sdk-package --ignore-scripts --no-fund
           npm audit --prefix server/mcp/sdk-package --omit=dev --audit-level=moderate
           node --test server/mcp/sdk-package/transport.test.mjs

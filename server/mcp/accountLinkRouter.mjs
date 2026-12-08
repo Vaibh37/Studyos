@@ -66,6 +66,7 @@ export function createAccountLinkRouter({
   action("/complete","complete",["code","state"]);
   action("/approve","approve",["approvalId","confirmed"]);
   action("/disconnect","disconnect",["grantId"]);
+  action("/status","status",[]);
   router.use((err,req,res,next)=>{
     if(res.headersSent)return next(err);
     return error(res,err?.type==="entity.too.large"?413:400,"Invalid connection request.");

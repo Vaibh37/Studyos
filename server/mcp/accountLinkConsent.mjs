@@ -47,7 +47,7 @@ export function createAuth0LinkConsent({
      !bounded(linkClientId,1024)||!bounded(mcpClientId,1024)||linkClientId===mcpClientId||
      typeof verifyFirebaseSession!=="function"||
      !["start","claim","finish","approve","erase"].every(k=>typeof store?.[k]==="function")||
-     !["linkFromConsent","disconnect"].every(k=>typeof grantStore?.[k]==="function"))throw Error("Invalid consent configuration");
+     !["linkFromConsent","disconnect","listForUser"].every(k=>typeof grantStore?.[k]==="function"))throw Error("Invalid consent configuration");
   const keys=keyResolver??createRemoteJWKSet(new URL(".well-known/jwks.json",origin));
   const at=()=>{const n=clock();if(!Number.isSafeInteger(n))throw Error("Invalid clock");return n;};
   async function browser(request){
@@ -110,6 +110,10 @@ export function createAuth0LinkConsent({
       const grant=await grantStore.linkFromConsent({uid,subject:approved.subject,clientId:mcpClientId,
         scopes:[...scopes],expiresAt:now+7*86400000});
       return {linked:true,grantId:grant.id,scopes:[...scopes],expiresAt:grant.expiresAt};
+    },
+    async status(request){
+      const uid=await browser(request);
+      return {connections:await grantStore.listForUser(uid)};
     },
     async disconnect(request,{grantId}={}){
       const uid=await browser(request);
