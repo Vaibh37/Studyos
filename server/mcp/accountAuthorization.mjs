@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { scopes as knownScopes } from "./accountTools.js";
+import accountTools from "./accountTools.js";
+const { scopes: knownScopes } = accountTools;
 
 // Resource-server verification only. It does not issue tokens, automatically
 // link accounts, or accept Firebase ID tokens from MCP clients.
