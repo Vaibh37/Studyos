@@ -270,10 +270,16 @@ test("R2 presigned PUT cryptographically binds approved file size and MIME type"
     }
     return originalLoad.call(this, request, parent, isMain);
   };
-  let createUploadUrl;
-  try { ({createUploadUrl} = require("../services/r2Storage")) }
+  let createUploadUrl, sanitizeFileName, createGroupStorageKey;
+  try { ({createUploadUrl, sanitizeFileName, createGroupStorageKey} = require("../services/r2Storage")) }
   finally { Module._load = originalLoad; }
   try {
+    for (const name of [".", "..", " .. "]) {
+      assert.equal(sanitizeFileName(name), "file");
+      assert.ok(createGroupStorageKey("group", name).endsWith("/file"));
+    }
+    assert.equal(sanitizeFileName("notes.pdf"), "notes.pdf");
+    assert.equal(sanitizeFileName(".hidden"), ".hidden");
     const {uploadUrl} = await createUploadUrl({storageKey:"groups/test/document.pdf",mimeType:"application/pdf",size:112});
     const signed = new URL(uploadUrl).searchParams.get("X-Amz-SignedHeaders").split(";");
     assert.ok(signed.includes("content-type"), signed.join(","));
