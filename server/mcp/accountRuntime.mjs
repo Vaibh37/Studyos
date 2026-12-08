@@ -35,11 +35,11 @@ function createReadBudget(clock){
   };
 }
 
-export async function createAccountMcpRuntime({env,db,firebaseAuth,verifyAppCheckToken,data,clock=Date.now}){
+export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,verifyAppCheckToken,data,clock=Date.now}){
   const config=readAccountMcpConfig(env);
   if(!config)return null;
   if(!db||typeof db.collection!=="function"||typeof firebaseAuth?.verifyIdToken!=="function"||typeof firebaseAuth?.getUser!=="function"||
-     typeof verifyAppCheckToken!=="function")throw Error("Account MCP requires production identity and storage");
+     typeof verifyAppCheckToken!=="function"||typeof mongoClient?.withSession!=="function")throw Error("Account MCP requires production identity and storage");
   const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId}=config;
   const grantStore=grants.createAccountGrantStore(db.collection("mcpAccountGrants"),{issuer,resource,clientIds:[mcpClientId],clock});
   const consentStore=createLinkConsentStore(db.collection("mcpLinkConsent"));
@@ -64,6 +64,10 @@ export async function createAccountMcpRuntime({env,db,firebaseAuth,verifyAppChec
   const transport=createReadOnlyAccountTransport({issuer,resource,run});
   const linkRouter=createAccountLinkRouter({
     issuer,redirectUri,linkClientId,mcpClientId,store:consentStore,grantStore,appIds:[appId],clock,
+    // Consume approval and change the grant together. A disconnect must
+    // not leave a consumed approval free to create a grant after it returns.
+    withLinkTransaction:operation=>mongoClient.withSession(session=>
+      session.withTransaction(()=>operation(session),{writeConcern:{w:"majority"}})),
     verifyFirebaseIdToken:(token,revoke)=>firebaseAuth.verifyIdToken(token,revoke),
     verifyAppCheckToken
   });

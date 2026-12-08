@@ -26,7 +26,7 @@ function createAccountGrantStore(collection,{issuer,resource,clientIds,clock=Dat
       if(!q||q.issuer!==issuer||q.resource!==resource||!validIdentity(q.subject,q.clientId))return null;
       return collection.findOne({...identity(q.subject,q.clientId),revokedAt:null,expiresAt:{$gt:safeTime()}},{projection:{_id:0}});
     },
-    async linkFromConsent({uid,subject,clientId,scopes,expiresAt}){
+    async linkFromConsent({uid,subject,clientId,scopes,expiresAt},session){
       const now=safeTime();
       if(!text(uid,128)||!validIdentity(subject,clientId)||!validScopes(scopes)||
           !Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt-now>30*86400000)throw Error("Invalid verified consent");
@@ -35,7 +35,7 @@ function createAccountGrantStore(collection,{issuer,resource,clientIds,clock=Dat
       // A different Firebase account must not silently take over an identity,
       // even if it knows the external subject or the prior grant was revoked.
       try{
-        await collection.updateOne({...key,uid},{$set:grant},{upsert:true});
+        await collection.updateOne({...key,uid},{$set:grant},{upsert:true,session});
       }catch(e){
         if(e?.code===11000)throw Error("Account link conflict");
         throw e;
@@ -46,9 +46,9 @@ function createAccountGrantStore(collection,{issuer,resource,clientIds,clock=Dat
       if(!text(uid,128))return [];
       return collection.find({issuer,resource,uid,revokedAt:null,expiresAt:{$gt:safeTime()}},{projection:{_id:0,id:1,authorizedAt:1,expiresAt:1,scopes:1}}).sort({authorizedAt:-1}).limit(20).toArray();
     },
-    async disconnect(uid,id){
+    async disconnect(uid,id,session){
       if(!text(uid,128)||!text(id,128))return false;
-      const r=await collection.updateOne({issuer,resource,uid,id,revokedAt:null},{$set:{revokedAt:safeTime()}});
+      const r=await collection.updateOne({issuer,resource,uid,id,revokedAt:null},{$set:{revokedAt:safeTime()}},{session});
       return r.modifiedCount===1;
     },
     async eraseUser(uid){

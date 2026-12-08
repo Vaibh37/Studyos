@@ -4,6 +4,7 @@ import GithubMark from "./GithubMark";
 import { FEATURE_REQUEST_URL } from "../../services/supportLinks";
 
 const copyrightYear = new Date().getFullYear();
+const copyrightYears = copyrightYear > 2026 ? `2026–${copyrightYear}` : "2026";
 
 const columns = [
   {
@@ -49,6 +50,7 @@ const columns = [
       ["Terms & Conditions", "/terms"],
       ["Cookie & Analytics Preferences", "/privacy#analytics-preferences"],
       ["Open-source License", "https://github.com/Vaibh37/Studyos/blob/main/LICENSE"],
+      ["Branding Policy", "https://github.com/Vaibh37/Studyos/blob/main/BRANDING.md"],
     ],
   },
 ];
@@ -83,8 +85,8 @@ function MarketingFooter() {
         </div>
 
         <div className="marketing-footer-bottom">
-          <span>© {copyrightYear} StudyOS</span>
-          <span>Built by Vaibh37</span>
+          <span>© {copyrightYears} Vaibh37 and StudyOS contributors</span>
+          <span>StudyOS by <a href="https://github.com/Vaibh37" target="_blank" rel="noreferrer">Vaibh37</a></span>
           <a href="https://github.com/Vaibh37/Studyos" target="_blank" rel="noreferrer" aria-label="StudyOS GitHub repository">
             <GithubMark size={17} />
           </a>

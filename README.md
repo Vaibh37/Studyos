@@ -7,6 +7,8 @@
 An open-source study workspace for organizing your work, building consistent
 study habits, and focusing alongside other learners.
 
+Created by [Vaibh37](https://github.com/Vaibh37). The upstream repository was created on September 8, 2026. Find the maintained service at [studyos37.space](https://studyos37.space/) and see our [branding policy](BRANDING.md).
+
 [Open StudyOS](https://studyos37.space) · [Free Exam Planner](https://studyos37.space/comeback) · [Help Center](https://studyos37.space/help) · [Changelog](https://studyos37.space/changelog) · [System Status](https://studyos37.space/status)
 
 [![Latest release](https://img.shields.io/github/v/release/Vaibh37/Studyos?style=flat-square&label=release)](https://github.com/Vaibh37/Studyos/releases)
@@ -459,7 +461,7 @@ they are not a promise of currently available functionality.
 
 ## Contributing
 
-Issues and focused pull requests are welcome.
+Issues and focused pull requests are welcome. Students and contributors can help by sharing reproducible feedback, suggesting improvements, reviewing accessibility and mobile behavior, or improving documentation. Keep contributions constructive and use a distinct identity for independent deployments; see [the branding policy](BRANDING.md).
 
 1. Describe the problem, expected behavior and intended scope.
 2. Create a branch from the current `main`; avoid unrelated changes.
@@ -478,8 +480,11 @@ personal and commercial use, modification and redistribution subject to its
 conditions, including required license and attribution notices. See [NOTICE](NOTICE).
 
 Third-party libraries and assets remain subject to their respective licenses.
-The Apache License does not grant trademark rights to the StudyOS name or
-branding. Future separately developed proprietary modules or commercial services
+Section 6 of the Apache License does not grant permission to use the licensor's
+product names or trademarks beyond its stated attribution exception. See the
+[StudyOS branding policy](BRANDING.md) for guidance on accurate attribution and
+distinguishing independent deployments. This policy does not change the software
+license or claim registered trademark status. Future separately developed proprietary modules or commercial services
 may use other terms; code already released under Apache 2.0 remains subject to
 that license.
 

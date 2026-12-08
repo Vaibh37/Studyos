@@ -1,3 +1,4 @@
 for (const element of document.querySelectorAll("[data-copyright-year]")) {
-  element.textContent = String(new Date().getFullYear());
+  const year = new Date().getFullYear();
+  element.textContent = year > 2026 ? `2026–${year}` : "2026";
 }

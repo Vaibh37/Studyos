@@ -517,7 +517,7 @@ const startServer =
           const {createAccountMcpRuntime}=await import("./mcp/accountRuntime.mjs");
           const {getAppCheck}=require("firebase-admin/app-check");
           accountMcpRuntime=await createAccountMcpRuntime({
-            env:process.env,db:mongoose.connection.db,
+            env:process.env,db:mongoose.connection.db,mongoClient:mongoose.connection.getClient(),
             firebaseAuth:require("./config/firebaseAdmin"),
             verifyAppCheckToken:token=>getAppCheck().verifyToken(token)
           });

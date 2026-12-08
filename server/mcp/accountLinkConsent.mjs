@@ -29,23 +29,23 @@ export function createLinkConsentStore(collection){
       const result=await collection.replaceOne({uid,attemptId,phase:"exchanging",expiresAt:{$gt:now}},row);
       return result.matchedCount===1;
     },
-    async approve(uid,attemptId,now){
-      return collection.findOneAndDelete({uid,attemptId,phase:"confirm",expiresAt:{$gt:now}});
+    async approve(uid,attemptId,now,session){
+      return collection.findOneAndDelete({uid,attemptId,phase:"confirm",expiresAt:{$gt:now}},{session});
     },
-    async erase(uid){
-      return collection.deleteMany({uid});
+    async erase(uid,session){
+      return collection.deleteMany({uid},{session});
     }
   });
 }
 export function createAuth0LinkConsent({
   issuer,redirectUri,linkClientId,mcpClientId,store,grantStore,
-  verifyFirebaseSession,clock=Date.now,fetchImpl=fetch,keyResolver
+  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver
 }){
   const origin=https(issuer);
   https(redirectUri);
   if(!origin.hostname.endsWith(".auth0.com")||origin.pathname!=="/"||
      !bounded(linkClientId,1024)||!bounded(mcpClientId,1024)||linkClientId===mcpClientId||
-     typeof verifyFirebaseSession!=="function"||
+     typeof verifyFirebaseSession!=="function"||typeof withLinkTransaction!=="function"||
      !["start","claim","finish","approve","erase"].every(k=>typeof store?.[k]==="function")||
      !["linkFromConsent","disconnect","listForUser"].every(k=>typeof grantStore?.[k]==="function"))throw Error("Invalid consent configuration");
   const keys=keyResolver??createRemoteJWKSet(new URL(".well-known/jwks.json",origin));
@@ -103,13 +103,16 @@ export function createAuth0LinkConsent({
       return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime()};
     },
     async approve(request,{approvalId,confirmed}={}){
-      const uid=await browser(request),now=at();
+      const uid=await browser(request);
       if(confirmed!==true||typeof approvalId!=="string"||!/^[a-f0-9-]{36}$/.test(approvalId))throw Error("Explicit account-link approval required");
-      const approved=await store.approve(uid,approvalId,new Date(now));
-      if(!approved)throw Error("Account-link approval expired or already used");
-      const grant=await grantStore.linkFromConsent({uid,subject:approved.subject,clientId:mcpClientId,
-        scopes:[...scopes],expiresAt:now+7*86400000});
-      return {linked:true,grantId:grant.id,scopes:[...scopes],expiresAt:grant.expiresAt};
+      return withLinkTransaction(async session=>{
+        const now=at();
+        const approved=await store.approve(uid,approvalId,new Date(now),session);
+        if(!approved)throw Error("Account-link approval expired or already used");
+        const grant=await grantStore.linkFromConsent({uid,subject:approved.subject,clientId:mcpClientId,
+          scopes:[...scopes],expiresAt:now+7*86400000},session);
+        return {linked:true,grantId:grant.id,scopes:[...scopes],expiresAt:grant.expiresAt};
+      });
     },
     async status(request){
       const uid=await browser(request);
@@ -117,8 +120,10 @@ export function createAuth0LinkConsent({
     },
     async disconnect(request,{grantId}={}){
       const uid=await browser(request);
-      await store.erase(uid);
-      return {disconnected:await grantStore.disconnect(uid,grantId)};
+      return withLinkTransaction(async session=>{
+        await store.erase(uid,session);
+        return {disconnected:await grantStore.disconnect(uid,grantId,session)};
+      });
     }
   });
 }
