@@ -23,45 +23,48 @@ async function disconnectInvalidFirebaseSockets(
 ) {
   const sockets = [...io.sockets.sockets.values()]
     .filter(socket => socket.user?.uid);
-  const userIds = [...new Set(sockets.map(socket => socket.user.uid))];
-  const accounts = new Map();
+  const byUid = new Map();
+  for (const socket of sockets) {
+    const uid = socket.user.uid;
+    if (!byUid.has(uid)) byUid.set(uid, []);
+    byUid.get(uid).push(socket);
+  }
 
-  // A single backend lookup per user, even with many open tabs/devices.
-  await Promise.all(userIds.map(async uid => {
+  let disconnected = 0;
+  const nowSeconds = now / 1000;
+  // Evaluate each UID as soon as its lookup settles. An unrelated slow
+  // provider request must not delay already-known account revocations.
+  await Promise.all([...byUid].map(async ([uid, userSockets]) => {
+    let account;
     try {
-      accounts.set(uid, await auth.getUser(uid));
+      account = await auth.getUser(uid);
     } catch (error) {
       if (error?.code === "auth/user-not-found") {
-        accounts.set(uid, null);
+        account = null;
       } else {
         // Transient provider failures should not sign everyone out.
         // Token expiry is still checked below; retry account state next pass.
         logError("Firebase socket revocation recheck unavailable:", error, logger.error.bind(logger));
-        accounts.set(uid, undefined);
+      }
+    }
+    for (const socket of userSockets) {
+      if (!socket.connected || socket.user.uid !== uid) continue;
+      const session = socket.data.firebaseSession;
+
+      // During an authentication-provider outage, don't assume the user was
+      // revoked, but never permit an expired/malformed token to stay active.
+      const unavailable = account === undefined;
+      const expired = !session ||
+        !Number.isFinite(session.expiresAt) || nowSeconds >= session.expiresAt ||
+        !Number.isFinite(session.authTime);
+      if ((unavailable && expired) ||
+          (!unavailable && isSessionInvalid(session, account, nowSeconds))) {
+        socket.disconnect(true);
+        disconnected++;
       }
     }
   }));
-
-  let disconnected = 0;
-  const nowSeconds = now / 1000;
-  for (const socket of sockets) {
-    if (!socket.connected) continue;
-    const account = accounts.get(socket.user.uid);
-    const session = socket.data.firebaseSession;
-
-    // During an authentication-provider outage, don't assume the user was
-    // revoked, but never permit an expired/malformed token to stay active.
-    const unavailable = account === undefined;
-    const expired = !session ||
-      !Number.isFinite(session.expiresAt) || nowSeconds >= session.expiresAt ||
-      !Number.isFinite(session.authTime);
-    if ((unavailable && expired) ||
-        (!unavailable && isSessionInvalid(session, account, nowSeconds))) {
-      socket.disconnect(true);
-      disconnected++;
-    }
-  }
-  return { checkedSockets: sockets.length, checkedUsers: userIds.length, disconnected };
+  return { checkedSockets: sockets.length, checkedUsers: byUid.size, disconnected };
 }
 
 // Token expiry must not depend on the provider responding to the periodic

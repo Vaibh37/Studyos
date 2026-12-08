@@ -1,6 +1,10 @@
+const { performance } = require("node:perf_hooks");
+
 // Bounded sliding-window budgets. Expired identities must not accumulate for
 // the lifetime of the process, and floods of distinct keys cannot grow forever.
-function createSocketRateLimiter(limits = [], { clock = Date.now, maxKeys = 50_000 } = {}) {
+// Use monotonic integer milliseconds for process-local budgets; wall-clock
+// corrections must not reset active limits or extend retry delays.
+function createSocketRateLimiter(limits = [], { clock = () => Math.floor(performance.now()), maxKeys = 50_000 } = {}) {
   const attemptsByUser = new Map();
   const largestWindow = Math.max(...limits.map(limit => limit.windowMs), 0);
   let nextSweep = 0;
