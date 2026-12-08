@@ -1,0 +1,95 @@
+name: StudyOS merge queue
+
+on:
+  pull_request:
+    paths:
+      - 'ops/merge-queue*.mjs'
+      - '.github/workflows/merge-queue.yml'
+      - 'docs/MERGE-QUEUE.md'
+  workflow_run:
+    workflows: ['StudyOS security checks', 'StudyOS browser journeys']
+    types: [completed]
+  status:
+  push:
+    branches: [main]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Apply approved queue entries (otherwise read-only dry run)'
+        type: boolean
+        default: false
+  schedule:
+    # Recovery only; normal progression is driven by CI, preview and push events.
+    - cron: '*/10 * * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test ops/merge-queue.test.mjs
+
+  reconcile:
+    if: >-
+      github.repository == 'Vaibh37/Studyos' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (vars.STUDYOS_MERGE_QUEUE_ENABLED == 'true' &&
+        (github.event_name == 'schedule' || github.event_name == 'push' ||
+         (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.head_repository.id == github.repository_id) ||
+         (github.event_name == 'status' && github.event.context == 'Vercel' &&
+          github.event.state != 'pending') ||
+         (github.event_name == 'issue_comment' && github.event.issue.number == 217 &&
+          github.event.comment.user.id == 158248067 &&
+          startsWith(github.event.comment.body, '/merge-queue ')))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: studyos-current-main-merge-queue
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+      checks: read
+      statuses: read
+    environment: merge-queue
+    steps:
+      # Always run trusted main code, never candidate refs or artifacts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Create repository-scoped installation token
+        id: app
+        if: vars.STUDYOS_MERGE_QUEUE_ENABLED == 'true' && (github.event_name != 'workflow_dispatch' || inputs.apply)
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.STUDYOS_MERGE_QUEUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STUDYOS_MERGE_QUEUE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Studyos
+          permission-contents: write
+          permission-pull-requests: write
+          permission-actions: read
+          permission-issues: read
+          permission-checks: read
+          permission-statuses: read
+      - name: Reconcile approved queue
+        env:
+          MERGE_QUEUE_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          MERGE_QUEUE_APP_TOKEN: ${{ steps.app.outputs.token != '' }}
+          MERGE_QUEUE_APPLY: ${{ vars.STUDYOS_MERGE_QUEUE_ENABLED == 'true' && (github.event_name != 'workflow_dispatch' || inputs.apply) }}
+        run: node ops/merge-queue.mjs

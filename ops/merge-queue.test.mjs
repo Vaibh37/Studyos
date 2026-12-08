@@ -1,0 +1,70 @@
+import test from "node:test";
+import { parseQueue, treeMap, delta, sameDelta, safeScope, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, tick, queue } from "./merge-queue.mjs";
+const OWNER=158248067;
+function ok(value,msg="assertion failed"){if(!value)throw Error(msg);}
+function eq(a,b){ok(JSON.stringify(a)===JSON.stringify(b),"expected "+JSON.stringify(b)+" got "+JSON.stringify(a));}
+const h1="1".repeat(40),h2="2".repeat(40),h3="3".repeat(40),h4="4".repeat(40);
+const blob=s=>"blob:100644:"+s;
+const owner={id:OWNER,type:"User"};
+test("owner-only exact-head queue with cancellation", ()=>{eq(parseQueue([{id:3,user:owner,body:"/merge-queue cancel 4"},{id:1,user:owner,body:"/merge-queue 4 "+h1+"\n/merge-queue 5 "+h2+" ci-only"},{id:2,user:{id:9,type:"User"},body:"/merge-queue 5 "+h3},{id:4,user:owner,body:"/merge-queue 8 "+h1+" trailing"}]),[{n:5,sha:h2,ciOnly:true,approval:1}]);});
+test("reapproval replaces the old head and moves to tail", ()=>{const q=parseQueue([{id:1,user:owner,body:"/merge-queue 4 "+h1+"\n/merge-queue 5 "+h2},{id:2,user:owner,body:"/merge-queue 4 "+h3}]);eq(q.map(x=>[x.n,x.sha]),[[5,h2],[4,h3]]);});
+test("truncated trees are rejected", ()=>{let threw=false;try{treeMap({truncated:true,tree:[]})}catch{threw=true}ok(threw);});
+test("exact delta includes both blobs and file modes", ()=>{const a=new Map([["server/a.js",blob(h1)]]),b=new Map([["server/a.js",blob(h2)]]);eq(delta(a,b),[["server/a.js",blob(h1),blob(h2)]]);ok(!sameDelta(delta(a,b),delta(new Map([["server/a.js",blob(h3)]]),b)));});
+test("unrelated main changes allow refresh; same-file changes block", ()=>{const d=[["server/a.js",blob(h1),blob(h2)]];ok(canRefresh(d,new Map([["server/a.js",blob(h1)],["client/b.js",blob(h3)]])));ok(!canRefresh(d,new Map([["server/a.js",blob(h3)]])));});
+test("file directory collision blocks refresh", ()=>{ok(!canRefresh([["server/a",null,blob(h1)]],new Map([["server/a/b",blob(h2)]])));});
+test("workflow and symlink changes cannot be queued", ()=>{ok(!safeScope([[".github/workflows/a.yml",null,blob(h1)]]));ok(!safeScope([["server/link",null,"blob:120000:"+h1]]));ok(safeScope([["server/a.js",blob(h1),blob(h2)]]));});
+test("preview exemption requires explicit ci-only and reviewed allowlist", ()=>{const pr={head:{ref:"ci-only/fix"}}, approval={ciOnly:true};ok(previewExempt(pr,approval,[["server/utils/socketRateLimiter.js",blob(h1),blob(h2)]]));ok(!previewExempt(pr,approval,[["client/src/App.jsx",blob(h1),blob(h2)]]));ok(!previewExempt({head:{ref:"fix/a"}},approval,[["docs/a.md",null,blob(h1)]]));});
+test("only quota-only optional preview failures are deferrable", ()=>{eq(previewGate({statuses:[]},false),"pending");eq(previewGate({statuses:[]},true),"success");eq(previewGate({statuses:[{context:"Vercel",state:"failure",target_url:"https://vercel.com/team?upgradeToPro=build-rate-limit"}]},true),"success");eq(previewGate({statuses:[{context:"Vercel",state:"failure",target_url:"https://example.com/?upgradeToPro=build-rate-limit"}]},true),"failed");eq(previewGate({statuses:[{context:"Vercel",state:"failure",target_url:"https://vercel.com/team/project/build"}]},true),"failed");});
+test("drafts, forks, and wrong base rejected", ()=>{const pr={number:7,state:"open",merged:false,draft:false,head:{sha:h1,ref:"fix",repo:{full_name:"Vaibh37/Studyos"}},base:{sha:h2,ref:"main",repo:{full_name:"Vaibh37/Studyos"}}};ok(eligible(pr,7,"Vaibh37/Studyos"));ok(!eligible({...pr,draft:true},7,"Vaibh37/Studyos"));ok(!eligible({...pr,head:{...pr.head,repo:{full_name:"someone/fork"}}},7,"Vaibh37/Studyos"));ok(!eligible({...pr,base:{...pr.base,ref:"development"}},7,"Vaibh37/Studyos"));});
+test("runs must match PR, head, repository and base", ()=>{const pr={number:7,head:{sha:h1}}, run={event:"pull_request",head_sha:h1,head_repository:{full_name:"Vaibh37/Studyos"},pull_requests:[{number:7,head:{sha:h1},base:{sha:h2}}]};eq(selectRun({workflow_runs:[run]},pr,"Vaibh37/Studyos",h2),run);eq(selectRun({workflow_runs:[run]},pr,"Vaibh37/Studyos",h3),undefined);eq(selectRun({workflow_runs:[{...run,event:"push"}]},pr,"Vaibh37/Studyos",h2),undefined);});
+test("all named browser shards and aggregate must succeed", ()=>{const run={status:"completed",conclusion:"success"}, required=["a","b","aggregate"], jobs=required.map(name=>({name,status:"completed",conclusion:"success"}));eq(jobGate(run,{total_count:3,jobs},required),"success");eq(jobGate(run,{total_count:2,jobs:jobs.slice(0,2)},required),"failed");eq(jobGate(run,{total_count:3,jobs:[jobs[0],{...jobs[1],conclusion:"skipped"},jobs[2]]},required),"failed");eq(jobGate({...run,status:"in_progress"},null,required),"pending");});
+test("strict ruleset and no bypass required", ()=>{const rules={enforcement:"active",target:"branch",bypass_actors:[],conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:[]}},rules:[{type:"pull_request",parameters:{allowed_merge_methods:["merge"]}},{type:"non_fast_forward"},{type:"required_status_checks",parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:"security-checks",integration_id:15368},{context:"browser-journeys",integration_id:15368}]}}]};ok(verifyRules(rules));ok(!verifyRules({...rules,bypass_actors:[{actor_id:1}]}));ok(!verifyRules({...rules,enforcement:"disabled"}));});
+
+
+const queueRepo="Vaibh37/Studyos";
+const treeData=entries=>({truncated:false,tree:entries.map(([path,sha])=>({path,sha,mode:"100644",type:"blob"}))});
+const rulesFixture={enforcement:"active",target:"branch",bypass_actors:[],conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:[]}},rules:[{type:"pull_request",parameters:{allowed_merge_methods:["merge"]}},{type:"non_fast_forward"},{type:"required_status_checks",parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:"security-checks",integration_id:15368},{context:"browser-journeys",integration_id:15368}]}}]};
+function queueFixture({behind=false,failed=false,changedApproval=false,uncertain=false,wrongDelta=false,closed=false}={}) {
+  const base=behind?h3:h2;
+  const pr={number:7,state:"open",merged:false,draft:false,mergeable:true,mergeable_state:behind?"behind":"clean",head:{sha:h1,ref:"fix/a",repo:{full_name:queueRepo}},base:{sha:base,ref:"main",repo:{full_name:queueRepo}}};
+  const oldTree="5".repeat(40),headTree="6".repeat(40),baseTree="7".repeat(40);
+  const writes=[],logs=[];
+  let ledgerReads=0,merged=false;
+  const names={security:["backend-security","frontend-security","security-checks"],browser:["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"]};
+  const run=id=>({id,status:"completed",conclusion:failed&&id===1?"failure":"success",event:"pull_request",head_sha:h1,head_repository:{full_name:queueRepo},pull_requests:[{number:7,head:{sha:h1},base:{sha:base}}]});
+  const api=async(path,options={})=>{
+    if(options.method){
+      writes.push({path,options});
+      if(path==="pulls/7/update-branch") return {message:"Updating pull request branch."};
+      if(path==="pulls/7/merge"){merged=!uncertain;return {merged:true,sha:h4};}
+      throw Error("Unexpected write");
+    }
+    if(path==="git/ref/heads/main")return {object:{sha:base}};
+    if(path==="rulesets/28539155")return rulesFixture;
+    if(path.startsWith("issues/217/comments?"))return [{id:1,user:owner,body:changedApproval&&++ledgerReads>1?"/merge-queue cancel 7":"/merge-queue 7 "+h1}];
+    if(path.startsWith("pulls?state=open&"))return closed?[]:[{number:7}];
+    if(path==="pulls/7")return merged?{...pr,state:"closed",merged:true,merge_commit_sha:h4}:pr;
+    if(path==="compare/"+base+"..."+h1+"?per_page=1")return {behind_by:behind?1:0,merge_base_commit:{sha:h2}};
+    if(path==="git/commits/"+h1)return {tree:{sha:headTree}};
+    if(path==="git/commits/"+h2)return {tree:{sha:oldTree}};
+    if(behind&&path==="git/commits/"+h3)return {tree:{sha:baseTree}};
+    if(path==="git/trees/"+oldTree+"?recursive=1")return treeData([["server/a.js",h3]]);
+    if(path==="git/trees/"+headTree+"?recursive=1")return treeData([["server/a.js",h4]]);
+    if(path==="git/trees/"+baseTree+"?recursive=1")return treeData([["server/a.js",wrongDelta?h2:h3],["client/b.js",h1]]);
+    if(path.startsWith("actions/workflows/ip-ban-security-checks.yml/"))return {workflow_runs:[run(1)]};
+    if(path.startsWith("actions/workflows/browser-e2e.yml/"))return {workflow_runs:[run(2)]};
+    if(path.startsWith("actions/runs/")){const required=path.includes("/1/")?names.security:names.browser;return {total_count:required.length,jobs:required.map(name=>({name,status:"completed",conclusion:"success"}))};}
+    if(path==="commits/"+h1+"/status?per_page=100")return {sha:h1,statuses:[{context:"Vercel",state:"success"}]};
+    if(path==="commits/"+h1+"/check-runs?filter=latest&per_page=100")return {total_count:0,check_runs:[]};
+    throw Error("Unexpected read: "+path);
+  };
+  return {api,writes,logs,run:apply=>tick(api,queueRepo,apply,x=>logs.push(x))};
+}
+test("read-only dry run reaches the merge decision without any write",async()=>{const f=queueFixture();eq(await f.run(false),"merge");eq(f.writes,[]);});
+test("ready candidate is merged with exact expected SHA then reconciled",async()=>{const f=queueFixture();eq(await f.run(true),"merged");eq(f.writes,[{path:"pulls/7/merge",options:{method:"PUT",body:{sha:h1,merge_method:"merge"}}}]);});
+test("outdated candidate only requests expected-head synchronization",async()=>{const f=queueFixture({behind:true});eq(await f.run(true),"waiting");eq(f.writes,[{path:"pulls/7/update-branch",options:{method:"PUT",body:{expected_head_sha:h1},expected:202}}]);});
+test("overlap, failed CI, and terminal requests make no writes",async()=>{for(const options of [{behind:true,wrongDelta:true},{failed:true},{closed:true}]){const f=queueFixture(options);eq(await f.run(true),"idle");eq(f.writes,[]);}});
+test("a cancelled approval discovered immediately before mutation prevents the merge",async()=>{const f=queueFixture({changedApproval:true});eq(await f.run(true),"waiting");eq(f.writes,[]);});
+test("ambiguous merge result cannot be reported as a verified merge",async()=>{const f=queueFixture({uncertain:true});let failed=false;try{await f.run(true)}catch(e){failed=/Uncertain merge/.test(e.message);}ok(failed);eq(f.writes.length,1);});
+
+test("browser gate requires all six named workers and aggregate",()=>{const names=["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"], run={status:"completed",conclusion:"success"}, jobs=names.map(name=>({name,status:"completed",conclusion:"success"}));eq(jobGate(run,{total_count:jobs.length,jobs},names),"success");for (const omitted of names){const subset=jobs.filter(j=>j.name!==omitted);eq(jobGate(run,{total_count:subset.length,jobs:subset},names),"failed");}});

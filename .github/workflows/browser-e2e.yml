@@ -1,6 +1,7 @@
 name: StudyOS browser journeys
 
 on:
+  workflow_call:
   # Required checks must report a result for every pull request, including docs-only changes.
   pull_request:
   push:
@@ -22,29 +23,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  guest-and-chaos:
+  guest-ui-chaos:
     uses: ./.github/workflows/browser-e2e-shard.yml
     with:
-      suite: guest-and-chaos
+      suite: guest-ui-chaos
 
-  authenticated:
+  guest-study:
     uses: ./.github/workflows/browser-e2e-shard.yml
     with:
-      suite: authenticated
+      suite: guest-study
 
-  # Preserve the existing branch-protection context. Always report failure
-  # when a shard is failed, cancelled or skipped; a skipped required job
-  # otherwise counts as success in GitHub's merge rules.
+  documents-offline:
+    uses: ./.github/workflows/browser-e2e-shard.yml
+    with:
+      suite: documents-offline
+
+  authenticated-private:
+    uses: ./.github/workflows/browser-e2e-shard.yml
+    with:
+      suite: authenticated-private
+
+  authenticated-focus:
+    uses: ./.github/workflows/browser-e2e-shard.yml
+    with:
+      suite: authenticated-focus
+
+  authenticated-social:
+    uses: ./.github/workflows/browser-e2e-shard.yml
+    with:
+      suite: authenticated-social
+
+  # Keep the required context unchanged. Every shard must actually succeed.
   browser-journeys:
-    needs: [guest-and-chaos, authenticated]
+    needs: [guest-ui-chaos, guest-study, documents-offline, authenticated-private, authenticated-focus, authenticated-social]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require both isolated browser suites
+      - name: Require all six isolated browser shards
         env:
-          GUEST_AND_CHAOS: ${{ needs.guest-and-chaos.result }}
-          AUTHENTICATED: ${{ needs.authenticated.result }}
+          SHARD_RESULTS: ${{ toJSON(needs) }}
         run: |
-          printf 'guest-and-chaos: %s\nauthenticated: %s\n' "$GUEST_AND_CHAOS" "$AUTHENTICATED"
-          test "$GUEST_AND_CHAOS" = success && test "$AUTHENTICATED" = success
+          node --input-type=module -e '
+            const expected = ["guest-ui-chaos","guest-study","documents-offline","authenticated-private","authenticated-focus","authenticated-social"];
+            const results = JSON.parse(process.env.SHARD_RESULTS);
+            if (Object.keys(results).length !== expected.length ||
+                !expected.every(name => results[name]?.result === "success")) {
+              console.error(results); process.exit(1);
+            }
+            console.log("All six isolated browser shards passed");
+          '
