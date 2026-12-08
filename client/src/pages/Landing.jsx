@@ -32,7 +32,9 @@ const homeStructuredData = {
         "StudyOS",
 
       alternateName:
-        "Study OS",
+        ["Study OS", "studyos37.space"],
+
+      publisher: { "@id": "https://studyos37.space/#maintainer" },
 
       description:
         "Plan tasks, organize subjects and notes, run focus sessions, track progress, and use an optional leaderboard in one student productivity workspace.",
@@ -54,11 +56,21 @@ const homeStructuredData = {
       applicationCategory:
         "EducationalApplication",
 
+      creator: { "@id": "https://studyos37.space/#maintainer" },
+
+      publisher: { "@id": "https://studyos37.space/#maintainer" },
+
       operatingSystem:
         "Any",
 
       description:
         "Plan tasks, organize subjects and notes, run focus sessions, track progress, and use an optional leaderboard in one student productivity workspace.",
+    },
+    {
+      "@type": "Person",
+      "@id": "https://studyos37.space/#maintainer",
+      name: "Vaibh37",
+      url: "https://github.com/Vaibh37",
     },
   ],
 };
@@ -67,7 +79,7 @@ function Landing() {
   return (
     <div className="marketing-page marketing-home">
       <Seo
-        title="StudyOS — Study Planner, Focus Timer & Productivity Workspace"
+        title="StudyOS by Vaibh37 | Study Planner & Focus Timer"
         description="Plan tasks, organize subjects and notes, run focus sessions, track progress, and use an optional leaderboard in one student productivity workspace."
         path="/"
         structuredData={homeStructuredData}

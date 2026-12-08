@@ -9,7 +9,7 @@ function Terms() {
       title="Terms & Conditions"
       intro="The rules for using the hosted StudyOS service, your content, and our responsibilities."
     >
-      <p className="marketing-document-updated">Last updated: November 28, 2026</p>
+      <p className="marketing-document-updated">Last updated: December 8, 2026</p>
 
       <section>
         <h2>1. About StudyOS</h2>
@@ -121,7 +121,12 @@ function Terms() {
           claims of affiliation or endorsement. Third-party assets and separately
           licensed materials remain subject to their respective terms. Respect
           applicable attribution and copyright notices, and do not impersonate
-          the official StudyOS service.
+          the upstream StudyOS service. See our{" "}
+          <a href="https://github.com/Vaibh37/Studyos/blob/main/BRANDING.md" target="_blank" rel="noreferrer">
+            branding policy
+          </a>{" "}
+          for guidance on accurate attribution and independent project identities.
+          This policy does not modify Apache 2.0 or restrict otherwise lawful use.
         </p>
       </section>
 
