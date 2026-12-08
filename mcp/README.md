@@ -1,6 +1,6 @@
 # StudyOS MCP — public preview
 
-This standalone, localhost-only prototype exposes two read-only tools:
+This standalone public-only prototype exposes two read-only tools:
 `studyos_info` and `plan_exam`. The second reuses the existing workspace
 exam scheduler without creating tasks, contacting the database, or storing
 syllabus text. It preserves the scheduler's capacity and unscheduled-work
@@ -17,9 +17,7 @@ The local endpoint is `http://127.0.0.1:8737/mcp`. Configure a Secure MCP
 Tunnel to the local endpoint, then create a private custom MCP server
 connection in ChatGPT Plugins. The tunnel must preserve an allowed local
 Host and omit browser Origin. Choose no authentication **only for this
-public-only preview**. A public HTTPS deployment or a verified tunnel and
-ChatGPT interoperability test is still required; neither has been done
-by this change. This is a small legacy Streamable HTTP JSON implementation,
+public-only preview**. A hosted adapter is provided in api/mcp.mjs for a separate Vercel project. A public HTTPS deployment and ChatGPT interoperability test are still required. This is a small legacy Streamable HTTP JSON implementation,
 supporting the 2025 handshake revisions. It does not implement the 2026
 stateless discovery protocol, SSE, sessions, or the complete MCP SDK.
 Use the official SDK for a production account-enabled service.
@@ -47,5 +45,4 @@ account-deletion regression tests before connecting private accounts.
 
 See [ChatGPT custom MCP setup](https://developers.openai.com/api/docs/guides/custom-mcp-server)
 and [MCP authentication](https://developers.openai.com/plugins/build/auth).
-No deployment configuration, live app route, data access or auth policy is
-changed by this preview.
+The isolated hosted adapter has no credentials, database access or live app route changes. Deploy it as a separate project, not into the existing StudyOS Vercel project. Use the exact tested sources, including the workspace scheduler imported from client/src/services/examPlan.mjs; preserve the directory layout. Vercel's system hostname variables must be enabled, and its project-specific protection must permit remote MCP clients. Never relax protection on the main StudyOS application. Keep this preview limited to the public planner and do not attach account credentials.
