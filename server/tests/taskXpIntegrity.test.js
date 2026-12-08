@@ -108,16 +108,21 @@ test("task XP cannot be farmed without verified Focus, completion replay or prio
     assert.equal((await rank()).score, 0);
     assert.equal((await rank()).focusMinutes, 0);
 
-    // The user has two hours of server-verified Focus, earned today.
-    // The maximum task bonus is 25% of their Focus XP (30 points).
+    // Anchor both fixtures to yesterday UTC so the two-hour session and
+    // completed tasks remain on the same scoring day even near midnight.
     const now = new Date();
+    const startedAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1, 12));
+    const endedAt = new Date(startedAt.getTime() + 120 * 60 * 1000);
+    await Task.updateMany({ userId: user }, { $set: { firstCompletedAt: endedAt, completedAt: endedAt } });
+
+    // The maximum task bonus is 25% of the verified Focus XP (30 points).
     await StudySession.create({
       userId: user,
       subjectName: "CI Verified Focus",
       plannedMinutes: 120,
       durationSeconds: 120 * 60,
-      startedAt: new Date(now.getTime() - 120 * 60 * 1000),
-      endedAt: now,
+      startedAt,
+      endedAt,
       verified: true,
     });
     const ranked = await rank();
