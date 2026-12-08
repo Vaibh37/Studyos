@@ -22,3 +22,7 @@ Before enabling account access:
 4. Require current security and browser checks, two-user disposable database/Firebase emulator tests and independent authorization/data-ownership review. Verify actual ChatGPT login, read, explicit write, expiry, revocation and disconnect with synthetic accounts before connecting real accounts.
 
 This is staged account functionality, not a claim of deployed OAuth or connected account access. See [OpenAI plugin OAuth](https://developers.openai.com/plugins/build/auth).
+
+## Mutation approval candidate (not mounted)
+
+`server/mcp/mutationApproval.js` provides a private, five-minute approval gate bound to the exact validated tool arguments and verified account link. The Mongo adapter atomically consumes approved operations once; concurrent retries cannot reuse a consumed approval. A new request never authorizes itself. The browser identity callback must be supplied by the existing Firebase Auth/App Check protected route, not a model-provided UID. The future consent UI must display the exact operation and digest before approval. Before mounting, require a bounded rate limiter, initialized unique/TTL indexes, disposable Mongo concurrency tests, Firebase account-deletion cleanup of approval records, and verified browser consent. Pending payloads are private, short-lived, and must never be logged. This candidate is not deployed and does not enable deletion or account reset.

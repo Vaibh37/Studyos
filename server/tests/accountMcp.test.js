@@ -50,3 +50,42 @@ test("strict arguments, credential-derived owner, write confirmation and revisio
   assert.equal((await g.run("update_task",{id,expectedRevision:0,title:"Revised"},token)).structuredContent.saved,true);
   assert.equal(g.calls[0].uid,"alice");
 });
+
+const {createMutationApprovalGate}=require("../mcp/mutationApproval");
+test("operation approval is owner/link/payload-bound, expires and is consumed at most once",async()=>{
+  let now=100000,rows=new Map();
+  const store={
+    async request(row,t){const old=rows.get(row.digest);if(!old||old.expiresAt<=t)rows.set(row.digest,row);},
+    async pending(uid,t){return [...rows.values()].filter(r=>r.uid===uid&&r.status==="pending"&&r.expiresAt>t);},
+    async approve(uid,id,digest,t){const r=rows.get(digest);if(!r||r.id!==id||r.uid!==uid||r.status!=="pending"||r.expiresAt<=t)return false;r.status="approved";return true;},
+    async consume(uid,digest,t){const r=rows.get(digest);if(!r||r.uid!==uid||r.status!=="approved"||r.expiresAt<=t)return false;r.status="consumed";return true;}
+  };
+  const alice={},bob={};
+  const gate=createMutationApprovalGate({store,clock:()=>now,verifyBrowserUser:async req=>req===alice?"alice":req===bob?"bob":null});
+  const linked={...principal,grantId:"grant-a",clientId:"chatgpt",subject:"external-alice",authorizedAt:90000};
+  const op={principal:linked,tool:"create_task",args:{title:"Read",priority:"low"}};
+  assert.equal(await gate.confirmMutation(op),false);
+  const [p]=await gate.listPending(alice);
+  assert.ok(p.id);
+  assert.deepEqual(await gate.listPending(bob),[]);
+  await assert.rejects(()=>gate.listPending({uid:"alice"}));
+  assert.equal(await gate.approve(bob,p),false);
+  assert.equal(await gate.approve(alice,{...p,digest:"0".repeat(64)}),false);
+  assert.equal(await gate.approve(alice,p),true);
+  assert.equal(await gate.approve(alice,p),false);
+  assert.equal(await gate.confirmMutation({...op,args:{...op.args,title:"Different"}}),false);
+  assert.equal(await gate.confirmMutation({...op,principal:{...linked,grantId:"other"}}),false);
+  assert.equal(await gate.confirmMutation({...op,principal:{...linked,uid:"bob"}}),false);
+  const reordered={...op,args:{priority:"low",title:"Read"}};
+  const attempts=await Promise.all([gate.confirmMutation(op),gate.confirmMutation(reordered)]);
+  assert.equal(attempts.filter(Boolean).length,1);
+  assert.equal(await gate.confirmMutation(op),false);
+  const next={...op,args:{title:"Another"}};
+  assert.equal(await gate.confirmMutation(next),false);
+  const approval=(await gate.listPending(alice)).find(r=>r.args.title==="Another");
+  assert.equal(await gate.approve(alice,approval),true);
+  now+=300001;
+  assert.equal(await gate.confirmMutation(next),false);
+  assert.equal(await gate.approve(alice,approval),false);
+  await assert.rejects(()=>gate.confirmMutation({...op,tool:"list_tasks"}));
+});
