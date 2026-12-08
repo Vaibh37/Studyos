@@ -1,4 +1,5 @@
 import test from "node:test";
+import { request } from "node:http";
 import assert from "node:assert/strict";
 import { createMcpServer, dispatch } from "../../mcp/server.mjs";
 import { callTool, toolDefinitions } from "../../mcp/tools.mjs";
@@ -44,7 +45,18 @@ test("real local HTTP JSON transport, origin and host restrictions, bounded requ
   assert.equal((await reply.json()).result.tools.length,2);
   assert.equal((await post(JSON.stringify({jsonrpc:"2.0",method:"notifications/initialized"}))).status,202);
   assert.equal((await post("{}",{Origin:"https://example.com"})).status,403);
-  assert.equal((await post("{}",{Host:"example.com"})).status,403);
+  // Node fetch manages the Host header itself; use a real HTTP request
+  // with an explicit Host so the host guard is exercised on the wire.
+  const rejectedHost = await new Promise((resolve,reject)=>{
+    const req=request(url,{method:"POST",headers:{...headers,Host:"example.com","Content-Length":2}},res=>{
+      res.resume();
+      res.once("end",()=>resolve(res.statusCode));
+      res.once("error",reject);
+    });
+    req.once("error",reject);
+    req.end("{}");
+  });
+  assert.equal(rejectedHost,403);
   assert.equal((await post("{}",{"Content-Type":"text/plain"})).status,415);
   assert.equal((await post("{")).status,400);
   assert.equal((await post(" ".repeat(33*1024))).status,413);
