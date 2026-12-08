@@ -45,3 +45,27 @@ auth validation and duplicate registration, dropped reads and interrupted
 signed uploads, simultaneous sessions and streak check-ins across time zones,
 notification denial, theme persistence, narrow/landscape and large-root-font
 layout checks, account deletion/re-registration and an isolated loopback IP ban.
+
+## Six-way parallel CI
+
+The required `browser-journeys` aggregate now requires every one of six
+isolated runners to succeed, including on documentation-only PRs. The
+`guest-ui-chaos`, `guest-study`, `documents-offline`,
+`authenticated-private`, `authenticated-focus` and `authenticated-social`
+shards partition the existing journeys without removing assertions. Every
+runner owns its disposable MongoDB, Auth Emulator, application processes and
+Chromium. The original one-minute server-verified Focus session is unchanged;
+it now runs independently of private-data and social journeys. The social shard
+registers its own synthetic Bob before the original separate-browser sign-in.
+Local `all` and `authenticated` preserve the original shared-account order;
+`guest-and-chaos` remains supported. Set `STUDYOS_E2E_SUITE` to any of the six
+names to reproduce a CI shard. The partition test checks all groups and gates.
+
+Independent locked npm installs run concurrently. Chromium is installed from
+the locked Playwright version, then an actual headless launch verifies runner
+libraries; if unavailable, the official dependency installer runs and the
+launch must pass. Bundle budget verification remains mandatory on the social
+shard. No production endpoints, credentials or caches of authenticated state
+are used. Six runners trade more total runner work for lower wall-clock latency;
+actual throughput depends on available concurrent runners. Do not shorten the
+real Focus timer or skip slow assertions to meet a latency target.
