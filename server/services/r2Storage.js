@@ -67,13 +67,8 @@ function sanitizeFileName(
         "_"
       );
 
-  return (
-    cleaned.slice(
-      0,
-      180
-    ) ||
-    "file"
-  );
+  const bounded = cleaned.slice(0, 180);
+  return !bounded || bounded === "." || bounded === ".." ? "file" : bounded;
 }
 
 

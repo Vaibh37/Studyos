@@ -170,8 +170,52 @@ test("revoked, disabled and deleted Firebase sessions lose HTTP and live socket 
     });
     assert.equal(expired.disconnected, 1);
     assert.equal([...io.sockets.sockets.values()].length, 0);
+
+    await assertIndependentRevocations(disconnectInvalidFirebaseSockets);
   } finally {
     for (const entry of clients) entry.disconnect();
     await new Promise(resolve => io.close(resolve));
   }
 });
+
+async function assertIndependentRevocations(disconnectInvalidFirebaseSockets) {
+  const now = 100_000;
+  const socket = (uid, authTime = 10) => ({
+    user: { uid }, connected: true,
+    data: { firebaseSession: { authTime, expiresAt: 200 } },
+    disconnect(force) { assert.equal(force, true); this.connected = false; },
+  });
+  const revoked = socket("revoked");
+  const freshTab = socket("revoked", 90);
+  const slow = socket("slow");
+  const missing = socket("missing");
+  const unavailable = socket("unavailable");
+  const sockets = [slow, revoked, freshTab, missing, unavailable];
+  const calls = [];
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const sweep = disconnectInvalidFirebaseSockets({ sockets: { sockets: new Map(sockets.map((s, i) => [i, s])) } }, {
+    now,
+    logger: { error() {} },
+    auth: { async getUser(uid) {
+      calls.push(uid);
+      if (uid === "slow") return blocked;
+      if (uid === "missing") throw Object.assign(new Error(), { code: "auth/user-not-found" });
+      if (uid === "unavailable") throw Object.assign(new Error(), { code: "auth/internal-error" });
+      return { tokensValidAfterTime: new Date(80_000).toISOString() };
+    } },
+  });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(revoked.connected, false, "known revocation must not wait for an unrelated account lookup");
+    assert.equal(missing.connected, false, "known deleted accounts must be disconnected immediately");
+    assert.equal(freshTab.connected, true, "newer sessions for the same UID remain valid");
+    assert.equal(slow.connected, true);
+    assert.equal(unavailable.connected, true, "transient provider failures do not revoke healthy sessions");
+  } finally {
+    release({ tokensValidAfterTime: new Date(0).toISOString() });
+    await sweep;
+  }
+  assert.deepEqual(await sweep, { checkedSockets: 5, checkedUsers: 4, disconnected: 2 });
+  assert.equal(calls.filter(uid => uid === "revoked").length, 1);
+}
