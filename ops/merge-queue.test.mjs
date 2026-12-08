@@ -24,14 +24,15 @@ test("strict ruleset and no bypass required", ()=>{ok(verifyRules(rulesFixture))
 const queueRepo="Vaibh37/Studyos";
 const treeData=entries=>({truncated:false,tree:entries.map(([path,sha])=>({path,sha,mode:"100644",type:"blob"}))});
 const rulesFixture={id:28539155,source_type:"Repository",source:"Vaibh37/Studyos",updated_at:"2026-12-02T10:10:11.326+05:30",enforcement:"active",target:"branch",bypass_actors:[],current_user_can_bypass:"never",conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:[]}},rules:[{type:"pull_request",parameters:{allowed_merge_methods:["merge"]}},{type:"non_fast_forward"},{type:"deletion"},{type:"required_status_checks",parameters:{strict_required_status_checks_policy:true,do_not_enforce_on_create:false,required_status_checks:[{context:"security-checks",integration_id:15368},{context:"browser-journeys",integration_id:15368}]}}]};
-function queueFixture({behind=false,failed=false,changedApproval=false,uncertain=false,wrongDelta=false,closed=false}={}) {
+function queueFixture({behind=false,failed=false,changedApproval=false,uncertain=false,wrongDelta=false,closed=false,legacy=false,staleBase=false,divergedBase=false,changedBase=false,oldRunBase=false}={}) {
   const base=behind?h3:h2;
-  const pr={number:7,state:"open",merged:false,draft:false,mergeable:true,mergeable_state:behind?"behind":"clean",head:{sha:h1,ref:"fix/a",repo:{full_name:queueRepo}},base:{sha:base,ref:"main",repo:{full_name:queueRepo}}};
+  const pr={number:7,state:"open",merged:false,draft:false,mergeable:true,mergeable_state:behind?"behind":"clean",head:{sha:h1,ref:"fix/a",repo:{full_name:queueRepo}},base:{sha:staleBase?(divergedBase?h4:h2):base,ref:"main",repo:{full_name:queueRepo}}};
   const oldTree="5".repeat(40),headTree="6".repeat(40),baseTree="7".repeat(40);
   const writes=[],logs=[];
-  let ledgerReads=0,merged=false;
+  let ledgerReads=0,prReads=0,merged=false;
   const names={security:["backend-security","frontend-security","security-checks"],browser:["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"]};
-  const run=id=>({id,status:"completed",conclusion:failed&&id===1?"failure":"success",event:"pull_request",head_sha:h1,head_repository:{full_name:queueRepo},pull_requests:[{number:7,head:{sha:h1},base:{sha:base}}]});
+  if(legacy) names.browser=["authenticated / browser-shard","guest-and-chaos / browser-shard","browser-journeys"];
+  const run=id=>({id,status:"completed",conclusion:failed&&id===1?"failure":"success",event:"pull_request",head_sha:h1,head_repository:{full_name:queueRepo},pull_requests:[{number:7,head:{sha:h1},base:{sha:oldRunBase?h4:base}}]});
   const api=async(path,options={})=>{
     if(options.method){
       writes.push({path,options});
@@ -43,7 +44,8 @@ function queueFixture({behind=false,failed=false,changedApproval=false,uncertain
     if(path==="rulesets/28539155")return rulesFixture;
     if(path.startsWith("issues/217/comments?"))return [{id:1,user:owner,body:changedApproval&&++ledgerReads>1?"/merge-queue cancel 7":"/merge-queue 7 "+h1}];
     if(path.startsWith("pulls?state=open&"))return closed?[]:[{number:7}];
-    if(path==="pulls/7")return merged?{...pr,state:"closed",merged:true,merge_commit_sha:h4}:pr;
+    if(path==="pulls/7") {prReads++;return merged?{...pr,state:"closed",merged:true,merge_commit_sha:h4}:changedBase&&prReads>1?{...pr,base:{...pr.base,sha:h4}}:pr;}
+    if(staleBase&&path==="compare/"+base+"..."+pr.base.sha+"?per_page=1")return {behind_by:1,merge_base_commit:{sha:divergedBase?h2:pr.base.sha}};
     if(path==="compare/"+base+"..."+h1+"?per_page=1")return {behind_by:behind?1:0,merge_base_commit:{sha:h2}};
     if(path==="git/commits/"+h1)return {tree:{sha:headTree}};
     if(path==="git/commits/"+h2)return {tree:{sha:oldTree}};
@@ -75,3 +77,9 @@ test("restricted installation token may omit bypass actors only at the audited r
   ok(verifyRules({...restricted,updated_at:"2026-12-02T04:40:11.326Z"}));
   for(const bad of [{updated_at:"2026-12-02T04:40:11.327Z"},{updated_at:undefined},{id:99},{source:"someone/other"},{bypass_actors:null},{bypass_actors:[{actor_id:1}]},{current_user_can_bypass:"always"},{conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:["refs/heads/main"]}}},{rules:restricted.rules.filter(r=>r.type!=="deletion")}]) ok(!verifyRules({...restricted,...bad}));
 });
+
+test("legacy two-shard success and stale ancestor base permit synchronization only",async()=>{const f=queueFixture({behind:true,legacy:true,staleBase:true});eq(await f.run(true),"waiting");eq(f.writes,[{path:"pulls/7/update-branch",options:{method:"PUT",body:{expected_head_sha:h1},expected:202}}]);});
+test("legacy CI cannot authorize a current-main merge",async()=>{const f=queueFixture({legacy:true});eq(await f.run(true),"idle");eq(f.writes,[]);});
+test("stale non-ancestor and changed base metadata cannot authorize a write",async()=>{for(const options of [{behind:true,staleBase:true,divergedBase:true},{behind:true,staleBase:true,changedBase:true}]){const f=queueFixture(options);await f.run(true);eq(f.writes,[]);}});
+test("old-base CI cannot authorize a current-main merge",async()=>{const f=queueFixture({oldRunBase:true});eq(await f.run(true),"waiting");eq(f.writes,[]);});
+test("legacy refresh does not ignore a failed security suite",async()=>{const f=queueFixture({behind:true,legacy:true,staleBase:true,failed:true});eq(await f.run(true),"idle");eq(f.writes,[]);});
