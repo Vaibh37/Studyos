@@ -160,3 +160,49 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   }
   assert.equal(grants,1);
 });
+
+test("browser account-link routes require exact origin, enrolled App Check, recent verified Firebase identity and strict arguments",async()=>{
+  const express=require("express"),http=require("node:http");
+  const {createAccountLinkRouter}=await import("../mcp/accountLinkRouter.mjs");
+  const origin="https://studyos-fixture.example.test",redirectUri=origin+"/app/mcp-link";
+  let writes=0,seenUid,authCalls=0;
+  const router=createAccountLinkRouter({
+    issuer:"https://studyos-fixture.us.auth0.com/",redirectUri,linkClientId:"link-fixture",mcpClientId:clientId,
+    appIds:["fixture-enrolled-app"],clock:()=>now,keyResolver:async()=>keys.publicKey,
+    verifyAppCheckToken:async token=>({appId:token==="attested"?"fixture-enrolled-app":"other-app"}),
+    verifyFirebaseIdToken:async(token,checkRevoked)=>{
+      authCalls++;assert.equal(checkRevoked,true);
+      if(token==="invalid")throw Error("Invalid token");
+      return {uid:"firebase-alice",auth_time:token==="stale"?t-301:t};
+    },
+    store:{async start(row){writes++;seenUid=row.uid;},async claim(){return null;},async finish(){return false;},async approve(){return null;},async erase(){}},
+    grantStore:{async linkFromConsent(){throw Error("Not reached");},async disconnect(){return false;}}
+  });
+  const app=express();app.use("/api/mcp-link",router);
+  const server=http.createServer(app);
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const base="http://127.0.0.1:"+server.address().port+"/api/mcp-link";
+  const headers={"Origin":origin,"Authorization":"Bearer fixture","X-Firebase-AppCheck":"attested","Content-Type":"application/json"};
+  async function post(path,body,overrides={}){
+    const response=await fetch(base+path,{method:"POST",headers:{...headers,...overrides},body:JSON.stringify(body)});
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    return {status:response.status,body:await response.json()};
+  }
+  try{
+    assert.equal((await post("/start",{},{"Origin":"https://other.example.test"})).status,403);
+    assert.equal((await post("/start",{},{"Authorization":""})).status,401);
+    assert.equal((await post("/start",{},{"X-Firebase-AppCheck":"not-enrolled"})).status,403);
+    assert.equal(authCalls,0);
+    assert.equal((await post("/start",{},{"Authorization":"Bearer invalid"})).status,401);
+    assert.equal((await post("/start",{},{"Authorization":"Bearer stale"})).status,401);
+    assert.equal((await post("/start",{uid:"firebase-bob"})).status,400);
+    assert.equal((await post("/approve",{approvalId:"x",confirmed:true,scopes:["studyos:tasks:write"]})).status,400);
+    assert.equal(writes,0);
+    const started=await post("/start",{});
+    assert.equal(started.status,200);assert.equal(writes,1);assert.equal(seenUid,"firebase-alice");
+    const url=new URL(started.body.authorizeUrl);
+    assert.equal(url.searchParams.get("redirect_uri"),redirectUri);assert.equal(url.searchParams.get("code_challenge_method"),"S256");
+    assert.equal((await post("/complete",{code:"fixture",state:"a".repeat(43)})).status,400);
+    assert.equal((await post("/approve",{approvalId:"a".repeat(36),confirmed:true})).status,400);
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
