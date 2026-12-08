@@ -70,6 +70,14 @@ Rollback for this scheduling configuration: restore the previous
 `git.deploymentEnabled` configuration via a reviewed PR and use ordinary
 branches for all subsequent work. No existing deployment needs to be deleted.
 
+## Opt-in event-driven merge coordination
+
+See [the merge queue operator guide](MERGE-QUEUE.md) for the separately enabled,
+owner-approved event-driven coordinator. This does not replace either mandatory
+suite or the strict current-main gate, and is disabled until its scoped GitHub
+App and single-candidate pilot have been verified. Do not run it concurrently
+with manual merge agents.
+
 ## Planned six-hour release branch (disabled until cutover)
 
 The default and PR destination branch remains `main`. The scheduled release
