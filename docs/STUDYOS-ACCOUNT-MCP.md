@@ -10,6 +10,10 @@ The existing anonymous StudyOS Connect endpoint remains unchanged. The account c
 
 `createAccountToolRunner` is an internal capability boundary. A future authenticated transport must inject a real access-token verifier, active Firebase account/revocation check, and trusted write confirmation. The runner validates exact issuer, audience, expiry and per-tool scope on every call, derives ownership solely from the verified principal, validates strict input schemas and bounds responses. Missing confirmation denies writes by default. Test doubles are not production authorization. Existing Firebase ID-token/App Check HTTP middleware is unchanged.
 
+## Resource-server verifier
+
+`server/mcp/accountAuthorization.mjs` now implements signed RFC 9068 RS256 access-token verification with the already locked `jose` version, exact issuer/resource/client binding, a ten-minute maximum token age, explicit persisted grant lookup, mandatory token-activity verification and current Firebase account/revocation checks. No subject/email-to-Firebase inference. It includes protected-resource metadata generation and offline signed-token regression tests. It is not an issuer, grant database, OAuth consent interface, or mounted production transport. The provider must supply a trusted token activity check (e.g. RFC 7662), the persisted account-link record and a verified Firebase account lookup. Those interfaces intentionally fail closed until configured. No private tools are added to the public server.
+
 Before enabling account access:
 
 1. Configure a reviewed OAuth 2.1 issuer and Firebase account-linking consent, PKCE S256, exact callback/client allowlists, resource binding, expiring scoped tokens, revocation and disconnect. Never accept a Firebase ID token as an MCP access token or infer a Firebase UID from an arbitrary external token.

@@ -1,0 +1,75 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {generateKeyPair,SignJWT}=require("jose");
+const {createAccountAuthorization,protectedResourceMetadata}=require("../mcp/accountAuthorization.mjs");
+const {createAccountToolRunner}=require("../mcp/accountTools");
+const issuer="https://auth.example.test",resource="https://mcp.example.test/mcp",jwksUrl=issuer+"/jwks";
+const clientId="https://chatgpt.com/oauth/client.json",scope="studyos:tasks:read";
+const now=Date.parse("2026-12-08T10:00:00Z");
+const t=Math.floor(now/1000);
+let keys;
+async function signed(overrides={},header={},key){
+  keys??=await generateKeyPair("RS256");
+  return new SignJWT({iss:issuer,sub:"external-subject",aud:resource,iat:t-10,exp:t+300,jti:"fixture-id",client_id:clientId,scope,...overrides})
+    .setProtectedHeader({alg:"RS256",typ:"at+jwt",...header}).sign(key??keys.privateKey);
+}
+function fixture(overrides={}){
+  let grant={id:"grant-a",uid:"firebase-alice",issuer,resource,subject:"external-subject",clientId,authorizedAt:now-20000,expiresAt:now+600000,scopes:[scope],revokedAt:null};
+  let user={uid:"firebase-alice",disabled:false,tokensValidAfterTime:new Date(now-60000).toISOString()};
+  let active=true;
+  const calls=[];
+  const auth=createAccountAuthorization({issuer,resource,jwksUrl,clientIds:[clientId],clock:()=>now,keyResolver:async()=>keys.publicKey,
+    lookupGrant:async q=>{calls.push(q);return grant;},getFirebaseUser:async()=>user,checkTokenActive:async()=>active,...overrides});
+  return {auth,calls,setGrant:g=>grant=g,getGrant:()=>grant,setUser:u=>user=u,getUser:()=>user,setTokenActive:v=>active=v};
+}
+test("verify real signed access token and resolve explicit linked account, not JWT subject or email",async()=>{
+  const f=fixture(),token=await signed({email:"another@example.test",uid:"wrong-firebase-account"});
+  const p=await f.auth.verifyAccessToken(token);
+  assert.equal(p.uid,"firebase-alice");assert.deepEqual(p.scopes,[scope]);
+  assert.equal(p.subject,"external-subject");assert.equal(p.audience,resource);
+  assert.equal(await f.auth.verifyActiveAccount(p),true);
+  assert.equal(await f.auth.verifyActiveAccount({...p}),false);
+  assert.deepEqual(f.calls[0],{issuer,subject:"external-subject",clientId,resource});
+});
+test("deny wrong signature, issuer, audience, client, type, expiry, future issuance, scope, and token lifetime",async()=>{
+  const f=fixture();
+  const other=await generateKeyPair("RS256");
+  const tokens=await Promise.all([
+    signed({}, {}, other.privateKey),signed({iss:"https://other.example.test"}),signed({aud:"https://other.example.test/mcp"}),
+    signed({aud:[resource,"https://other.example.test/mcp"]}),signed({client_id:"unknown"}),signed({}, {typ:"JWT"}),
+    signed({exp:t-1}),signed({iat:t+1}),signed({exp:t+601}),signed({scope:"studyos:tasks:read studyos:admin:write"}),
+    signed({scope:"studyos:tasks:read studyos:notes:read"}),signed({scope:scope+" "+scope}),
+    signed({}, {jku:"https://other.example.test/jwks"})
+  ]);
+  for(const token of tokens)assert.equal(await f.auth.verifyAccessToken(token),null);
+});
+test("deny revoked token, unlinked or mismatched grant, disabled or revoked Firebase account; recheck live grant",async()=>{
+  const token=await signed(),f=fixture();
+  const p=await f.auth.verifyAccessToken(token);assert.ok(p);
+  f.setTokenActive(false);assert.equal(await f.auth.verifyAccessToken(token),null);f.setTokenActive(true);
+  const original=f.getGrant();f.setGrant({...original,revokedAt:now});assert.equal(await f.auth.verifyActiveAccount(p),false);
+  assert.equal(await f.auth.verifyAccessToken(token),null);
+  f.setGrant(null);assert.equal(await f.auth.verifyAccessToken(token),null);
+  f.setGrant({...original,subject:"someone-else"});assert.equal(await f.auth.verifyAccessToken(token),null);
+  f.setGrant(original);
+  const u=f.getUser();f.setUser({...u,disabled:true});assert.equal(await f.auth.verifyAccessToken(token),null);
+  f.setUser({...u,tokensValidAfterTime:new Date(now).toISOString()});assert.equal(await f.auth.verifyAccessToken(token),null);
+  f.setUser(null);assert.equal(await f.auth.verifyAccessToken(token),null);
+});
+test("the actual account runner gets only the linked Firebase owner and denies unconfirmed writes",async()=>{
+  const f=fixture(),seen=[],run=createAccountToolRunner({issuer,resource,metadataUrl:"https://mcp.example.test/.well-known/oauth-protected-resource",
+    now:()=>now,...f.auth,data:{read:async(name,args,uid)=>{seen.push(uid);return {status:200,data:{items:[]}};},write:async()=>{throw Error("Never called");}}});
+  const token=await signed();
+  assert.equal((await run("list_tasks",{},token)).isError,undefined);
+  assert.deepEqual(seen,["firebase-alice"]);
+  assert.equal((await run("list_tasks",{userId:"other"},token)).structuredContent.status,400);
+  assert.equal((await run("create_task",{title:"test"},token)).structuredContent.status,403);
+  f.setGrant({...f.getGrant(),revokedAt:now});
+  assert.equal((await run("list_tasks",{},token)).structuredContent.status,401);
+});
+test("metadata is exact and configuration fails closed without trusted verifier inputs",()=>{
+  assert.deepEqual(protectedResourceMetadata({issuer,resource,allowedScopes:[scope]}),{resource,authorization_servers:[issuer],scopes_supported:[scope],bearer_methods_supported:["header"]});
+  assert.throws(()=>fixture({jwksUrl:"https://untrusted.example.test/jwks"}));
+  assert.throws(()=>fixture({checkTokenActive:undefined}));
+  assert.throws(()=>fixture({clientIds:[]}));
+});
