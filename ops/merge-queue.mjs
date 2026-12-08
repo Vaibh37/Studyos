@@ -77,16 +77,31 @@ function eligible(pr, n, repo) {
     pr.head.ref !== "main" && SHA.test(pr.head.sha) && SHA.test(pr.base.sha);
 }
 
+// Audited through the owner-authorized API on 2026-12-08: no bypass actors.
+const RULESET_ID = 28539155;
+const AUDITED_RULESET_REVISION = Date.parse("2026-12-02T04:40:11.326Z");
 function verifyRules(rules) {
-  const rule = rules.rules?.find(x=>x.type==="required_status_checks")?.parameters;
+  // GitHub omits bypass_actors for tokens without ruleset write access.
+  // A restricted token may rely only on this independently audited revision.
+  // Any edit requires a fresh owner audit and an ordinary reviewed code change.
+  if (!rules || rules.id !== RULESET_ID || rules.source_type !== "Repository" ||
+      rules.source !== "Vaibh37/Studyos" ||
+      Date.parse(rules.updated_at) !== AUDITED_RULESET_REVISION ||
+      (Object.hasOwn(rules,"bypass_actors") &&
+        (!Array.isArray(rules.bypass_actors) || rules.bypass_actors.length !== 0)) ||
+      (Object.hasOwn(rules,"current_user_can_bypass") && rules.current_user_can_bypass !== "never") ||
+      !Array.isArray(rules.rules)) return false;
+  const rule = rules.rules.find(x=>x.type==="required_status_checks")?.parameters;
   const contexts = new Map((rule?.required_status_checks||[]).map(x=>[x.context,x.integration_id]));
   const scope = rules.conditions?.ref_name;
   return rules.enforcement==="active" && rules.target==="branch" &&
-    Array.isArray(rules.bypass_actors) && rules.bypass_actors.length===0 &&
-    scope?.include?.includes("~DEFAULT_BRANCH") && scope?.exclude?.length===0 &&
-    rules.rules?.some(x=>x.type==="pull_request" && x.parameters?.allowed_merge_methods?.includes("merge")) &&
-    rules.rules?.some(x=>x.type==="non_fast_forward") &&
+    Array.isArray(scope?.include) && scope.include.length===1 && scope.include[0]==="~DEFAULT_BRANCH" &&
+    Array.isArray(scope.exclude) && scope.exclude.length===0 &&
+    rules.rules.some(x=>x.type==="pull_request" && x.parameters?.allowed_merge_methods?.includes("merge")) &&
+    rules.rules.some(x=>x.type==="non_fast_forward") &&
+    rules.rules.some(x=>x.type==="deletion") &&
     rule?.strict_required_status_checks_policy===true &&
+    rule?.do_not_enforce_on_create===false &&
     contexts.get("security-checks")===15368 && contexts.get("browser-journeys")===15368;
 }
 
@@ -265,7 +280,8 @@ function githubApi(repo, token) {
 async function mainEntry() {
   const repo=process.env.GITHUB_REPOSITORY, token=process.env.MERGE_QUEUE_TOKEN, apply=process.env.MERGE_QUEUE_APPLY==="true";
   if (repo?.toLowerCase()!=="vaibh37/studyos"||process.env.GITHUB_REF!=="refs/heads/main"||!token) throw Error("Untrusted repository/ref or missing token");
-  if (apply&&process.env.MERGE_QUEUE_APP_TOKEN!=="true") throw Error("Writes require a dedicated installation token");
+  if (process.env.MERGE_QUEUE_APP_TOKEN!=="true") throw Error("Queue verification requires the dedicated installation token");
+  console.log(apply ? "StudyOS CI: apply approved entries" : "StudyOS CI: read-only installation-token verification");
   await queue(githubApi(repo,token),repo,apply,console.log);
 }
 

@@ -74,22 +74,21 @@ jobs:
           persist-credentials: false
       - name: Create repository-scoped installation token
         id: app
-        if: vars.STUDYOS_MERGE_QUEUE_ENABLED == 'true' && (github.event_name != 'workflow_dispatch' || inputs.apply)
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.STUDYOS_MERGE_QUEUE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STUDYOS_MERGE_QUEUE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: Studyos
-          permission-contents: write
-          permission-pull-requests: write
+          permission-contents: ${{ vars.STUDYOS_MERGE_QUEUE_ENABLED == 'true' && (github.event_name != 'workflow_dispatch' || inputs.apply) && 'write' || 'read' }}
+          permission-pull-requests: ${{ vars.STUDYOS_MERGE_QUEUE_ENABLED == 'true' && (github.event_name != 'workflow_dispatch' || inputs.apply) && 'write' || 'read' }}
           permission-actions: read
           permission-issues: read
           permission-checks: read
           permission-statuses: read
       - name: Reconcile approved queue
         env:
-          MERGE_QUEUE_TOKEN: ${{ steps.app.outputs.token || github.token }}
-          MERGE_QUEUE_APP_TOKEN: ${{ steps.app.outputs.token != '' }}
+          MERGE_QUEUE_TOKEN: ${{ steps.app.outputs.token }}
+          MERGE_QUEUE_APP_TOKEN: ${{ steps.app.outputs.token != '' && steps.app.outputs.app-slug == 'studyos-ci' }}
           MERGE_QUEUE_APPLY: ${{ vars.STUDYOS_MERGE_QUEUE_ENABLED == 'true' && (github.event_name != 'workflow_dispatch' || inputs.apply) }}
         run: node ops/merge-queue.mjs

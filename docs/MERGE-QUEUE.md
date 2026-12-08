@@ -22,8 +22,8 @@ checkout in the privileged worker. The required suites still run in parallel.
   newly authored changes require manual review and fresh approval.
 - The active strict ruleset 28539155 must still require both GitHub Actions
   contexts and have no bypass actors. The latest successful PR workflow runs
-  must match the exact head, PR and current base; both security jobs, both
-  browser shards (all six) and their aggregates must succeed. Pending and failed extra
+  must match the exact head, PR and current base; both security jobs, all six
+  browser shards and their aggregates must succeed. Pending and failed extra
   checks cannot pass. Ordinary branches require successful Vercel status.
 - Append ` ci-only` to the approval only after reviewing the runbook's
   preview-exemption criteria. V1 additionally restricts exemptions to a small
@@ -62,8 +62,14 @@ checkout in the privileged worker. The required suites still run in parallel.
    maintainers. The pinned GitHub-owned action mints a repository-scoped,
    short-lived installation token and revokes it after the job.
 4. Run workflow "StudyOS merge queue" on main with apply=false. It only reads
-   state. Check its logs with the current #217 approvals. If a token or
-   ruleset lookup fails, resolve access; do not bypass or elevate broad rights.
+   state with an installation token scoped to read permissions even when
+   activation is disabled; there is no fallback to the workflow token. Check
+   its logs with the current #217 approvals. The app slug must be studyos-ci.
+   GitHub hides bypass actors from restricted tokens. The worker verifies the
+   owner-audited ruleset revision (28539155, updated 2026-12-02T04:40:11.326Z)
+   and exact required protections. Any ruleset revision change halts processing
+   until a new audit and reviewed code update. If a token or ruleset lookup
+   fails, resolve access; do not bypass or elevate broad rights.
 5. Coordinate the handoff in #217; approve one low-risk, exact-head candidate,
    set repository variable `STUDYOS_MERGE_QUEUE_ENABLED=true`, and dispatch with
    apply=true. Verify actual update-branch events launch both required PR
