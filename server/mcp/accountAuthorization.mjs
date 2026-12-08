@@ -20,13 +20,19 @@ function issuerOrigin(issuer){
   if(url.protocol!=="https:"||!(issuer===url.origin||issuer===url.origin+"/"))throw Error("Use the configured OAuth issuer origin");
   return url.origin;
 }
-function requireConfig({issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock}){
+const initialAuth0ReadScopes=new Set(["studyos:overview:read","studyos:tasks:read"]);
+function requireConfig({issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy}){
   const origin=issuerOrigin(issuer);
   httpsUrl(resource);
+  if(!["introspection","auth0-read-only-grant"].includes(revocationPolicy))throw Error("Unsupported token revocation policy");
+  if(revocationPolicy==="auth0-read-only-grant"){
+    const host=new URL(origin).hostname;
+    if(!host.endsWith(".auth0.com")||issuer!==origin+"/"||jwksUrl!==origin+"/.well-known/jwks.json"||checkTokenActive!==undefined)throw Error("Invalid Auth0 read-only configuration");
+  }
   const jwks=httpsUrl(jwksUrl);
   if(jwks.origin!==origin)throw Error("Use the configured issuer's JWKS origin");
   if(!Array.isArray(clientIds)||!clientIds.length||clientIds.some(id=>!nonempty(id,1024))||
-      new Set(clientIds).size!==clientIds.length||typeof lookupGrant!=="function"||typeof checkTokenActive!=="function"||
+      new Set(clientIds).size!==clientIds.length||typeof lookupGrant!=="function"||(revocationPolicy==="introspection"&&typeof checkTokenActive!=="function")||
       typeof getFirebaseUser!=="function"||typeof clock!=="function")throw Error("MCP account authorization configuration is incomplete");
 }
 function matchingGrant(g,claims,config,at){
@@ -38,9 +44,9 @@ function matchingGrant(g,claims,config,at){
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
-  clock=Date.now,keyResolver
+  clock=Date.now,keyResolver,revocationPolicy="introspection"
 }){
-  const config={issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock};
+  const config={issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy};
   requireConfig(config);
   const clients=new Set(clientIds);
   // The production resolver is pinned to the configured HTTPS location. JWT
@@ -54,6 +60,7 @@ export function createAccountAuthorization({
     if(!g||g.id!==p.grantId||g.uid!==p.uid||g.revokedAt!=null||g.authorizedAt!==p.authorizedAt||
        g.issuer!==issuer||g.resource!==resource||g.subject!==p.subject||g.clientId!==p.clientId||
        !safeScopes(g.scopes)||!sameScopeSet(g.scopes,p.grantScopes)||!Number.isSafeInteger(g.expiresAt)||g.expiresAt<=clock())return false;
+    if(revocationPolicy==="auth0-read-only-grant"&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return false;
     // Firebase account existence, disablement and session invalidation are
     // checked separately from external OAuth token verification.
     const user=await getFirebaseUser(p.uid);
@@ -77,12 +84,17 @@ export function createAccountAuthorization({
         !Number.isSafeInteger(payload.iat)||!Number.isSafeInteger(payload.exp)||
         payload.iat*1000>at||payload.exp*1000<=at||payload.exp-payload.iat>600||
         typeof payload.scope!=="string"||!safeScopes(payload.scope.split(" ")))return null;
-      // The configured issuer must confirm token activity, not merely have
-      // signed the JWT. This callback is a trusted server-side integration
-      // (e.g. RFC 7662 introspection), never derived from request arguments.
-      if(await checkTokenActive(token,payload)!==true)return null;
+      // Existing introspection mode remains mandatory by default. Auth0 JWTs
+      // are not individually introspectable/revocable; this explicitly opted-in
+      // mode permits only the initial read scopes and still checks the exact
+      // persisted grant and active Firebase account on every request. No write
+      // privileges, fake introspection result, or fallback on provider failure.
+      if(revocationPolicy==="auth0-read-only-grant"){
+        if(payload.scope.split(" ").some(s=>!initialAuth0ReadScopes.has(s)))return null;
+      }else if(await checkTokenActive(token,payload)!==true)return null;
       const g=await lookupGrant({issuer,subject:payload.sub,clientId:payload.client_id,resource});
       if(!matchingGrant(g,payload,config,at))return null;
+      if(revocationPolicy==="auth0-read-only-grant"&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return null;
       const principal=Object.freeze({
         uid:g.uid,issuer,audience:resource,subject:payload.sub,clientId:payload.client_id,
         grantId:g.id,authorizedAt:g.authorizedAt,grantScopes:Object.freeze([...g.scopes]),

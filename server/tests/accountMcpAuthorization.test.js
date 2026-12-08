@@ -90,3 +90,32 @@ test("origin issuer with trailing slash stays exact across discovery, tokens and
     assert.throws(()=>protectedResourceMetadata({issuer:invalid,resource,allowedScopes:[scope]}));
   }
 });
+
+test("explicit Auth0 read-only mode requires a live scoped grant and active Firebase identity",async()=>{
+  const auth0Issuer="https://studyos-test.us.auth0.com/";
+  const auth0Keys=auth0Issuer+".well-known/jwks.json";
+  const base=fixture();
+  const original={...base.getGrant(),issuer:auth0Issuer,scopes:[scope,"studyos:overview:read"]};
+  base.setGrant(original);
+  const config={issuer:auth0Issuer,jwksUrl:auth0Keys,revocationPolicy:"auth0-read-only-grant",checkTokenActive:undefined,
+    lookupGrant:async q=>q.issuer===auth0Issuer?base.getGrant():null,getFirebaseUser:async()=>base.getUser()};
+  const f=fixture(config);
+  const token=await signed({iss:auth0Issuer});
+  const p=await f.auth.verifyAccessToken(token);
+  assert.ok(p);
+  assert.equal(p.uid,"firebase-alice");
+  assert.equal(await f.auth.verifyActiveAccount(p),true);
+  base.setGrant({...original,revokedAt:now});
+  assert.equal(await f.auth.verifyActiveAccount(p),false);
+  assert.equal(await f.auth.verifyAccessToken(token),null);
+  base.setGrant({...original,scopes:[scope,"studyos:tasks:write"]});
+  assert.equal(await f.auth.verifyAccessToken(token),null);
+  assert.equal(await f.auth.verifyAccessToken(await signed({iss:auth0Issuer,scope:"studyos:tasks:write"})),null);
+  base.setGrant(original);
+  base.setUser({...base.getUser(),disabled:true});
+  assert.equal(await f.auth.verifyAccessToken(token),null);
+  assert.throws(()=>fixture({...config,revocationPolicy:"unknown"}));
+  assert.throws(()=>fixture({...config,jwksUrl:"https://other.auth0.com/.well-known/jwks.json"}));
+  assert.throws(()=>fixture({...config,issuer:"https://example.test/"}));
+  assert.throws(()=>fixture({...config,checkTokenActive:async()=>true}));
+});
