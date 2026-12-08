@@ -5,6 +5,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 // module neither issues access tokens nor changes the existing login system.
 const scopes=Object.freeze(["studyos:overview:read","studyos:tasks:read"]);
 const lifetime=5*60*1000;
+export const linkConsentCollection = "mcpLinkConsent";
 const random=()=>randomBytes(32).toString("base64url");
 const hash=s=>createHash("sha256").update(s).digest("base64url");
 const bounded=(s,max)=>typeof s==="string"&&s.length>0&&s.length<=max&&!/[\x00-\x1f\x7f]/.test(s);
@@ -20,7 +21,9 @@ export function createLinkConsentStore(collection){
       await collection.createIndex({expiresAt:1},{expireAfterSeconds:0});
     },
     async start(row){
-      await collection.replaceOne({uid:row.uid},row,{upsert:true});
+      // The unique UID index prevents an upsert from replacing a deletion
+      // marker or creating another consent row alongside it.
+      await collection.replaceOne({uid:row.uid,phase:{$ne:"deleting"}},row,{upsert:true});
     },
     async claim(uid,stateHash,now){
       return collection.findOneAndUpdate({uid,stateHash,phase:"authorize",expiresAt:{$gt:now}},{$set:{phase:"exchanging"},$unset:{stateHash:"",verifier:"",nonce:""}},{returnDocument:"before"});
@@ -33,7 +36,24 @@ export function createLinkConsentStore(collection){
       return collection.findOneAndDelete({uid,attemptId,phase:"confirm",expiresAt:{$gt:now}},{session});
     },
     async erase(uid,session){
-      return collection.deleteMany({uid},{session});
+      return collection.deleteMany({uid,phase:{$ne:"deleting"}},{session});
+    },
+    async blockForAccountDeletion(uid) {
+      // Replacing the pending row conflicts with an in-flight approval's
+      // transactional delete. Once this succeeds, no approval can create a
+      // grant after the deletion route has erased the user's grants.
+      try {
+        await collection.replaceOne({ uid, phase: { $ne: "deleting" } }, { uid, phase: "deleting" }, { upsert: true });
+      } catch (error) {
+        if (error?.code !== 11000 || !await collection.findOne({ uid, phase: "deleting" })) throw error;
+      }
+    },
+    async finishAccountDeletion(uid) {
+      // Keep blocking requests that passed Firebase verification just
+      // before identity deletion. The marker contains no OAuth data.
+      await collection.updateOne({ uid, phase: "deleting" }, {
+        $set: { expiresAt: new Date(Date.now() + 2 * lifetime) },
+      });
     }
   });
 }

@@ -105,6 +105,19 @@ test("explicit Auth0 read-only mode requires a live scoped grant and active Fire
   assert.ok(p);
   assert.equal(p.uid,"firebase-alice");
   assert.equal(await f.auth.verifyActiveAccount(p),true);
+  const userinfo=auth0Issuer+"userinfo";
+  const oidcToken=await signed({iss:auth0Issuer,aud:[userinfo,resource],scope:"openid email profile "+scope});
+  assert.deepEqual((await f.auth.verifyAccessToken(oidcToken)).scopes,[scope]);
+  for (const overrides of [
+    {aud:userinfo},
+    {aud:[resource,resource]},
+    {aud:[resource,userinfo,"https://other.example.test"]},
+    {aud:[resource,"https://other.auth0.com/userinfo"]},
+    {scope:"openid email"},
+    {scope:"openid openid "+scope},
+    {scope:"openid "+scope+" studyos:tasks:write"},
+    {scope:scope+" offline_access"}
+  ]) assert.equal(await f.auth.verifyAccessToken(await signed({iss:auth0Issuer,...overrides})),null);
   base.setGrant({...original,revokedAt:now});
   assert.equal(await f.auth.verifyActiveAccount(p),false);
   assert.equal(await f.auth.verifyAccessToken(token),null);

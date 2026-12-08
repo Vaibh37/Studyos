@@ -2,6 +2,7 @@
 const { randomUUID }=require("node:crypto");
 const { scopes: knownScopes }=require("./accountTools");
 const supported=new Set(knownScopes);
+const accountGrantCollection = "mcpAccountGrants";
 const text=(v,n)=>typeof v==="string"&&v.length>0&&v.length<=n&&!/[\x00-\x1f\x7f]/.test(v);
 
 // Private persistence for explicitly linked identities. This is not a login
@@ -57,4 +58,4 @@ function createAccountGrantStore(collection,{issuer,resource,clientIds,clock=Dat
     }
   });
 }
-module.exports={createAccountGrantStore};
+module.exports={accountGrantCollection,createAccountGrantStore};

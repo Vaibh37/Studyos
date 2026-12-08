@@ -21,6 +21,25 @@ function issuerOrigin(issuer){
   return url.origin;
 }
 const initialAuth0ReadScopes=new Set(["studyos:overview:read","studyos:tasks:read"]);
+const auth0IdentityScopes = new Set(["openid", "profile", "email", "address", "phone",
+  "name", "given_name", "family_name", "nickname", "email_verified", "picture", "created_at", "identities"]);
+
+function accessScopes(scope, auth0ReadOnly) {
+  if (typeof scope !== "string" || scope.length > 1024) return null;
+  const scopes = scope.split(" ");
+  if (new Set(scopes).size !== scopes.length) return null;
+  if (!auth0ReadOnly) return safeScopes(scopes) ? scopes : null;
+  const permissions = scopes.filter(value => !auth0IdentityScopes.has(value));
+  return permissions.length && permissions.every(value => initialAuth0ReadScopes.has(value)) ? permissions : null;
+}
+
+function matchesAudience(audience, resource, issuer, auth0ReadOnly) {
+  if (audience === resource) return true;
+  if (!Array.isArray(audience) || !audience.includes(resource)) return false;
+  if (audience.length === 1) return true;
+  // Auth0 can add its own UserInfo audience when ChatGPT requests OIDC.
+  return auth0ReadOnly && audience.length === 2 && audience.includes(issuer + "userinfo");
+}
 function requireConfig({issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy}){
   const origin=issuerOrigin(issuer);
   httpsUrl(resource);
@@ -35,12 +54,12 @@ function requireConfig({issuer,resource,jwksUrl,clientIds,lookupGrant,checkToken
       new Set(clientIds).size!==clientIds.length||typeof lookupGrant!=="function"||(revocationPolicy==="introspection"&&typeof checkTokenActive!=="function")||
       typeof getFirebaseUser!=="function"||typeof clock!=="function")throw Error("MCP account authorization configuration is incomplete");
 }
-function matchingGrant(g,claims,config,at){
+function matchingGrant(g,claims,permissions,config,at){
   return g&&g.revokedAt==null&&g.issuer===config.issuer&&g.resource===config.resource&&g.subject===claims.sub&&
     g.clientId===claims.client_id&&nonempty(g.uid,128)&&nonempty(g.id,128)&&
     Number.isSafeInteger(g.authorizedAt)&&g.authorizedAt<=at&&
     Number.isSafeInteger(g.expiresAt)&&g.expiresAt>at&&
-    claims.iat*1000>=g.authorizedAt-999&&safeScopes(g.scopes)&&claims.scope.split(" ").every(s=>g.scopes.includes(s));
+    claims.iat*1000>=g.authorizedAt-999&&safeScopes(g.scopes)&&permissions.every(s=>g.scopes.includes(s));
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
@@ -76,29 +95,29 @@ export function createAccountAuthorization({
         issuer,audience:resource,algorithms:["RS256"],requiredClaims:["iss","sub","aud","exp","iat","jti","client_id","scope"],
         currentDate:new Date(at),clockTolerance:0,maxTokenAge:"10m"
       });
-      // RFC 9068 access tokens, not ID tokens; no multi-resource audience.
+      const auth0ReadOnly = revocationPolicy === "auth0-read-only-grant";
+      const permissions = accessScopes(payload.scope, auth0ReadOnly);
+      // Accept RFC 9068 access tokens bound to the configured resource.
       if(!["at+jwt","application/at+jwt"].includes(protectedHeader.typ)||
         protectedHeader.jku!==undefined||protectedHeader.x5u!==undefined||
-        !(payload.aud===resource||(Array.isArray(payload.aud)&&payload.aud.length===1&&payload.aud[0]===resource))||
+        !matchesAudience(payload.aud,resource,issuer,auth0ReadOnly)||
         !nonempty(payload.sub,256)||!nonempty(payload.jti,256)||!clients.has(payload.client_id)||
         !Number.isSafeInteger(payload.iat)||!Number.isSafeInteger(payload.exp)||
         payload.iat*1000>at||payload.exp*1000<=at||payload.exp-payload.iat>600||
-        typeof payload.scope!=="string"||!safeScopes(payload.scope.split(" ")))return null;
+        !permissions)return null;
       // Existing introspection mode remains mandatory by default. Auth0 JWTs
       // are not individually introspectable/revocable; this explicitly opted-in
       // mode permits only the initial read scopes and still checks the exact
       // persisted grant and active Firebase account on every request. No write
       // privileges, fake introspection result, or fallback on provider failure.
-      if(revocationPolicy==="auth0-read-only-grant"){
-        if(payload.scope.split(" ").some(s=>!initialAuth0ReadScopes.has(s)))return null;
-      }else if(await checkTokenActive(token,payload)!==true)return null;
+      if(!auth0ReadOnly&&await checkTokenActive(token,payload)!==true)return null;
       const g=await lookupGrant({issuer,subject:payload.sub,clientId:payload.client_id,resource});
-      if(!matchingGrant(g,payload,config,at))return null;
-      if(revocationPolicy==="auth0-read-only-grant"&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return null;
+      if(!matchingGrant(g,payload,permissions,config,at))return null;
+      if(auth0ReadOnly&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return null;
       const principal=Object.freeze({
         uid:g.uid,issuer,audience:resource,subject:payload.sub,clientId:payload.client_id,
         grantId:g.id,authorizedAt:g.authorizedAt,grantScopes:Object.freeze([...g.scopes]),
-        scopes:Object.freeze(payload.scope.split(" ")),expiresAt:Math.min(payload.exp*1000,g.expiresAt)
+        scopes:Object.freeze(permissions),expiresAt:Math.min(payload.exp*1000,g.expiresAt)
       });
       verified.add(principal);
       return await active(principal)?principal:null;

@@ -2,7 +2,7 @@ import accountTools from "./accountTools.js";
 import accountData from "./accountData.js";
 import grants from "./accountGrantStore.js";
 import {createAccountAuthorization} from "./accountAuthorization.mjs";
-import {createLinkConsentStore} from "./accountLinkConsent.mjs";
+import {createLinkConsentStore,linkConsentCollection} from "./accountLinkConsent.mjs";
 import {createAccountLinkRouter} from "./accountLinkRouter.mjs";
 import {createReadOnlyAccountTransport} from "./sdk-package/accountTransport.mjs";
 
@@ -41,8 +41,8 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   if(!db||typeof db.collection!=="function"||typeof firebaseAuth?.verifyIdToken!=="function"||typeof firebaseAuth?.getUser!=="function"||
      typeof verifyAppCheckToken!=="function"||typeof mongoClient?.withSession!=="function")throw Error("Account MCP requires production identity and storage");
   const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId}=config;
-  const grantStore=grants.createAccountGrantStore(db.collection("mcpAccountGrants"),{issuer,resource,clientIds:[mcpClientId],clock});
-  const consentStore=createLinkConsentStore(db.collection("mcpLinkConsent"));
+  const grantStore=grants.createAccountGrantStore(db.collection(grants.accountGrantCollection),{issuer,resource,clientIds:[mcpClientId],clock});
+  const consentStore=createLinkConsentStore(db.collection(linkConsentCollection));
   await grantStore.ensureIndexes();await consentStore.ensureIndexes();
   const authorization=createAccountAuthorization({
     issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
