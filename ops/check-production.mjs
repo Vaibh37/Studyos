@@ -59,14 +59,20 @@ function findEntryAsset(html) {
 export async function runChecks({ fetcher = fetch, frontend = FRONTEND, api = API, clock = Date.now } = {}) {
   const results = [];
   // Redirects are not followed; each check is bound to the intended origin.
-  const get = (base, path, timeoutMs = 15_000, headers = {}) =>
+  const fetchResponse = (base, path, timeoutMs = 15_000, headers = {}) =>
     fetcher(new URL(path, base), { method: "GET", redirect: "manual", signal: AbortSignal.timeout(timeoutMs),
       headers: { "User-Agent": "StudyOS-Production-Monitor/1", ...headers } });
 
   async function check(name, work) {
     const start = clock();
+    const responses = [];
+    const get = async (...args) => {
+      const response = await fetchResponse(...args);
+      responses.push(response);
+      return response;
+    };
     try {
-      await work();
+      await work(get);
       results.push({ name, pass: true, ms: Math.max(0, clock() - start) });
       return true;
     } catch (error) {
@@ -77,13 +83,19 @@ export async function runChecks({ fetcher = fetch, frontend = FRONTEND, api = AP
         : "Probe failed";
       results.push({ name, pass: false, ms: Math.max(0, clock() - start), detail });
       return false;
+    } finally {
+      // Failed status/header checks can exit before reading the body. Release
+      // those streams without reading unexpected data or masking the result.
+      await Promise.allSettled(responses.map(async response => {
+        if (response.body && !response.bodyUsed && !response.body.locked) await response.body.cancel();
+      }));
     }
   }
 
   const frontendWork = async () => {
     const assets = new Set(), styles = new Set();
     for (const [path, name, workspace] of [["/", "Frontend HTML", false], ["/app/settings", "Workspace deep link", true]]) {
-      await check(name, async () => {
+      await check(name, async get => {
         const response = await get(frontend, path, 25_000);
         expect(response.status === 200, `Expected HTML status 200, got ${response.status}`);
         frontendHeaders(response);
@@ -98,7 +110,7 @@ export async function runChecks({ fetcher = fetch, frontend = FRONTEND, api = AP
         styles.add(css);
       });
     }
-    if (assets.size) await check("Frontend JavaScript asset", async () => {
+    if (assets.size) await check("Frontend JavaScript asset", async get => {
       for (const asset of assets) {
         const response = await get(frontend, asset, 25_000);
         expect(response.status === 200, `Expected asset status 200, got ${response.status}`);
@@ -107,7 +119,7 @@ export async function runChecks({ fetcher = fetch, frontend = FRONTEND, api = AP
         expect(source.length > 100 && !/^\s*<(?:!doctype|html)/i.test(source), "Module asset is missing or HTML fallback");
       }
     });
-    if (styles.size) await check("Frontend CSS asset", async () => {
+    if (styles.size) await check("Frontend CSS asset", async get => {
       for (const style of styles) {
         const response = await get(frontend, style, 25_000);
         expect(response.status === 200, `Expected stylesheet status 200, got ${response.status}`);
@@ -120,7 +132,7 @@ export async function runChecks({ fetcher = fetch, frontend = FRONTEND, api = AP
 
   const apiWork = async () => {
     // Render's free service may sleep; the first probe is allowed a cold start.
-    const live = await check("API liveness", async () => {
+    const live = await check("API liveness", async get => {
       const response = await get(api, "/api/health", 90_000);
       expect(response.status === 200, `Expected health status 200, got ${response.status}`);
       apiHeaders(response);
@@ -129,7 +141,7 @@ export async function runChecks({ fetcher = fetch, frontend = FRONTEND, api = AP
     });
     if (!live) return; // Do not multiply requests to a down backend.
     await Promise.all([
-    check("Database and auth readiness", async () => {
+    check("Database and auth readiness", async get => {
       const response = await get(api, "/api/health/ready", 20_000);
       apiHeaders(response);
       expect(response.status === 200, `Readiness status ${response.status}`);
@@ -137,20 +149,20 @@ export async function runChecks({ fetcher = fetch, frontend = FRONTEND, api = AP
       expect(payload?.status === "ok" &&
         ["studyDatabase", "socialDatabase", "authConfiguration"].every(key => payload.checks?.[key] === "ready"), "Dependency readiness degraded");
     }),
-    check("Allowed frontend origin", async () => {
+    check("Allowed frontend origin", async get => {
       const response = await get(api, "/api/health", 15_000, { Origin: frontend });
       expect(response.status === 200, `Expected health status 200, got ${response.status}`);
       expect(response.headers.get("access-control-allow-origin") === frontend, "Trusted frontend CORS origin not allowed");
       await response.body?.cancel();
     }),
-    check("Foreign browser origin denied", async () => {
+    check("Foreign browser origin denied", async get => {
       const response = await get(api, "/api/health", 15_000, { Origin: "https://monitor-negative-test.invalid" });
       expect(!response.headers.get("access-control-allow-origin"), "Foreign origin received CORS access");
       expect(response.status === 403, `Expected CORS status 403, got ${response.status}`);
       await response.body?.cancel();
     }),
     ...["notes", "tasks", "groups", "study-sessions"].map(route =>
-      check(`Anonymous ${route} denied`, async () => {
+      check(`Anonymous ${route} denied`, async get => {
         const response = await get(api, "/api/" + route);
         apiHeaders(response);
         expect([401, 403].includes(response.status), `Anonymous request returned ${response.status}, expected 401 or 403`);

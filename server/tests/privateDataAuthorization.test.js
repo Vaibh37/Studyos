@@ -11,6 +11,19 @@ const Event = require("../models/Event");
 const Subject = require("../models/Subject");
 const StudySession = require("../models/StudySession");
 
+const { parseLiteralSearch } = require("../utils/literalSearch");
+
+test("literal searches represent NUL without an embedded BSON regex terminator", () => {
+  const value = "a\0.*\\x00b";
+  const { pattern } = parseLiteralSearch(value);
+  assert.equal(pattern.source.includes("\0"), false);
+  assert.equal(pattern.test(value.toUpperCase()), true);
+  assert.equal(pattern.test("a.*\\x00b"), false);
+  assert.equal(pattern.test("a\0ANY\\x00b"), false);
+  assert.equal(parseLiteralSearch("\\x00").pattern.test("\0"), false);
+  assert.equal(parseLiteralSearch("\0").pattern.test("\0"), true);
+});
+
 test("private notes, tasks, subjects, events and sessions enforce owner scope with literal searches", async () => {
   // CI-only isolated MongoDB; never touch real customer records.
   if (process.env.STUDYOS_TEST_MONGO_URI !==
@@ -168,6 +181,9 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     const literalNotes = await call(alice, "/api/notes?q=" + encodeURIComponent(".*"));
     assert.equal(literalNotes.status, 200);
     assert.deepEqual(literalNotes.body.map(n => n._id), [noteId]);
+    const nulNotes = await call(alice, "/api/notes?q=%00");
+    assert.equal(nulNotes.status, 200);
+    assert.deepEqual(nulNotes.body, []);
     assert.equal((await call(alice, "/api/notes?q=" + "x".repeat(121))).status, 400);
     assert.equal((await call(alice, "/api/notes?q=a&q=b")).status, 400);
 
@@ -349,6 +365,9 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     const literalTasks = await call(alice, "/api/tasks?search=" + encodeURIComponent(".*"));
     assert.equal(literalTasks.status, 200);
     assert.deepEqual(literalTasks.body.map(t => t._id), [taskId]);
+    const nulTasks = await call(alice, "/api/tasks?search=%00");
+    assert.equal(nulTasks.status, 200);
+    assert.deepEqual(nulTasks.body, []);
     assert.equal((await call(alice, "/api/tasks?search=" + "x".repeat(121))).status, 400);
     assert.equal((await call(alice, "/api/tasks?search=x&search=y")).status, 400);
     assert.equal((await call(bob, "/api/tasks")).body.length, 0);
