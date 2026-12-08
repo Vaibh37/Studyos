@@ -19,7 +19,9 @@ function parseLiteralSearch(value) {
     return { pattern: null };
   }
 
-  const escaped = search.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
+  // BSON regular-expression patterns are C strings; encode embedded NUL
+  // after escaping metacharacters so a literal backslash stays literal.
+  const escaped = search.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&").replace(/\0/g, "\\x00");
   return { pattern: new RegExp(escaped, "i") };
 }
 

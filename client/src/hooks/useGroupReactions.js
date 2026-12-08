@@ -6,6 +6,7 @@ import {
 import {
   connectSocket,
 } from "../socket";
+import { requestGroupReaction } from "../services/groupReactionRequest.js";
 
 
 // =========================================================
@@ -174,57 +175,17 @@ function useGroupReactions({
             await connectSocket();
 
 
-          return await new Promise(
-            (
-              resolve
-            ) => {
-              socket.emit(
-                "group:message:reaction-toggle",
-                {
-                  groupId,
+          const response = await requestGroupReaction(socket, {
+            groupId,
+            messageId: String(messageId),
+            emoji,
+          });
 
-                  messageId:
-                    String(
-                      messageId
-                    ),
-
-                  emoji,
-                },
-                (
-                  response
-                ) => {
-
-                  if (
-                    response?.ok &&
-                    response?.update
-                  ) {
-
-                    // -------------------------
-                    // APPLY ACK IMMEDIATELY
-                    //
-                    // Server also broadcasts the
-                    // same state. Replacing the
-                    // reactions array makes the
-                    // duplicate event harmless.
-                    // -------------------------
-
-                    onReactionUpdate(response.update);
-                  }
-
-
-                  resolve(
-                    response || {
-                      ok:
-                        false,
-
-                      message:
-                        "No response from server",
-                    }
-                  );
-                }
-              );
-            }
-          );
+          // A confirmed acknowledgement and the broadcast carry the same state.
+          if (response?.ok && response?.update) {
+            onReactionUpdate(response.update);
+          }
+          return response;
         } catch (
           error
         ) {
