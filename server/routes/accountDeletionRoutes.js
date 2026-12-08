@@ -1,5 +1,6 @@
 const { logError } = require("../utils/safeLogger");
 const express = require("express");
+const mongoose = require("mongoose");
 const firebaseAuth = require("../middleware/firebaseAuth");
 const adminAuth = require("../config/firebaseAdmin");
 
@@ -22,6 +23,8 @@ const GroupAttachmentUpload = require("../models/social/GroupAttachmentUpload");
 
 const { deleteStoredObject } = require("../services/r2Storage");
 const { revokeMemberGroupAccess, disconnectAccountSockets } = require("../utils/groupRoomAccess");
+const { accountGrantCollection } = require("../mcp/accountGrantStore");
+const { createLinkConsentStore, linkConsentCollection } = require("../mcp/accountLinkConsent.mjs");
 
 const router = express.Router();
 
@@ -191,8 +194,21 @@ router.delete("/", firebaseAuth, async (req, res) => {
       await model.deleteMany({ userId: uid });
     }
 
+    // Clean up grants even if the MCP feature flag was turned off after use.
+    const db = mongoose.connection.db;
+    const consent = createLinkConsentStore(db.collection(linkConsentCollection));
+    await consent.ensureIndexes();
+    await consent.blockForAccountDeletion(uid);
+    await db.collection(accountGrantCollection).deleteMany({ uid });
+
     // Firebase is deleted last so earlier failures can be retried.
     await adminAuth.deleteUser(uid);
+
+    try {
+      await consent.finishAccountDeletion(uid);
+    } catch (markerError) {
+      logError("MCP ACCOUNT DELETION MARKER EXPIRY FAILED:", markerError);
+    }
 
     // If the browser had an authenticated Socket.IO connection, end it
     // instead of waiting for the client to disconnect or its token to expire.

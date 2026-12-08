@@ -112,6 +112,7 @@ const Settings = lazy(() => loadWorkspacePage("settings"));
 
 // Unlisted route; permissions are enforced by the backend, not the UI.
 const SecurityAdmin = lazyPage(() => import("./pages/SecurityAdmin"));
+const McpAccountLink = lazyPage(() => import("./pages/McpAccountLink"));
 
 // =========================================================
 // APPLICATION ROUTES
@@ -434,6 +435,8 @@ function App() {
               <HomeRoute />
             }
           />
+
+          <Route path="/mcp-link" element={<McpAccountLink />} />
 
           <Route
             path="/get-started"

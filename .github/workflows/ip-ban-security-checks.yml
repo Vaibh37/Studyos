@@ -52,6 +52,8 @@ jobs:
         run: docker exec -i -e STUDYOS_BACKUP_DRILL=isolated-ci-only "${{ job.services.mongo.id }}" bash -s < ops/verify-backup-restore.sh
       - name: Install server dependencies exactly as locked
         run: npm ci --prefix server
+      - name: Verify locked official MCP SDK transport
+        run: node --test server/mcp/sdk-package/transport.test.mjs
       - name: Validate backend syntax
         run: |
           node --check server/server.js
@@ -157,7 +159,7 @@ jobs:
       - name: Verify private user data isolation and safe search
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci
-        run: node --test server/tests/privateDataAuthorization.test.js server/tests/examPlan.test.js
+        run: node --test server/tests/privateDataAuthorization.test.js server/tests/examPlan.test.js server/tests/accountMcp.test.js server/tests/accountMcpAuthorization.test.js
       - name: Verify authoritative visit streak day schedules and account isolation
         env:
           STUDYOS_TEST_MONGO_URI: mongodb://127.0.0.1:27017/studyos_security_ci

@@ -169,6 +169,8 @@ const {
 const app =
   express();
 app.disable("x-powered-by");
+let accountMcpRuntime=null;
+const accountMcpEnabled=process.env.STUDYOS_MCP_READ_ONLY_ENABLED==="true";
 
 // =========================================
 // TRUST RENDER REVERSE PROXY
@@ -335,6 +337,22 @@ app.use(
 
 app.use("/api/account", accountDeletionRoutes);
 
+// Separate read-only OAuth resource; never bypass the existing browser
+// Firebase/App Check routes. Disabled by default and fail closed on startup.
+if(accountMcpEnabled){
+  app.use("/api/mcp-link",(req,res,next)=>accountMcpRuntime
+    ? accountMcpRuntime.linkRouter(req,res,next)
+    : res.status(503).json({message:"Account linking unavailable."}));
+  app.all(["/mcp/account","/.well-known/oauth-protected-resource/mcp/account"],
+    globalApiLimiter,blockBannedApiIp,validateApiRequest,
+    async(req,res)=>{
+      const {serveAccountMcp}=await import("./mcp/accountRuntime.mjs");
+      return serveAccountMcp(accountMcpRuntime,req,res);
+    });
+  app.use("/mcp",safeApiErrorHandler);
+}
+
+
 // Disabled unless STUDYOS_SECURITY_ADMIN_UID is configured.
 app.use("/api/security", securityAdminRoutes);
 
@@ -493,6 +511,22 @@ const startServer =
         connectSocialDB(),
       ]);
       if (lifecycle.draining) return;
+
+      if(accountMcpEnabled){
+        try{
+          const {createAccountMcpRuntime}=await import("./mcp/accountRuntime.mjs");
+          const {getAppCheck}=require("firebase-admin/app-check");
+          accountMcpRuntime=await createAccountMcpRuntime({
+            env:process.env,db:mongoose.connection.db,mongoClient:mongoose.connection.getClient(),
+            firebaseAuth:require("./config/firebaseAdmin"),
+            verifyAppCheckToken:token=>getAppCheck().verifyToken(token)
+          });
+        }catch{
+          // Existing application startup is independent of optional MCP.
+          // Never log provider tokens or consent details.
+          console.warn("StudyOS account MCP disabled: initialization failed");
+        }
+      }
 
       // Remove the legacy TTL index that discarded upload records before
       // their R2 objects could be reconciled.

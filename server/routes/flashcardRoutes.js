@@ -29,7 +29,7 @@ router.get("/", wrap(async (req, res) => {
   res.json(await FlashcardDeck.aggregate(flashcardLibraryPipeline(req.user.uid)));
 }));
 
-router.post("/", wrap(async (req, res) => {
+const createDeck = wrap(async (req, res) => {
   const deck = makeDeck(req.body);
   const query = { userId: req.user.uid, deckId: { $eq: deck._id } };
   // Idempotent creation keeps retries and starter packs from duplicating decks.
@@ -48,7 +48,8 @@ router.post("/", wrap(async (req, res) => {
     if (!recovered) throw err;
     res.json(present(recovered));
   }
-}));
+});
+router.post("/", createDeck);
 
 router.get("/:id", wrap(async (req, res) => {
   const doc = await FlashcardDeck.findOne(owned(req)).lean();
@@ -108,7 +109,7 @@ async function renameDeck(query, payload, res) {
   return res.json(present(updated));
 }
 
-router.patch("/:id", wrap(async (req, res) => {
+const changeDeck = wrap(async (req, res) => {
   const query = owned(req);
   if (req.body?.action === "review") {
     return reviewOneCard(query, req.body, res, req.query.view === "review");
@@ -125,7 +126,8 @@ router.patch("/:id", wrap(async (req, res) => {
   ).lean();
   if (!updated) return res.status(409).json({ message: "This deck changed on another device. Refresh and try again." });
   res.json(present(updated));
-}));
+});
+router.patch("/:id", changeDeck);
 
 router.delete("/:id", wrap(async (req, res) => {
   const query = owned(req);
@@ -159,3 +161,6 @@ router.delete("/", wrap(async (req, res) => {
   res.json({ deleted: true });
 }));
 module.exports = router;
+
+// Internal domain handlers. The public router retains Firebase authentication.
+module.exports.accountMcpHandlers = Object.freeze({ createDeck, changeDeck });

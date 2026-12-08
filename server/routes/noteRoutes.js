@@ -361,12 +361,7 @@ router.get(
 // CREATE NOTE
 // =========================================================
 
-router.post(
-  "/",
-  async (
-    req,
-    res
-  ) => {
+const createNote = async (req, res) => {
     try {
       const {
         title,
@@ -517,19 +512,14 @@ router.post(
         "Failed to create note"
       );
     }
-  }
-);
+};
+router.post("/", createNote);
 
 // =========================================================
 // UPDATE NOTE
 // =========================================================
 
-router.put(
-  "/:id",
-  async (
-    req,
-    res
-  ) => {
+const updateNote = async (req, res) => {
     try {
       const {
         id,
@@ -743,8 +733,8 @@ router.put(
         "Failed to update note"
       );
     }
-  }
-);
+};
+router.put("/:id", updateNote);
 
 // =========================================================
 // DELETE NOTE
@@ -819,3 +809,6 @@ router.delete(
 
 module.exports =
   router;
+
+// Internal domain handlers. The public router retains Firebase authentication.
+module.exports.accountMcpHandlers = Object.freeze({ createNote, updateNote });

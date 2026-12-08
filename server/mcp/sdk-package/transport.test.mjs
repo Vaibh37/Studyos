@@ -1,0 +1,86 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createReadOnlyAccountTransport} from "./accountTransport.mjs";
+import accountTools from "../accountTools.js";
+const resource="https://studyos-fixture.example.test/mcp/account";
+const issuer="https://studyos-fixture.us.auth0.com/";
+const metadataUrl="https://studyos-fixture.example.test/.well-known/oauth-protected-resource/mcp/account";
+test("official SDK transport exposes only scoped reads and preserves live runner authorization",async()=>{
+  const hits=[],active={value:true},token="synthetic-account-token";
+  const run=accountTools.createAccountToolRunner({issuer,resource,metadataUrl,
+    verifyAccessToken:async t=>t===token?{uid:"fixture-alice",issuer,audience:resource,scopes:["studyos:overview:read","studyos:tasks:read"],expiresAt:Date.now()+60000}:null,
+    verifyActiveAccount:async()=>active.value,
+    data:{async read(name,args,uid){hits.push({name,args,uid});return {status:200,data:{items:[]}};},async write(){throw Error("No writes permitted");}}
+  });
+  const transport=createReadOnlyAccountTransport({issuer,resource,run});
+  const call=async(method,params={},bearer,extra={})=>{
+    const response=await transport.fetch(new Request(resource,{method:"POST",headers:{"content-type":"application/json","accept":"application/json, text/event-stream","mcp-protocol-version":"2025-11-25",...(bearer?{authorization:"Bearer "+bearer}:{}),...extra},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}));
+    const raw=await response.text();
+    const payload=response.headers.get("content-type")?.includes("text/event-stream")?JSON.parse(raw.split("\n").find(x=>x.startsWith("data: ")).slice(6)):JSON.parse(raw);
+    return {status:response.status,payload};
+  };
+  try{
+    const metadata=await transport.fetch(new Request(metadataUrl));
+    assert.equal(metadata.status,200);assert.deepEqual((await metadata.json()).authorization_servers,[issuer]);
+    const list=await call("tools/list");
+    assert.equal(list.status,200);
+    assert.deepEqual(list.payload.result.tools.map(x=>x.name).sort(),["get_task","get_workspace_overview","list_tasks"]);
+    assert.ok(list.payload.result.tools.every(x=>x.annotations.readOnlyHint===true&&x._meta.securitySchemes[0].type==="oauth2"));
+    const request={name:"list_tasks",arguments:{}};
+    const denied=await call("tools/call",request);
+    assert.equal(denied.payload.result.structuredContent.status,401);
+    assert.ok(denied.payload.result._meta["mcp/www_authenticate"]);
+    assert.equal(hits.length,0);
+    const ok=await call("tools/call",request,token);
+    assert.deepEqual(ok.payload.result.structuredContent,{items:[]});assert.equal(hits[0].uid,"fixture-alice");
+    active.value=false;
+    assert.equal((await call("tools/call",request,token)).payload.result.structuredContent.status,401);
+    assert.equal(hits.length,1);
+    const invalid=await call("tools/call",{name:"list_tasks",arguments:{uid:"other"}},token);
+    assert.ok(invalid.payload.error||invalid.payload.result.isError);
+    const unavailable=await call("tools/call",{name:"create_task",arguments:{title:"No write"}},token);
+    assert.ok(unavailable.payload.error||unavailable.payload.result.isError);
+    assert.equal((await call("tools/list",{},undefined,{origin:"https://other.example.test"})).status,403);
+    assert.equal(hits.length,1);
+  }finally{await transport.close();}
+});
+
+test("read-only runtime is explicitly configured and serves only the selected HTTPS resource",async()=>{
+  const {readAccountMcpConfig,createAccountMcpRuntime,serveAccountMcp}=await import("../accountRuntime.mjs");
+  assert.equal(readAccountMcpConfig({}),null);
+  assert.equal(await createAccountMcpRuntime({env:{}}),null);
+  const env={
+    STUDYOS_MCP_READ_ONLY_ENABLED:"true",STUDYOS_MCP_ISSUER:issuer,STUDYOS_MCP_RESOURCE:resource,
+    STUDYOS_MCP_CHATGPT_CLIENT_ID:"fixture-mcp",STUDYOS_MCP_LINK_CLIENT_ID:"fixture-link",
+    STUDYOS_MCP_LINK_REDIRECT_URI:"https://studyos.example.test/mcp-link",
+    STUDYOS_MCP_WEB_APP_ID:"fixture-app",FRONTEND_URL:"https://studyos.example.test"
+  };
+  assert.equal(readAccountMcpConfig(env).resource,resource);
+  assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_CLIENT_ID:env.STUDYOS_MCP_CHATGPT_CLIENT_ID}));
+  assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_REDIRECT_URI:"https://other.example.test/mcp-link"}));
+  assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_RESOURCE:resource+"/other"}));
+  await assert.rejects(()=>createAccountMcpRuntime({env}));
+  await assert.rejects(()=>createAccountMcpRuntime({
+    env,
+    db:{command:async()=>({logicalSessionTimeoutMinutes:30}),collection(){assert.fail("Standalone MongoDB must fail before creating indexes");}},
+    mongoClient:{withSession(){}},
+    firebaseAuth:{verifyIdToken(){},getUser(){}},
+    verifyAppCheckToken(){},
+  }),/requires MongoDB transactions/);
+  let seen;
+  const runtime={resource,transport:{async fetch(request){seen=request;return Response.json({ok:true});}}};
+  function response(){
+    return {code:200,headers:{},status(code){this.code=code;return this;},json(data){this.data=data;return this;},set(key,value){this.headers[key]=value;return this;},end(body){this.data=body;return this;}};
+  }
+  const req={originalUrl:"/mcp/account",method:"POST",headers:{host:new URL(resource).host,"content-type":"application/json",authorization:"Bearer synthetic","x-firebase-appcheck":"private",cookie:"private"},body:{jsonrpc:"2.0",method:"tools/list",id:1}};
+  const out=response();
+  await serveAccountMcp(runtime,req,out);
+  assert.equal(out.code,200);
+  assert.equal(seen.headers.get("authorization"),"Bearer synthetic");
+  assert.equal(seen.headers.get("cookie"),null);
+  assert.equal(seen.headers.get("x-firebase-appcheck"),null);
+  assert.deepEqual(await seen.json(),req.body);
+  const denied=response();await serveAccountMcp(runtime,{...req,headers:{...req.headers,host:"wrong.example.test"}},denied);
+  assert.equal(denied.code,403);
+  const disabled=response();await serveAccountMcp(null,req,disabled);assert.equal(disabled.code,503);
+});

@@ -5,6 +5,8 @@ const Module = require("node:module");
 const mongoose = require("mongoose");
 const express = require("express");
 const { socialDB } = require("../config/socialDb");
+const { accountGrantCollection } = require("../mcp/accountGrantStore");
+const { createLinkConsentStore, linkConsentCollection } = require("../mcp/accountLinkConsent.mjs");
 
 const Task = require("../models/Task");
 const Subject = require("../models/Subject");
@@ -35,6 +37,8 @@ test("account and group deletion remove issued uploads, personal records and act
   const roomOperations = [];
   const progressRefreshes = [];
   let simulateR2Failure = false;
+  let simulateFirebaseFailure = false;
+  let beforeFirebaseDeletion = async () => {};
 
   const fakeAuth = (req, res, next) => {
     const token = req.headers.authorization?.replace(/^Bearer /, "") || "";
@@ -54,7 +58,11 @@ test("account and group deletion remove issued uploads, personal records and act
         auth_time: Date.now() / 1000 - (type === "old" ? 601 : 20),
       };
     },
-    async deleteUser(uid) { removedFirebase.push(uid); },
+    async deleteUser(uid) {
+      await beforeFirebaseDeletion(uid);
+      if (simulateFirebaseFailure) throw new Error("Synthetic Firebase outage");
+      removedFirebase.push(uid);
+    },
   };
   const fakeR2 = {
     async deleteStoredObject(key) {
@@ -326,17 +334,44 @@ test("account and group deletion remove issued uploads, personal records and act
       expiresAt: new Date(now + 60_000),
     });
 
+    const grants = mongoose.connection.db.collection(accountGrantCollection);
+    const consents = mongoose.connection.db.collection(linkConsentCollection);
+    const consentStore = createLinkConsentStore(consents);
+    const approval = uid => ({ uid, phase: "confirm", attemptId: uid, subject: "synthetic-subject",
+      expiresAt: new Date(Date.now() + 60_000) });
+    await grants.insertMany([{ uid: alice }, { uid: bob }]);
+    await consents.insertMany([approval(alice), approval(bob)]);
+
     simulateR2Failure = true;
     assert.equal((await accountDelete()).status, 500);
     assert.equal((await GroupMember.countDocuments({ userId: alice })), 1);
     assert.equal((await FocusRun.countDocuments({ userId: alice })), 1);
     assert.deepEqual(removedFirebase, []);
+    assert.equal(await grants.countDocuments({ uid: alice }), 1);
 
     simulateR2Failure = false;
+    beforeFirebaseDeletion = async uid => {
+      assert.equal(uid, alice);
+      assert.equal(await grants.countDocuments({ uid }), 0);
+      assert.deepEqual(await consentStore.approve(uid, uid, new Date()), null);
+      await consentStore.erase(uid);
+      await assert.rejects(() => consentStore.start(approval(uid)), { code: 11000 });
+    };
+    simulateFirebaseFailure = true;
+    assert.equal((await accountDelete()).status, 500);
+    assert.equal((await consents.findOne({ uid: alice })).expiresAt, undefined);
+    assert.deepEqual(removedFirebase, []);
+    simulateFirebaseFailure = false;
+
     const success = await accountDelete();
     assert.equal(success.status, 200, JSON.stringify(success.body));
     assert.equal(success.body.deleted, true);
     assert.deepEqual(removedFirebase, [alice]);
+    const { _id, ...deletionMarker } = await consents.findOne({ uid: alice });
+    assert.deepEqual(deletionMarker, { uid: alice, phase: "deleting", expiresAt: deletionMarker.expiresAt });
+    assert.ok(deletionMarker.expiresAt > new Date());
+    assert.equal(await grants.countDocuments({ uid: bob }), 1);
+    assert.equal(await consents.countDocuments({ uid: bob, phase: "confirm" }), 1);
 
     for (const Model of [
       Task, Subject, Note, FlashcardDeck, Event, StudySession,

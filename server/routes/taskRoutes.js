@@ -187,7 +187,7 @@ router.get(
 // Create a complete, bounded plan without overwriting existing tasks on a
 // retry. The deterministic IDs are owner-scoped; normal task edits never
 // regenerate or replace the user's work.
-router.post("/exam-plan", examPlanWriteLimiter, async (req, res) => {
+const saveExamPlan = async (req, res) => {
   try {
     const items = parseExamBatch(req.body);
     if (!items) return res.status(400).json({ message: "Invalid exam plan or schedule." });
@@ -240,7 +240,8 @@ router.post("/exam-plan", examPlanWriteLimiter, async (req, res) => {
     logError("EXAM PLAN CREATE ERROR:", error);
     return res.status(500).json({ message: "Could not confirm plan save. Retry the same plan." });
   }
-});
+};
+router.post("/exam-plan", examPlanWriteLimiter, saveExamPlan);
 
 // A recovery is a deliberate change of dates only, scoped to the user's
 // own pending plan. Version checks coexist with normal optimistic saves.
@@ -283,9 +284,7 @@ router.patch("/exam-plan/:planId", examPlanWriteLimiter, async (req, res) => {
 // CREATE TASK
 // =========================================================
 
-router.post(
-  "/",
-  async (req, res) => {
+const createTask = async (req, res) => {
     try {
       const {
         title,
@@ -479,16 +478,14 @@ router.post(
           "Failed to create task",
       });
     }
-  }
-);
+};
+router.post("/", createTask);
 
 // =========================================================
 // UPDATE TASK
 // =========================================================
 
-router.patch(
-  "/:id",
-  async (req, res) => {
+const updateTask = async (req, res) => {
     try {
       const { id } =
         req.params;
@@ -525,6 +522,15 @@ router.patch(
             message:
               "Task not found",
           });
+      }
+
+      const expectedRevision = req.body.expectedRevision;
+      if (expectedRevision !== undefined &&
+          (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0)) {
+        return res.status(400).json({ message: "Invalid task revision" });
+      }
+      if (expectedRevision !== undefined && expectedRevision !== (task.__v ?? 0)) {
+        return res.status(409).json({ message: "This task changed. Refresh before trying again." });
       }
 
       const {
@@ -775,8 +781,8 @@ router.patch(
           "Failed to update task",
       });
     }
-  }
-);
+};
+router.patch("/:id", updateTask);
 
 // =========================================================
 // DELETE TASK
@@ -843,3 +849,6 @@ router.delete(
 
 module.exports =
   router;
+
+// Internal domain handlers. The public router retains Firebase authentication.
+module.exports.accountMcpHandlers = Object.freeze({ createTask, updateTask, saveExamPlan });

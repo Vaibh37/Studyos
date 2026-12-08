@@ -655,6 +655,97 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.deepEqual(refreshes, [alice], "Only successful session deletion refreshes desk progress");
     assert.equal(await Note.exists({ _id: bobNote.body._id, userId: bob }) !== null, true);
 
+    // The MCP capability adapter uses the same real production domain handlers.
+    // Exercise only this isolated database with synthetic account identities.
+    const {createAccountToolRunner,scopes}=require("../mcp/accountTools");
+    const {loadAccountData}=require("../mcp/accountData");
+    const resource="https://mcp.example.test/mcp",issuer="https://auth.example.test";
+    const tokenA="synthetic-alice-mcp-token",tokenB="synthetic-bob-mcp-token";
+    const runner=createAccountToolRunner({
+      issuer,resource,metadataUrl:"https://mcp.example.test/.well-known/oauth-protected-resource",
+      verifyAccessToken:async token=>[tokenA,tokenB].includes(token)?{uid:token===tokenA?alice:bob,issuer,audience:resource,expiresAt:Date.now()+60_000,scopes}:null,
+      verifyActiveAccount:async()=>true,confirmMutation:async()=>true, // Synthetic fixture ONLY.
+      data:loadAccountData()
+    });
+    const mcp=(token,name,args={})=>runner(name,args,token);
+    const subject=await mcp(tokenA,"create_subject",{name:"MCP synthetic subject"});
+    assert.equal(subject.structuredContent.saved,true);
+    const ownedSubject=String(subject.structuredContent.item._id);
+    const task=await mcp(tokenA,"create_task",{title:"MCP synthetic task",subjectId:ownedSubject,dueDate:"2028-01-01"});
+    assert.equal(task.structuredContent.saved,true);
+    const mcpTaskId=String(task.structuredContent.item._id);
+    assert.equal((await mcp(tokenB,"get_task",{id:mcpTaskId})).structuredContent.status,404);
+    assert.equal((await mcp(tokenB,"update_task",{id:mcpTaskId,expectedRevision:0,title:"Denied"})).structuredContent.status,404);
+    assert.equal((await mcp(tokenB,"create_task",{title:"Denied",subjectId:ownedSubject})).structuredContent.status,404);
+    assert.equal((await mcp(tokenA,"update_task",{id:mcpTaskId,expectedRevision:0,title:"MCP renamed task"})).structuredContent.saved,true);
+    assert.equal((await mcp(tokenA,"update_task",{id:mcpTaskId,expectedRevision:0,title:"Stale"})).structuredContent.status,409);
+    const mine=(await mcp(tokenA,"get_task",{id:mcpTaskId})).structuredContent;
+    assert.equal(mine.title,"MCP renamed task");assert.equal(mine.userId,undefined);
+    const payload={title:"MCP fixture",content:"private ".repeat(800),operationId:"0123456789abcdef0123456789abcdef"};
+    const mcpNote=await mcp(tokenA,"create_note",payload);
+    assert.equal(mcpNote.structuredContent.saved,true);
+    const mcpNoteId=String(mcpNote.structuredContent.item._id);
+    assert.equal((await mcp(tokenA,"create_note",payload)).structuredContent.existing,true);
+    assert.equal((await mcp(tokenA,"create_note",{...payload,content:"conflict"})).structuredContent.status,409);
+    assert.equal((await mcp(tokenB,"get_note",{id:mcpNoteId})).structuredContent.status,404);
+    const chunk=(await mcp(tokenA,"get_note",{id:mcpNoteId})).structuredContent;
+    assert.equal(chunk.content.length,4000);assert.equal(chunk.nextOffset,4000);
+    const notePage=(await mcp(tokenA,"list_notes",{limit:1})).structuredContent;
+    assert.equal(notePage.items.length,1);assert.equal(notePage.items[0].content,undefined);
+    const deckMcp=await mcp(tokenA,"create_flashcard_deck",{deckId:"mcp-fixture",name:"MCP cards",cards:[{id:"one",front:"A",back:"B"}]});
+    assert.equal(deckMcp.structuredContent.saved,true);
+    assert.equal((await mcp(tokenB,"list_flashcards",{deckId:"mcp-fixture"})).structuredContent.status,404);
+    assert.equal((await mcp(tokenA,"review_flashcard",{deckId:"mcp-fixture",cardId:"one",revision:0,rating:"good"})).structuredContent.saved,true);
+    assert.equal((await mcp(tokenA,"review_flashcard",{deckId:"mcp-fixture",cardId:"one",revision:0,rating:"easy"})).structuredContent.status,409);
+    assert.equal((await mcp(tokenA,"list_flashcards",{deckId:"mcp-fixture"})).structuredContent.cards[0].reviews,1);
+    const progress=(await mcp(tokenA,"get_study_progress",{from:"2026-12-01",to:"2026-12-31"})).structuredContent;
+    assert.equal(typeof progress.recordedSeconds,"number");
+    assert.equal((await mcp("invalid-token-fixture","get_workspace_overview")).structuredContent.status,401);
+
+    // Real disposable Mongo indexes, exact owner-bound consent, revocation,
+    // and atomic one-use approval consumption (not an in-memory test double).
+    const {createAccountGrantStore}=require("../mcp/accountGrantStore");
+    const {createMongoApprovalStore,createMutationApprovalGate}=require("../mcp/mutationApproval");
+    let grantClock=Date.now();
+    const clientId="https://chatgpt.com/oauth/client.json",externalSubject="synthetic-external-alice";
+    const grantStore=createAccountGrantStore(mongoose.connection.db.collection("mcp_test_grants"),{issuer,resource,clientIds:[clientId],clock:()=>grantClock});
+    await grantStore.ensureIndexes();
+    const request={issuer,resource,subject:externalSubject,clientId};
+    const consent={uid:alice,subject:externalSubject,clientId,scopes:["studyos:tasks:write"],expiresAt:grantClock+600000};
+    assert.equal(await grantStore.lookupGrant(request),null);
+    const grant=await grantStore.linkFromConsent(consent);
+    assert.equal((await grantStore.lookupGrant(request)).uid,alice);
+    assert.equal(await grantStore.lookupGrant({...request,resource:"https://other.example.test/mcp"}),null);
+    await assert.rejects(()=>grantStore.linkFromConsent({...consent,uid:bob}),/link conflict/);
+    assert.equal(await grantStore.disconnect(bob,grant.id),false);
+    const approvals=createMongoApprovalStore(mongoose.connection.db.collection("mcp_test_approvals"));
+    await approvals.ensureIndexes();
+    const gate=createMutationApprovalGate({store:approvals,clock:()=>grantClock,verifyBrowserUser:async req=>req==="alice-session"?alice:req==="bob-session"?bob:null});
+    const op={principal:{uid:alice,grantId:grant.id,issuer,audience:resource,subject:externalSubject,clientId,authorizedAt:grant.authorizedAt},tool:"create_task",args:{title:"Synthetic approval"}};
+    const initial=await Promise.all(Array.from({length:6},()=>gate.confirmMutation(op)));
+    assert.ok(initial.every(x=>x===false));
+    assert.equal((await gate.listPending("alice-session")).length,1);
+    assert.equal((await gate.listPending("bob-session")).length,0);
+    const [pending]=await gate.listPending("alice-session");
+    assert.equal(await gate.approve("bob-session",pending),false);
+    assert.equal(await gate.approve("alice-session",pending),true);
+    const races=await Promise.all(Array.from({length:6},()=>gate.confirmMutation(op)));
+    assert.equal(races.filter(Boolean).length,1);
+    assert.equal(await gate.confirmMutation(op),false);
+    assert.equal(await grantStore.disconnect(alice,grant.id),true);
+    assert.equal(await grantStore.lookupGrant(request),null);
+    await assert.rejects(()=>grantStore.linkFromConsent({...consent,uid:bob}),/link conflict/);
+    grantClock+=1000;
+    const renewed=await grantStore.linkFromConsent(consent);
+    assert.notEqual(renewed.id,grant.id);
+    assert.equal(await grantStore.disconnect(alice,grant.id),false);
+    grantClock=consent.expiresAt;
+    assert.equal(await grantStore.lookupGrant(request),null);
+    assert.equal(await grantStore.eraseUser(bob),0);
+    assert.equal(await grantStore.eraseUser(alice),1);
+
+
+
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise(resolve => server.close(resolve));

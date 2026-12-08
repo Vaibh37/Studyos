@@ -54,7 +54,7 @@ router.get("/", async (req, res) => {
 // CREATE SUBJECT
 // =========================================================
 
-router.post("/", async (req, res) => {
+const createSubject = async (req, res) => {
   try {
     const {
       name,
@@ -113,7 +113,8 @@ router.post("/", async (req, res) => {
         "Failed to create subject",
     });
   }
-});
+};
+router.post("/", createSubject);
 
 // =========================================================
 // UPDATE SUBJECT
@@ -558,3 +559,6 @@ router.delete(
 );
 
 module.exports = router;
+
+// Internal domain handlers. The public router retains Firebase authentication.
+module.exports.accountMcpHandlers = Object.freeze({ createSubject });
