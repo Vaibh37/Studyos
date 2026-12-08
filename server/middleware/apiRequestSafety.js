@@ -30,6 +30,9 @@ function checkJsonShape(value) {
       if (forbiddenKey(key)) {
         return "JSON request body contains a forbidden field name";
       }
+      if (visited + stack.length >= MAX_BODY_NODES) {
+        return "JSON request body is too complex";
+      }
       stack.push({ value: child, depth: entry.depth + 1 });
     }
   }

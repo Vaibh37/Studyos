@@ -1,6 +1,7 @@
 name: StudyOS security checks
 
 on:
+  workflow_call:
   schedule:
     # Daily dependency and security regression check; avoid the busy top of hour.
     - cron: "43 3 * * *"

@@ -1,0 +1,86 @@
+name: StudyOS scheduled release
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Advance production after validation (requires release activation)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studyos-production-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.STUDYOS_RELEASE_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+    steps:
+      - name: Pin candidate and verify release branch ancestry
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          production=$(gh api "repos/$REPO/git/ref/heads/production" --jq .object.sha)
+          [[ "$production" =~ ^[0-9a-f]{40}$ ]]
+          relation=$(gh api "repos/$REPO/compare/$production...$CANDIDATE" --jq .status)
+          case "$relation" in
+            identical) echo "changed=false" >> "$GITHUB_OUTPUT" ;;
+            ahead) echo "changed=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Release branch is not an ancestor of the candidate; refusing publication" >&2; exit 1 ;;
+          esac
+          echo "candidate=$CANDIDATE" >> "$GITHUB_OUTPUT"
+
+  security:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    uses: ./.github/workflows/ip-ban-security-checks.yml
+
+  browsers:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    uses: ./.github/workflows/browser-e2e.yml
+
+  publish:
+    needs: [plan, security, browsers]
+    if: github.ref == 'refs/heads/main' && vars.STUDYOS_RELEASE_ENABLED == 'true' && needs.plan.outputs.changed == 'true' && needs.security.result == 'success' && needs.browsers.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Advance only to the validated commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          main=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
+          production=$(gh api "repos/$REPO/git/ref/heads/production" --jq .object.sha)
+          [[ "$main" =~ ^[0-9a-f]{40}$ && "$production" =~ ^[0-9a-f]{40}$ ]]
+          main_relation=$(gh api "repos/$REPO/compare/$CANDIDATE...$main" --jq .status)
+          [[ "$main_relation" == ahead || "$main_relation" == identical ]]
+          relation=$(gh api "repos/$REPO/compare/$production...$CANDIDATE" --jq .status)
+          if [[ "$relation" == identical ]]; then
+            echo "Already released $CANDIDATE"
+            exit 0
+          fi
+          [[ "$relation" == ahead ]]
+          gh api --method PATCH "repos/$REPO/git/refs/heads/production" -f sha="$CANDIDATE" -F force=false --jq .object.sha
+          echo "Advanced production to $CANDIDATE; provider deployment and smoke verification are still required."

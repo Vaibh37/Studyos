@@ -1,6 +1,7 @@
 name: StudyOS browser journeys
 
 on:
+  workflow_call:
   # Required checks must report a result for every pull request, including docs-only changes.
   pull_request:
   push:
