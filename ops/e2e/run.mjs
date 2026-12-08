@@ -1761,6 +1761,12 @@ async function journeys(part = "all") {
   }
   if (part === "focus") return;
   if (part === "social") {
+    // The original account-switching journey signs Alice back in before
+    // group creation. Firebase's signup token can predate updateProfile(),
+    // while group membership snapshots the verified token's display name.
+    // Reproduce the same real UI sign-out/sign-in on this isolated shard.
+    await signOut(a);
+    await emailForm(a, alice, false);
     // The full local journey already created Bob during account switching.
     // On the independent social shard, register him through the same UI.
     // Keep the subsequent separate-browser sign-in and every social assertion.
