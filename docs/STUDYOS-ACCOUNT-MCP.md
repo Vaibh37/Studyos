@@ -26,3 +26,9 @@ This is staged account functionality, not a claim of deployed OAuth or connected
 ## Mutation approval candidate (not mounted)
 
 `server/mcp/mutationApproval.js` provides a private, five-minute approval gate bound to the exact validated tool arguments and verified account link. The Mongo adapter atomically consumes approved operations once; concurrent retries cannot reuse a consumed approval. A new request never authorizes itself. The browser identity callback must be supplied by the existing Firebase Auth/App Check protected route, not a model-provided UID. The future consent UI must display the exact operation and digest before approval. Before mounting, require a bounded rate limiter, initialized unique/TTL indexes, disposable Mongo concurrency tests, Firebase account-deletion cleanup of approval records, and verified browser consent. Pending payloads are private, short-lived, and must never be logged. This candidate is not deployed and does not enable deletion or account reset.
+
+## Persisted account-link candidate (not mounted)
+
+`accountGrantStore.js` persists a verified OAuth subject/client/resource to an explicitly consenting Firebase UID, with unique binding, grant rotation, expiry and owner-scoped revocation. Different accounts cannot overwrite that binding even after revocation. The CI-only private-data suite exercises the real Mongo grant and approval stores, including concurrent single-use approval consumption. This does not implement the issuer or trusted consent adapter; account deletion must remove these collections and rate limits/index initialization must be reviewed before enabling routes.
+
+For immediate manual workspace cleanup, use the existing signed-in [Danger Zone](https://studyos37.space/app/settings?section=danger) and its Delete all StudyOS data flow, not account deletion. The authenticated MCP must not bypass that confirmation.

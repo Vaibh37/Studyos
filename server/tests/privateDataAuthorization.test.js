@@ -702,6 +702,49 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal(typeof progress.recordedSeconds,"number");
     assert.equal((await mcp("invalid-token-fixture","get_workspace_overview")).structuredContent.status,401);
 
+    // Real disposable Mongo indexes, exact owner-bound consent, revocation,
+    // and atomic one-use approval consumption (not an in-memory test double).
+    const {createAccountGrantStore}=require("../mcp/accountGrantStore");
+    const {createMongoApprovalStore,createMutationApprovalGate}=require("../mcp/mutationApproval");
+    let grantClock=Date.now();
+    const clientId="https://chatgpt.com/oauth/client.json",subject="synthetic-external-alice";
+    const grantStore=createAccountGrantStore(mongoose.connection.db.collection("mcp_test_grants"),{issuer,resource,clientIds:[clientId],clock:()=>grantClock});
+    await grantStore.ensureIndexes();
+    const request={issuer,resource,subject,clientId};
+    const consent={uid:alice,subject,clientId,scopes:["studyos:tasks:write"],expiresAt:grantClock+600000};
+    assert.equal(await grantStore.lookupGrant(request),null);
+    const grant=await grantStore.linkFromConsent(consent);
+    assert.equal((await grantStore.lookupGrant(request)).uid,alice);
+    assert.equal(await grantStore.lookupGrant({...request,resource:"https://other.example.test/mcp"}),null);
+    await assert.rejects(()=>grantStore.linkFromConsent({...consent,uid:bob}),/link conflict/);
+    assert.equal(await grantStore.disconnect(bob,grant.id),false);
+    const approvals=createMongoApprovalStore(mongoose.connection.db.collection("mcp_test_approvals"));
+    await approvals.ensureIndexes();
+    const gate=createMutationApprovalGate({store:approvals,clock:()=>grantClock,verifyBrowserUser:async req=>req==="alice-session"?alice:req==="bob-session"?bob:null});
+    const op={principal:{uid:alice,grantId:grant.id,issuer,audience:resource,subject,clientId,authorizedAt:grant.authorizedAt},tool:"create_task",args:{title:"Synthetic approval"}};
+    const initial=await Promise.all(Array.from({length:6},()=>gate.confirmMutation(op)));
+    assert.ok(initial.every(x=>x===false));
+    assert.equal((await gate.listPending("alice-session")).length,1);
+    assert.equal((await gate.listPending("bob-session")).length,0);
+    const [pending]=await gate.listPending("alice-session");
+    assert.equal(await gate.approve("bob-session",pending),false);
+    assert.equal(await gate.approve("alice-session",pending),true);
+    const races=await Promise.all(Array.from({length:6},()=>gate.confirmMutation(op)));
+    assert.equal(races.filter(Boolean).length,1);
+    assert.equal(await gate.confirmMutation(op),false);
+    assert.equal(await grantStore.disconnect(alice,grant.id),true);
+    assert.equal(await grantStore.lookupGrant(request),null);
+    await assert.rejects(()=>grantStore.linkFromConsent({...consent,uid:bob}),/link conflict/);
+    grantClock+=1000;
+    const renewed=await grantStore.linkFromConsent(consent);
+    assert.notEqual(renewed.id,grant.id);
+    assert.equal(await grantStore.disconnect(alice,grant.id),false);
+    grantClock=consent.expiresAt;
+    assert.equal(await grantStore.lookupGrant(request),null);
+    assert.equal(await grantStore.eraseUser(bob),0);
+    assert.equal(await grantStore.eraseUser(alice),1);
+
+
 
   } finally {
     server.closeAllConnections();

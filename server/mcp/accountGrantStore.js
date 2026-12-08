@@ -1,0 +1,56 @@
+"use strict";
+const { randomUUID }=require("node:crypto");
+const { scopes: knownScopes }=require("./accountTools");
+const supported=new Set(knownScopes);
+const text=(v,n)=>typeof v==="string"&&v.length>0&&v.length<=n&&!/[\x00-\x1f\x7f]/.test(v);
+
+// Private persistence for explicitly linked identities. This is not a login
+// endpoint: only a trusted OAuth/Firebase consent adapter may create grants.
+// Never pass a browser body or model arguments directly to linkFromConsent.
+function createAccountGrantStore(collection,{issuer,resource,clientIds,clock=Date.now}){
+  const canonicalHttps=v=>{try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password&&!u.search&&!u.hash;}catch{return false;}};
+  if(!collection||!canonicalHttps(issuer)||!canonicalHttps(resource)||!Array.isArray(clientIds)||!clientIds.length||
+      clientIds.some(x=>!text(x,1024))||typeof clock!=="function")throw Error("Invalid grant store configuration");
+  const clients=new Set(clientIds);
+  const identity=(subject,clientId)=>({issuer,resource,subject,clientId});
+  const validIdentity=(subject,clientId)=>text(subject,256)&&clients.has(clientId);
+  const validScopes=scopes=>Array.isArray(scopes)&&scopes.length>0&&scopes.length<=supported.size&&
+    new Set(scopes).size===scopes.length&&scopes.every(x=>supported.has(x));
+  const safeTime=()=>{const n=clock();if(!Number.isSafeInteger(n)||n<0)throw Error("Invalid grant clock");return n;};
+  return Object.freeze({
+    async ensureIndexes(){
+      await collection.createIndex({issuer:1,resource:1,subject:1,clientId:1},{unique:true});
+      await collection.createIndex({uid:1,id:1},{unique:true});
+    },
+    async lookupGrant(q){
+      if(!q||q.issuer!==issuer||q.resource!==resource||!validIdentity(q.subject,q.clientId))return null;
+      return collection.findOne({...identity(q.subject,q.clientId),revokedAt:null,expiresAt:{$gt:safeTime()}},{projection:{_id:0}});
+    },
+    async linkFromConsent({uid,subject,clientId,scopes,expiresAt}){
+      const now=safeTime();
+      if(!text(uid,128)||!validIdentity(subject,clientId)||!validScopes(scopes)||
+          !Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt-now>30*86400000)throw Error("Invalid verified consent");
+      const key=identity(subject,clientId);
+      const grant={...key,uid,id:randomUUID(),authorizedAt:now,expiresAt,scopes:[...scopes].sort(),revokedAt:null};
+      // A different Firebase account must not silently take over an identity,
+      // even if it knows the external subject or the prior grant was revoked.
+      try{
+        await collection.updateOne({...key,uid},{$set:grant},{upsert:true});
+      }catch(e){
+        if(e?.code===11000)throw Error("Account link conflict");
+        throw e;
+      }
+      return grant;
+    },
+    async disconnect(uid,id){
+      if(!text(uid,128)||!text(id,128))return false;
+      const r=await collection.updateOne({issuer,resource,uid,id,revokedAt:null},{$set:{revokedAt:safeTime()}});
+      return r.modifiedCount===1;
+    },
+    async eraseUser(uid){
+      if(!text(uid,128))throw Error("Invalid account");
+      return (await collection.deleteMany({uid})).deletedCount;
+    }
+  });
+}
+module.exports={createAccountGrantStore};
