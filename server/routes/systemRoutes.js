@@ -220,10 +220,9 @@ router.get(
     }
 
     try {
-      await mongoose.connection
-        .db
-        .admin()
-        .ping();
+      if (!await pingMongo(mongoose.connection)) {
+        return res.status(503).json({ status: "unavailable", database: "error" });
+      }
 
       return res.json({
         status:
