@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chaosJourneys } from "./chaos.mjs";
+import { suitePlan } from "./suite-plan.mjs";
 import { guestDeckStorageJourney } from "./guestDeckStorage.mjs";
 import { scheduledDatesJourney } from "./scheduledDates.mjs";
 import { flashcardLibraryDraftJourney } from "./flashcardLibraryDraft.mjs";
@@ -25,9 +26,8 @@ if (process.env.STUDYOS_E2E !== "isolated-local-only") throw Error("Isolated E2E
 // Local/manual runs still exercise every journey by default. CI gives each
 // suite its own Firebase emulator, MongoDB, backend, and Chromium process.
 const suite = process.env.STUDYOS_E2E_SUITE ?? "all";
-if (!["all", "guest-and-chaos", "authenticated"].includes(suite)) {
-  throw Error("Unknown isolated E2E suite: " + suite);
-}
+const selectedGroups = new Set(suitePlan(suite));
+const enabled = group => selectedGroups.has(group);
 if (!process.env.PLAYWRIGHT_MODULE) throw Error("Set PLAYWRIGHT_MODULE to the installed Playwright index.mjs");
 const { chromium, devices } = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href);
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -1325,434 +1325,449 @@ async function accountCalendarConflictsJourney({ context, page: first }) {
   } finally { await second.close(); }
 }
 
-async function journeys() {
-  await privacyJourney();
+async function journeys(part = "all") {
+  assert(["all", "private", "focus", "social"].includes(part));
+  if (part === "all" || part === "private") await privacyJourney();
   const alice = credentials("Alice"), bob = credentials("Bob");
   const { context: aliceContext, page: a } = await newPage();
   await emailForm(a, alice, true);
-  await accountCalendarConflictsJourney({ context: aliceContext, page: a });
-  await go(a, "/app/settings", "Settings");
-  await visible(a.getByText(alice.email, { exact: true }));
-  await a.reload({ waitUntil: "domcontentloaded" });
-  await visible(a.getByText(alice.email, { exact: true }));
-  console.log("PASS registration and Firebase session restoration");
-  await go(a, "/app/flashcards", "Flashcards");
-  await visible(button(a, "Browse starter decks"));
-  assert.equal(await a.locator(".fc-pack").count(), 0, "Starter decks should not appear without opting in");
-  await button(a, "Browse starter decks").click();
-  await visible(a.getByRole("heading", { name: "Japanese", exact: true }));
-  await button(a, "Close library").click();
-  assert.equal(await a.locator(".fc-pack").count(), 0);
-  await button(a, "Browse starter decks").click();
-  const hiraganaPack = a.locator(".fc-pack").filter({ has: a.getByRole("heading", { name: "Hiragana", exact: true }) });
-  await responseFor(a, "POST", /^\/api\/flashcards$/, () => button(hiraganaPack, "Add deck").click());
-  await visible(a.locator(".fc-card-row").first());
-  assert.equal(await a.locator(".fc-card-row").count(), 46);
-  await button(a, "Start review").click();
-  await visible(a.locator(".fc-review-front"));
-  assert.equal(await a.locator(".fc-review-front").textContent(), "あ");
-  await a.keyboard.press("Space");
-  await visible(a.locator(".fc-answer"));
-  assert.equal(await a.locator(".fc-answer").textContent(), "a");
-  const rated = await responseFor(a, "PATCH", /^\/api\/flashcards\/ja-hiragana$/, () => a.keyboard.press("4"));
-  assert.equal(new URL(rated.url()).searchParams.get("view"), "review");
-  const delta = await rated.json();
-  assert.equal(delta.view, "review");
-  assert.equal(delta.card.front, "あ");
-  assert.equal(delta.card.stage, "review");
-  assert.equal(delta.revision, 1);
-  assert(!Object.hasOwn(delta, "cards"), "Review should not transfer the entire deck");
-  await a.waitForFunction(() => document.querySelector(".fc-review-front")?.textContent === "い");
-  await a.reload({ waitUntil: "domcontentloaded" });
-  const hiraganaDeck = a.locator(".fc-deck-main").filter({ hasText: "Hiragana" });
-  await visible(hiraganaDeck);
-  await hiraganaDeck.click();
-  await visible(a.locator(".fc-card-row").first().getByText("In 4d", { exact: true }));
-  await assertNoOverflow(a);
-  console.log("PASS Japanese starter deck, keyboard review, server scheduling, and reload persistence");
-  await flashcardDeckDeletionJourney({ context: aliceContext, page: a, WEB });
-  await go(a, "/app/settings", "Settings");
+  if (part === "all" || part === "private") {
+    await accountCalendarConflictsJourney({ context: aliceContext, page: a });
+    await go(a, "/app/settings", "Settings");
+    await visible(a.getByText(alice.email, { exact: true }));
+    await a.reload({ waitUntil: "domcontentloaded" });
+    await visible(a.getByText(alice.email, { exact: true }));
+    console.log("PASS registration and Firebase session restoration");
+    await go(a, "/app/flashcards", "Flashcards");
+    await visible(button(a, "Browse starter decks"));
+    assert.equal(await a.locator(".fc-pack").count(), 0, "Starter decks should not appear without opting in");
+    await button(a, "Browse starter decks").click();
+    await visible(a.getByRole("heading", { name: "Japanese", exact: true }));
+    await button(a, "Close library").click();
+    assert.equal(await a.locator(".fc-pack").count(), 0);
+    await button(a, "Browse starter decks").click();
+    const hiraganaPack = a.locator(".fc-pack").filter({ has: a.getByRole("heading", { name: "Hiragana", exact: true }) });
+    await responseFor(a, "POST", /^\/api\/flashcards$/, () => button(hiraganaPack, "Add deck").click());
+    await visible(a.locator(".fc-card-row").first());
+    assert.equal(await a.locator(".fc-card-row").count(), 46);
+    await button(a, "Start review").click();
+    await visible(a.locator(".fc-review-front"));
+    assert.equal(await a.locator(".fc-review-front").textContent(), "あ");
+    await a.keyboard.press("Space");
+    await visible(a.locator(".fc-answer"));
+    assert.equal(await a.locator(".fc-answer").textContent(), "a");
+    const rated = await responseFor(a, "PATCH", /^\/api\/flashcards\/ja-hiragana$/, () => a.keyboard.press("4"));
+    assert.equal(new URL(rated.url()).searchParams.get("view"), "review");
+    const delta = await rated.json();
+    assert.equal(delta.view, "review");
+    assert.equal(delta.card.front, "あ");
+    assert.equal(delta.card.stage, "review");
+    assert.equal(delta.revision, 1);
+    assert(!Object.hasOwn(delta, "cards"), "Review should not transfer the entire deck");
+    await a.waitForFunction(() => document.querySelector(".fc-review-front")?.textContent === "い");
+    await a.reload({ waitUntil: "domcontentloaded" });
+    const hiraganaDeck = a.locator(".fc-deck-main").filter({ hasText: "Hiragana" });
+    await visible(hiraganaDeck);
+    await hiraganaDeck.click();
+    await visible(a.locator(".fc-card-row").first().getByText("In 4d", { exact: true }));
+    await assertNoOverflow(a);
+    console.log("PASS Japanese starter deck, keyboard review, server scheduling, and reload persistence");
+    await flashcardDeckDeletionJourney({ context: aliceContext, page: a, WEB });
+    await go(a, "/app/settings", "Settings");
 
-  const customGreeting = label("Alice private greeting");
-  await button(a.getByLabel("Settings sections"), "General").click();
-  await a.getByPlaceholder("Enter your name").fill(customGreeting);
-  await button(a, "Save profile").click();
-  await visible(a.getByText("Profile saved successfully", { exact: true }));
-  const dashboardReads = [];
-  const recordDashboardReads = request => {
-    const url = new URL(request.url());
-    if (url.origin === API && request.method() === "GET" &&
-        ["/api/dashboard", "/api/tasks", "/api/events", "/api/study-sessions"].includes(url.pathname)) {
-      dashboardReads.push(url.pathname);
-    }
-  };
-  a.on("request", recordDashboardReads);
-  try {
-    await responseFor(a, "GET", /^\/api\/dashboard$/, () =>
-      a.goto(WEB + "/app/dashboard", { waitUntil: "domcontentloaded" }));
-    await visible(a.locator(".ds-heading h1").filter({ hasText: customGreeting }));
-    await visible(a.locator(".ds-clean[aria-busy=false]"));
-    assert.deepEqual(dashboardReads, ["/api/dashboard"]);
-  } finally { a.off("request", recordDashboardReads); }
-  console.log("PASS cold Dashboard uses one combined private data request");
-  await visible(a.locator(".ds-streak-slot .sf2-trigger"));
-  await assertNoOverflow(a);
-  assert.equal(await a.locator(".ds-chart-day").count(), 7);
-  const dashboardTask = label("Dashboard task");
-  await button(a, "Add task").click();
-  await a.getByRole("textbox", { name: "New task title" }).fill(dashboardTask);
-  await responseFor(a, "POST", /^\/api\/tasks$/, () => button(a, "Add").click());
-  await visible(button(a, "Mark " + dashboardTask + " as complete"));
-  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + dashboardTask + " as complete").click());
-  await absent(button(a, "Mark " + dashboardTask + " as complete"));
-  await go(a, "/app/tasks", "Tasks");
-  await visible(button(a, "Mark " + dashboardTask + " as incomplete"));
-  await button(a, "Delete " + dashboardTask).click();
-  await responseFor(a, "DELETE", /^\/api\/tasks\/[^/]+$/, () => button(a.getByRole("dialog"), "Delete task").click());
-  console.log("PASS dashboard inline task creation, completion, persistence, and inline streak");
-
-  const task = label("E2E task"), changedTask = task + " edited";
-  await go(a, "/app/tasks", "Tasks");
-  await assertCleanTaskFocus(a);
-  await responseFor(a, "POST", /^\/api\/tasks$/, async () => {
-    await a.getByRole("textbox", { name: "Task title" }).fill(task);
-    await button(a, "Add task").click();
-  });
-  await visible(button(a, "Edit " + task));
-  await button(a, "Edit " + task).click();
-  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, async () => {
-    await a.getByRole("textbox", { name: "Task", exact: true }).fill(changedTask);
-    await button(a, "Save").click();
-  });
-  await visible(button(a, "Mark " + changedTask + " as complete"));
-  // An unrelated row update must not reset an active draft or leave a
-  // memoized row using task data from a previous render.
-  const peerTask = label("E2E unrelated task");
-  await responseFor(a, "POST", /^\/api\/tasks$/, async () => {
-    await a.getByRole("textbox", { name: "Task title" }).fill(peerTask);
-    await button(a, "Add task").click();
-  });
-  await visible(button(a, "Mark " + peerTask + " as complete"));
-  await button(a, "Edit " + changedTask).click();
-  const taskDraft = a.getByRole("textbox", { name: "Task", exact: true });
-  await taskDraft.fill("Unsaved task draft");
-  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + peerTask + " as complete").click());
-  await visible(button(a, "Mark " + peerTask + " as incomplete"));
-  assert.equal(await taskDraft.inputValue(), "Unsaved task draft");
-  await button(a, "Cancel").click();
-  await button(a, "Edit " + changedTask).click();
-  assert.equal(await taskDraft.inputValue(), changedTask);
-  await button(a, "Cancel").click();
-  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as complete").click());
-  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as incomplete").click());
-  await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as complete").click());
-  await button(a, "Delete " + peerTask).click();
-  await responseFor(a, "DELETE", /^\/api\/tasks\/[^/]+$/, () => button(a.getByRole("dialog"), "Delete task").click());
-  await a.reload({ waitUntil: "domcontentloaded" });
-  await visible(button(a, "Mark " + changedTask + " as incomplete"));
-  console.log("PASS task create, edit draft isolation, repeated completion, deletion and persistence");
-  // The portal's own scrolling must not remeasure its trigger. External
-  // events still move the menu, and keyboard navigation remains available.
-  const prioritySelect = exact(a, "combobox", "Filter by priority");
-  await prioritySelect.click();
-  const priorityMenu = exact(a, "listbox", "Filter by priority");
-  await visible(priorityMenu);
-  const positioning = await prioritySelect.evaluate(async trigger => {
-    const menu = document.getElementById(trigger.getAttribute("aria-controls"));
-    const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-    await frame(); await frame();
-    const measure = trigger.getBoundingClientRect;
-    const transform = trigger.style.transform;
-    let reads = 0;
-    trigger.getBoundingClientRect = function () {
-      reads++;
-      return measure.call(this);
-    };
-    try {
-      const originalTop = parseFloat(menu.style.top);
-      for (let i = 0; i < 60; i++) menu.dispatchEvent(new Event("scroll"));
-      await frame(); await frame();
-      const menuReads = reads;
-      reads = 0;
-      trigger.style.transform = "translateY(12px)";
-      for (let i = 0; i < 60; i++) window.dispatchEvent(new Event("resize"));
-      await frame(); await frame();
-      return { menuReads, outsideReads: reads, delta: parseFloat(menu.style.top) - originalTop };
-    } finally {
-      delete trigger.getBoundingClientRect;
-      trigger.style.transform = transform;
-      window.dispatchEvent(new Event("resize"));
-    }
-  });
-  assert.equal(positioning.menuReads, 0);
-  assert.equal(positioning.outsideReads, 1);
-  assert(Math.abs(positioning.delta - 12) < 0.1, "Menu follows the moved trigger");
-  await prioritySelect.press("ArrowDown");
-  assert(await prioritySelect.getAttribute("aria-activedescendant"));
-  await prioritySelect.press("Escape");
-  await absent(priorityMenu);
-  console.log("PASS shared dropdown skips internal scroll reflows and coalesces viewport placement");
-
-
-  const note = label("E2E note"), changedNote = note + " revised", body = label("Private note content");
-  await go(a, "/app/notes", "Notes");
-  await responseFor(a, "POST", /^\/api\/notes$/, () => button(a, "New note").click());
-  await saveNote(a, note, body);
-  // A cold authenticated Notes read should deep-clone the parsed list once,
-  // not once for the cache and again for the editor. Observe the real browser
-  // response containing this exact private fixture, not unrelated cloning.
-  await a.addInitScript(noteTitle => {
-    window.__noteResponseClones = 0;
-    const clone = window.structuredClone;
-    window.structuredClone = function (value, ...args) {
-      if (Array.isArray(value) && value.some(row => row?.title === noteTitle && typeof row.content === "string")) {
-        window.__noteResponseClones++;
+    const customGreeting = label("Alice private greeting");
+    await button(a.getByLabel("Settings sections"), "General").click();
+    await a.getByPlaceholder("Enter your name").fill(customGreeting);
+    await button(a, "Save profile").click();
+    await visible(a.getByText("Profile saved successfully", { exact: true }));
+    const dashboardReads = [];
+    const recordDashboardReads = request => {
+      const url = new URL(request.url());
+      if (url.origin === API && request.method() === "GET" &&
+          ["/api/dashboard", "/api/tasks", "/api/events", "/api/study-sessions"].includes(url.pathname)) {
+        dashboardReads.push(url.pathname);
       }
-      return clone.call(this, value, ...args);
     };
-  }, note);
-  await a.reload({ waitUntil: "domcontentloaded" });
-  await a.getByRole("button", { name: new RegExp(note) }).click();
-  await visible(a.locator('[contenteditable="true"][aria-label="Note content"]').getByText(body, { exact: true }));
-  assert.equal(await a.evaluate(() => window.__noteResponseClones), 1,
-    "Cold Notes should deep-clone the freshly parsed list just once");
-  await saveNote(a, changedNote, body + " revised");
-  // A memoized library click must still see the most recent unsaved draft.
-  const secondNote = label("E2E scratch note"), secondBody = label("Temporary note content");
-  await responseFor(a, "POST", /^\/api\/notes$/, () => button(a, "New note").click());
-  await saveNote(a, secondNote, secondBody);
-  const firstTile = a.locator(".n3-tile").filter({ hasText: changedNote });
-  const secondTile = a.locator(".n3-tile").filter({ hasText: secondNote });
-  const noteEditor = a.locator('[contenteditable="true"][aria-label="Note content"]');
-  const noteSearch = exact(a, "searchbox", "Search notes");
-  await noteSearch.fill(secondBody.toUpperCase());
-  await visible(secondTile);
-  await absent(firstTile);
-  await noteSearch.fill("saved during switch");
-  await absent(firstTile);
-  await absent(secondTile);
-  await noteSearch.fill("");
-  await firstTile.click();
-  await visible(noteEditor.getByText(body + " revised", { exact: true }));
-  const switchBody = body + " saved during switch";
-  const savedOnSwitch = await responseFor(a, "PUT", /^\/api\/notes\/[^/]+$/, async () => {
-    await noteEditor.fill(switchBody);
-    await secondTile.click();
-  });
-  assert.equal((await savedOnSwitch.json()).content.trim(), switchBody);
-  await visible(noteEditor.getByText(secondBody, { exact: true }));
-  const noteCounts = a.locator(".n3-editor-count");
-  await visible(noteCounts.getByText(`${secondBody.trim().split(/\s+/).length} words`, { exact: true }));
-  await visible(noteCounts.getByText(`${secondBody.length.toLocaleString("en-IN")} characters`, { exact: true }));
-  // The library must invalidate derived search text after the server save.
-  await noteSearch.fill(switchBody.toUpperCase());
-  await visible(firstTile);
-  await absent(secondTile);
-  await noteSearch.fill("");
-  await firstTile.click();
-  await visible(noteEditor.getByText(switchBody, { exact: true }));
-  await visible(noteCounts.getByText(`${switchBody.trim().split(/\s+/).length} words`, { exact: true }));
-  await visible(noteCounts.getByText(`${switchBody.length.toLocaleString("en-IN")} characters`, { exact: true }));
-  await secondTile.click();
-  await button(a, "Delete note").click();
-  await responseFor(a, "DELETE", /^\/api\/notes\/[^/]+$/, () => button(a.getByRole("alertdialog", { name: "Delete this note?" }), "Delete note").click());
-  await absent(secondTile);
-  console.log("PASS rich note creation, editing, reload and save-before-switch");
-
-  // Two authenticated browser contexts edit the same note. The stale tab's
-  // autosave must stop with a 409, keep its unsaved content, and leave the
-  // latest server content intact until the user deliberately resolves it.
-  await firstTile.click();
-  await visible(noteEditor.getByText(switchBody, { exact: true }));
-  const peerNote = await newPage();
-  try {
-    await emailForm(peerNote.page, alice, false);
-    await go(peerNote.page, "/app/notes", "Notes");
-    const peerTile = peerNote.page.locator(".n3-tile").filter({ hasText: changedNote });
-    await peerTile.click();
-    const peerEditor = peerNote.page.locator('[contenteditable="true"][aria-label="Note content"]');
-    await visible(peerEditor.getByText(switchBody, { exact: true }));
-
-    const peerBody = label("Saved in another tab");
-    await saveNote(peerNote.page, changedNote, peerBody);
-    let conflict = a.waitForResponse(response => {
-      const url = new URL(response.url());
-      return url.origin === API && /^\/api\/notes\/[^/]+$/.test(url.pathname) &&
-        response.request().method() === "PUT" && response.status() === 409;
-    });
-    const localDraft = label("Unsaved competing draft");
-    await noteEditor.fill(localDraft);
-    await conflict;
-    const recovery = a.locator(".n3-recovered-draft");
-    await visible(recovery.getByText(/changed since you last edited/));
-    await visible(noteEditor.getByText(localDraft, { exact: true }));
-    await visible(peerEditor.getByText(peerBody, { exact: true }));
-    // Discard must restore the fetched winning revision, not the original
-    // stale baseline. It must not send another write.
-    await button(recovery, "Discard draft").click();
-    await button(a.getByRole("alertdialog", { name: "Discard unsaved draft?" }), "Discard draft").click();
-    await visible(noteEditor.getByText(peerBody, { exact: true }));
-    await absent(recovery);
-
-    const nextPeerBody = label("Second tab latest revision");
-    await saveNote(peerNote.page, changedNote, nextPeerBody);
-    conflict = a.waitForResponse(response => {
-      const url = new URL(response.url());
-      return url.origin === API && /^\/api\/notes\/[^/]+$/.test(url.pathname) &&
-        response.request().method() === "PUT" && response.status() === 409;
-    });
-    const resolvedDraft = label("Explicitly resolved draft");
-    // If the conflict's recovery GET also fails, the draft stays visible
-    // and the destructive discard/overwrite controls wait for a fresh read.
-    const noteDetailRoute = API + "/api/notes/*";
-    const blockLatest = route => route.request().method() === "GET"
-      ? route.abort("internetdisconnected") : route.fallback();
-    await a.route(noteDetailRoute, blockLatest);
+    a.on("request", recordDashboardReads);
     try {
-      await noteEditor.fill(resolvedDraft);
+      await responseFor(a, "GET", /^\/api\/dashboard$/, () =>
+        a.goto(WEB + "/app/dashboard", { waitUntil: "domcontentloaded" }));
+      await visible(a.locator(".ds-heading h1").filter({ hasText: customGreeting }));
+      await visible(a.locator(".ds-clean[aria-busy=false]"));
+      assert.deepEqual(dashboardReads, ["/api/dashboard"]);
+    } finally { a.off("request", recordDashboardReads); }
+    console.log("PASS cold Dashboard uses one combined private data request");
+    await visible(a.locator(".ds-streak-slot .sf2-trigger"));
+    await assertNoOverflow(a);
+    assert.equal(await a.locator(".ds-chart-day").count(), 7);
+    const dashboardTask = label("Dashboard task");
+    await button(a, "Add task").click();
+    await a.getByRole("textbox", { name: "New task title" }).fill(dashboardTask);
+    await responseFor(a, "POST", /^\/api\/tasks$/, () => button(a, "Add").click());
+    await visible(button(a, "Mark " + dashboardTask + " as complete"));
+    await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + dashboardTask + " as complete").click());
+    await absent(button(a, "Mark " + dashboardTask + " as complete"));
+    await go(a, "/app/tasks", "Tasks");
+    await visible(button(a, "Mark " + dashboardTask + " as incomplete"));
+    await button(a, "Delete " + dashboardTask).click();
+    await responseFor(a, "DELETE", /^\/api\/tasks\/[^/]+$/, () => button(a.getByRole("dialog"), "Delete task").click());
+    console.log("PASS dashboard inline task creation, completion, persistence, and inline streak");
+
+    const task = label("E2E task"), changedTask = task + " edited";
+    await go(a, "/app/tasks", "Tasks");
+    await assertCleanTaskFocus(a);
+    await responseFor(a, "POST", /^\/api\/tasks$/, async () => {
+      await a.getByRole("textbox", { name: "Task title" }).fill(task);
+      await button(a, "Add task").click();
+    });
+    await visible(button(a, "Edit " + task));
+    await button(a, "Edit " + task).click();
+    await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, async () => {
+      await a.getByRole("textbox", { name: "Task", exact: true }).fill(changedTask);
+      await button(a, "Save").click();
+    });
+    await visible(button(a, "Mark " + changedTask + " as complete"));
+    // An unrelated row update must not reset an active draft or leave a
+    // memoized row using task data from a previous render.
+    const peerTask = label("E2E unrelated task");
+    await responseFor(a, "POST", /^\/api\/tasks$/, async () => {
+      await a.getByRole("textbox", { name: "Task title" }).fill(peerTask);
+      await button(a, "Add task").click();
+    });
+    await visible(button(a, "Mark " + peerTask + " as complete"));
+    await button(a, "Edit " + changedTask).click();
+    const taskDraft = a.getByRole("textbox", { name: "Task", exact: true });
+    await taskDraft.fill("Unsaved task draft");
+    await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + peerTask + " as complete").click());
+    await visible(button(a, "Mark " + peerTask + " as incomplete"));
+    assert.equal(await taskDraft.inputValue(), "Unsaved task draft");
+    await button(a, "Cancel").click();
+    await button(a, "Edit " + changedTask).click();
+    assert.equal(await taskDraft.inputValue(), changedTask);
+    await button(a, "Cancel").click();
+    await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as complete").click());
+    await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as incomplete").click());
+    await responseFor(a, "PATCH", /^\/api\/tasks\/[^/]+$/, () => button(a, "Mark " + changedTask + " as complete").click());
+    await button(a, "Delete " + peerTask).click();
+    await responseFor(a, "DELETE", /^\/api\/tasks\/[^/]+$/, () => button(a.getByRole("dialog"), "Delete task").click());
+    await a.reload({ waitUntil: "domcontentloaded" });
+    await visible(button(a, "Mark " + changedTask + " as incomplete"));
+    console.log("PASS task create, edit draft isolation, repeated completion, deletion and persistence");
+    // The portal's own scrolling must not remeasure its trigger. External
+    // events still move the menu, and keyboard navigation remains available.
+    const prioritySelect = exact(a, "combobox", "Filter by priority");
+    await prioritySelect.click();
+    const priorityMenu = exact(a, "listbox", "Filter by priority");
+    await visible(priorityMenu);
+    const positioning = await prioritySelect.evaluate(async trigger => {
+      const menu = document.getElementById(trigger.getAttribute("aria-controls"));
+      const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      await frame(); await frame();
+      const measure = trigger.getBoundingClientRect;
+      const transform = trigger.style.transform;
+      let reads = 0;
+      trigger.getBoundingClientRect = function () {
+        reads++;
+        return measure.call(this);
+      };
+      try {
+        const originalTop = parseFloat(menu.style.top);
+        for (let i = 0; i < 60; i++) menu.dispatchEvent(new Event("scroll"));
+        await frame(); await frame();
+        const menuReads = reads;
+        reads = 0;
+        trigger.style.transform = "translateY(12px)";
+        for (let i = 0; i < 60; i++) window.dispatchEvent(new Event("resize"));
+        await frame(); await frame();
+        return { menuReads, outsideReads: reads, delta: parseFloat(menu.style.top) - originalTop };
+      } finally {
+        delete trigger.getBoundingClientRect;
+        trigger.style.transform = transform;
+        window.dispatchEvent(new Event("resize"));
+      }
+    });
+    assert.equal(positioning.menuReads, 0);
+    assert.equal(positioning.outsideReads, 1);
+    assert(Math.abs(positioning.delta - 12) < 0.1, "Menu follows the moved trigger");
+    await prioritySelect.press("ArrowDown");
+    assert(await prioritySelect.getAttribute("aria-activedescendant"));
+    await prioritySelect.press("Escape");
+    await absent(priorityMenu);
+    console.log("PASS shared dropdown skips internal scroll reflows and coalesces viewport placement");
+
+
+    const note = label("E2E note"), changedNote = note + " revised", body = label("Private note content");
+    await go(a, "/app/notes", "Notes");
+    await responseFor(a, "POST", /^\/api\/notes$/, () => button(a, "New note").click());
+    await saveNote(a, note, body);
+    // A cold authenticated Notes read should deep-clone the parsed list once,
+    // not once for the cache and again for the editor. Observe the real browser
+    // response containing this exact private fixture, not unrelated cloning.
+    await a.addInitScript(noteTitle => {
+      window.__noteResponseClones = 0;
+      const clone = window.structuredClone;
+      window.structuredClone = function (value, ...args) {
+        if (Array.isArray(value) && value.some(row => row?.title === noteTitle && typeof row.content === "string")) {
+          window.__noteResponseClones++;
+        }
+        return clone.call(this, value, ...args);
+      };
+    }, note);
+    await a.reload({ waitUntil: "domcontentloaded" });
+    await a.getByRole("button", { name: new RegExp(note) }).click();
+    await visible(a.locator('[contenteditable="true"][aria-label="Note content"]').getByText(body, { exact: true }));
+    assert.equal(await a.evaluate(() => window.__noteResponseClones), 1,
+      "Cold Notes should deep-clone the freshly parsed list just once");
+    await saveNote(a, changedNote, body + " revised");
+    // A memoized library click must still see the most recent unsaved draft.
+    const secondNote = label("E2E scratch note"), secondBody = label("Temporary note content");
+    await responseFor(a, "POST", /^\/api\/notes$/, () => button(a, "New note").click());
+    await saveNote(a, secondNote, secondBody);
+    const firstTile = a.locator(".n3-tile").filter({ hasText: changedNote });
+    const secondTile = a.locator(".n3-tile").filter({ hasText: secondNote });
+    const noteEditor = a.locator('[contenteditable="true"][aria-label="Note content"]');
+    const noteSearch = exact(a, "searchbox", "Search notes");
+    await noteSearch.fill(secondBody.toUpperCase());
+    await visible(secondTile);
+    await absent(firstTile);
+    await noteSearch.fill("saved during switch");
+    await absent(firstTile);
+    await absent(secondTile);
+    await noteSearch.fill("");
+    await firstTile.click();
+    await visible(noteEditor.getByText(body + " revised", { exact: true }));
+    const switchBody = body + " saved during switch";
+    const savedOnSwitch = await responseFor(a, "PUT", /^\/api\/notes\/[^/]+$/, async () => {
+      await noteEditor.fill(switchBody);
+      await secondTile.click();
+    });
+    assert.equal((await savedOnSwitch.json()).content.trim(), switchBody);
+    await visible(noteEditor.getByText(secondBody, { exact: true }));
+    const noteCounts = a.locator(".n3-editor-count");
+    await visible(noteCounts.getByText(`${secondBody.trim().split(/\s+/).length} words`, { exact: true }));
+    await visible(noteCounts.getByText(`${secondBody.length.toLocaleString("en-IN")} characters`, { exact: true }));
+    // The library must invalidate derived search text after the server save.
+    await noteSearch.fill(switchBody.toUpperCase());
+    await visible(firstTile);
+    await absent(secondTile);
+    await noteSearch.fill("");
+    await firstTile.click();
+    await visible(noteEditor.getByText(switchBody, { exact: true }));
+    await visible(noteCounts.getByText(`${switchBody.trim().split(/\s+/).length} words`, { exact: true }));
+    await visible(noteCounts.getByText(`${switchBody.length.toLocaleString("en-IN")} characters`, { exact: true }));
+    await secondTile.click();
+    await button(a, "Delete note").click();
+    await responseFor(a, "DELETE", /^\/api\/notes\/[^/]+$/, () => button(a.getByRole("alertdialog", { name: "Delete this note?" }), "Delete note").click());
+    await absent(secondTile);
+    console.log("PASS rich note creation, editing, reload and save-before-switch");
+
+    // Two authenticated browser contexts edit the same note. The stale tab's
+    // autosave must stop with a 409, keep its unsaved content, and leave the
+    // latest server content intact until the user deliberately resolves it.
+    await firstTile.click();
+    await visible(noteEditor.getByText(switchBody, { exact: true }));
+    const peerNote = await newPage();
+    try {
+      await emailForm(peerNote.page, alice, false);
+      await go(peerNote.page, "/app/notes", "Notes");
+      const peerTile = peerNote.page.locator(".n3-tile").filter({ hasText: changedNote });
+      await peerTile.click();
+      const peerEditor = peerNote.page.locator('[contenteditable="true"][aria-label="Note content"]');
+      await visible(peerEditor.getByText(switchBody, { exact: true }));
+
+      const peerBody = label("Saved in another tab");
+      await saveNote(peerNote.page, changedNote, peerBody);
+      let conflict = a.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.origin === API && /^\/api\/notes\/[^/]+$/.test(url.pathname) &&
+          response.request().method() === "PUT" && response.status() === 409;
+      });
+      const localDraft = label("Unsaved competing draft");
+      await noteEditor.fill(localDraft);
       await conflict;
-      await visible(button(recovery, "Reload saved version"));
-      assert.equal(await button(a, "Save note").isDisabled(), true);
+      const recovery = a.locator(".n3-recovered-draft");
+      await visible(recovery.getByText(/changed since you last edited/));
+      await visible(noteEditor.getByText(localDraft, { exact: true }));
+      await visible(peerEditor.getByText(peerBody, { exact: true }));
+      // Discard must restore the fetched winning revision, not the original
+      // stale baseline. It must not send another write.
+      await button(recovery, "Discard draft").click();
+      await button(a.getByRole("alertdialog", { name: "Discard unsaved draft?" }), "Discard draft").click();
+      await visible(noteEditor.getByText(peerBody, { exact: true }));
+      await absent(recovery);
+
+      const nextPeerBody = label("Second tab latest revision");
+      await saveNote(peerNote.page, changedNote, nextPeerBody);
+      conflict = a.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.origin === API && /^\/api\/notes\/[^/]+$/.test(url.pathname) &&
+          response.request().method() === "PUT" && response.status() === 409;
+      });
+      const resolvedDraft = label("Explicitly resolved draft");
+      // If the conflict's recovery GET also fails, the draft stays visible
+      // and the destructive discard/overwrite controls wait for a fresh read.
+      const noteDetailRoute = API + "/api/notes/*";
+      const blockLatest = route => route.request().method() === "GET"
+        ? route.abort("internetdisconnected") : route.fallback();
+      await a.route(noteDetailRoute, blockLatest);
+      try {
+        await noteEditor.fill(resolvedDraft);
+        await conflict;
+        await visible(button(recovery, "Reload saved version"));
+        assert.equal(await button(a, "Save note").isDisabled(), true);
+        await visible(noteEditor.getByText(resolvedDraft, { exact: true }));
+      } finally {
+        await a.unroute(noteDetailRoute, blockLatest);
+      }
+      await button(recovery, "Reload saved version").click();
+      await visible(recovery.getByText(/changed since you last edited/));
       await visible(noteEditor.getByText(resolvedDraft, { exact: true }));
+      const resolution = await responseFor(a, "PUT", /^\/api\/notes\/[^/]+$/, () => button(a, "Save note").click());
+      assert.equal((await resolution.json()).content.trim(), resolvedDraft);
+      await absent(recovery);
+      await peerNote.page.reload({ waitUntil: "domcontentloaded" });
+      await visible(peerEditor.getByText(resolvedDraft, { exact: true }));
+      console.log("PASS multi-tab note conflicts preserve drafts, discard to latest, and allow explicit revisioned save");
     } finally {
-      await a.unroute(noteDetailRoute, blockLatest);
+      await peerNote.context.close();
     }
-    await button(recovery, "Reload saved version").click();
-    await visible(recovery.getByText(/changed since you last edited/));
-    await visible(noteEditor.getByText(resolvedDraft, { exact: true }));
-    const resolution = await responseFor(a, "PUT", /^\/api\/notes\/[^/]+$/, () => button(a, "Save note").click());
-    assert.equal((await resolution.json()).content.trim(), resolvedDraft);
-    await absent(recovery);
-    await peerNote.page.reload({ waitUntil: "domcontentloaded" });
-    await visible(peerEditor.getByText(resolvedDraft, { exact: true }));
-    console.log("PASS multi-tab note conflicts preserve drafts, discard to latest, and allow explicit revisioned save");
-  } finally {
-    await peerNote.context.close();
+
+
+    // Both analytics pages need note counts/links, never the rich note content.
+    for (const [path, heading] of [["/app/progress", "Progress"], ["/app/subjects", "Subjects"]]) {
+      const summary = await responseFor(a, "GET", /^\/api\/notes$/, () => go(a, path, heading));
+      assert.equal(new URL(summary.url()).searchParams.get("view"), "summary");
+      const rows = await summary.json();
+      assert.equal(rows.length, 1);
+      assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
+      if (heading === "Progress") {
+        const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
+        await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
+      }
+    }
+    console.log("PASS Progress and Subjects request only note metadata");
+
+    const settingsReads = [];
+    const recordSettings = request => {
+      const url = new URL(request.url());
+      if (url.origin === API && request.method() === "GET" &&
+          ["/api/dashboard/counts", "/api/tasks", "/api/subjects", "/api/notes", "/api/events", "/api/study-sessions"].includes(url.pathname)) {
+        settingsReads.push(url.pathname);
+      }
+    };
+    a.on("request", recordSettings);
+    try {
+      const response = await responseFor(a, "GET", /^\/api\/dashboard\/counts$/, () => go(a, "/app/settings?section=data", "Settings"));
+      const counts = await response.json();
+      assert.equal(counts.notes, 1);
+      assert.equal(counts.tasks, 1);
+      await visible(a.locator(".settings-v2-data-item").filter({ has: a.getByText("Notes", { exact: true }) }).getByText("1", { exact: true }));
+      assert.deepEqual(settingsReads, ["/api/dashboard/counts"]);
+    } finally { a.off("request", recordSettings); }
+    console.log("PASS authenticated Settings uses one count-only data request");
+
+    await signOut(a);
+    await a.goto(WEB + "/app/tasks", { waitUntil: "domcontentloaded" });
+    await visible(button(a, "Continue with Email"));
+    await emailForm(a, bob, true);
+    await a.goto(WEB + "/app/dashboard", { waitUntil: "domcontentloaded" });
+    await visible(a.locator(".ds-heading h1").filter({ hasText: bob.name }));
+    assert.equal(await a.locator(".ds-heading h1").filter({ hasText: customGreeting }).count(), 0,
+      "Previous account's private greeting leaked across sign-in");
+    await go(a, "/app/tasks", "Tasks");
+    await visible(a.getByText("No tasks yet", { exact: true }));
+    assert.equal(await button(a, "Edit " + changedTask).count(), 0);
+    await go(a, "/app/notes", "Notes");
+    await visible(a.getByText("Your ideas start here", { exact: true }));
+    assert.equal(await a.getByRole("button", { name: new RegExp(changedNote) }).count(), 0);
+    await signOut(a);
+    await emailForm(a, alice, false);
+    await a.goto(WEB + "/app/dashboard", { waitUntil: "domcontentloaded" });
+    await visible(a.locator(".ds-heading h1").filter({ hasText: customGreeting }));
+    await go(a, "/app/tasks", "Tasks");
+    await visible(button(a, "Mark " + changedTask + " as incomplete"));
+    await button(a, "Delete " + changedTask).click();
+    await responseFor(a, "DELETE", /^\/api\/tasks\/[^/]+$/, () => button(a.getByRole("dialog"), "Delete task").click());
+    await a.reload({ waitUntil: "domcontentloaded" });
+    await visible(a.getByText("No tasks yet", { exact: true }));
+    await go(a, "/app/notes", "Notes");
+    await a.getByRole("button", { name: new RegExp(changedNote) }).click();
+    await button(a, "Delete note").click();
+    await responseFor(a, "DELETE", /^\/api\/notes\/[^/]+$/, () => button(a.getByRole("alertdialog", { name: "Delete this note?" }), "Delete note").click());
+    await a.reload({ waitUntil: "domcontentloaded" });
+    await visible(a.getByText("Your ideas start here", { exact: true }));
+    console.log("PASS sign-out, sign-in, account-scoped greeting, private data isolation and persisted deletions");
   }
+  if (part === "private") return;
 
-
-  // Both analytics pages need note counts/links, never the rich note content.
-  for (const [path, heading] of [["/app/progress", "Progress"], ["/app/subjects", "Subjects"]]) {
-    const summary = await responseFor(a, "GET", /^\/api\/notes$/, () => go(a, path, heading));
-    assert.equal(new URL(summary.url()).searchParams.get("view"), "summary");
-    const rows = await summary.json();
-    assert.equal(rows.length, 1);
-    assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
-    if (heading === "Progress") {
-      const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
-      await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
-    }
+  if (part === "all" || part === "focus") {
+    await go(a, "/app/settings", "Settings");
+    await button(a.getByLabel("Settings sections"), "Leaderboard").click();
+    await a.getByPlaceholder("Enter leaderboard name").fill(alice.name);
+    const toggle = a.getByRole("switch", { name: "Join global leaderboard" });
+    if (await toggle.getAttribute("aria-checked") !== "true") await toggle.click();
+    await responseFor(a, "PATCH", /^\/api\/leaderboard\/me$/, () => button(a, "Save leaderboard settings").click());
+    await go(a, "/app/focus", "Focus");
+    const durationUnit = a.getByRole("group", { name: "Custom duration unit" });
+    const minutesUnit = button(durationUnit, "Minutes");
+    const hoursUnit = button(durationUnit, "Hours");
+    await hoursUnit.click();
+    assert.equal(await hoursUnit.getAttribute("aria-pressed"), "true");
+    const hoursInput = a.getByRole("spinbutton", { name: "Custom duration in hours" });
+    await hoursInput.fill("1.5");
+    await visible(a.getByText("1:30:00", { exact: true }));
+    await visible(a.getByText("1 hr 30 min session", { exact: true }));
+    await minutesUnit.click();
+    assert.equal(await minutesUnit.getAttribute("aria-pressed"), "true");
+    assert.equal(await a.getByRole("spinbutton", { name: "Custom duration in minutes" }).inputValue(), "90");
+    await hoursUnit.click();
+    await hoursInput.fill("13");
+    await button(a, "Start focus").click();
+    await visible(a.getByText("Choose a duration between 1 minute and 12 hours.", { exact: true }));
+    await button(a, "Reset timer").click();
+    await a.getByRole("spinbutton", { name: "Custom duration in minutes" }).fill("1");
+    await responseFor(a, "POST", /^\/api\/study-sessions\/start$/, () => button(a, "Start focus").click());
+    await visible(button(a, "Pause"));
+    await a.waitForFunction(() => /^00:[0-5][0-9]$/.test(document.querySelector(".v2f-time")?.textContent || ""), undefined, { timeout: 10000 });
+    const timerKey = await a.evaluate(() => Object.keys(localStorage).find(key => key.startsWith("studyos_active_focus_timer:account:")));
+    assert(timerKey, "Running timer must have a persistent snapshot");
+    const runningSnapshot = await a.evaluate(key => localStorage.getItem(key), timerKey);
+    const displayed = Number((await a.locator(".v2f-time").textContent()).split(":").at(-1));
+    await a.waitForFunction(before => {
+      const current = document.querySelector(".v2f-time")?.textContent;
+      return /^00:[0-5][0-9]$/.test(current || "") && Number(current.split(":").at(-1)) <= before - 2;
+    }, displayed, { timeout: 10000 });
+    assert.equal(await a.evaluate(key => localStorage.getItem(key), timerKey), runningSnapshot,
+      "Ordinary countdown ticks should not rewrite the stored timer");
+    assert.match(await a.title(), /^00:[0-5][0-9] — StudyOS$/);
+    await button(a, "Pause").click();
+    await visible(button(a, "Resume"));
+    await a.waitForFunction(key => {
+      const saved = JSON.parse(localStorage.getItem(key) || "null");
+      const shown = document.querySelector(".v2f-time")?.textContent;
+      return saved?.status === "paused" && saved?.targetEndAt === null &&
+        saved.remainingSeconds === Number(shown?.split(":").at(-1));
+    }, timerKey);
+    await a.reload({ waitUntil: "domcontentloaded" });
+    await visible(button(a, "Resume"));
+    // A real server-measured minute, not a forged client clock or seeded score.
+    await responseFor(a, "POST", /^\/api\/study-sessions$/, () => button(a, "Resume").click(), 85_000);
+    await visible(button(a, "Start focus"));
+    await visible(a.getByLabel("Study history").getByText("General Study", { exact: true }));
+    await go(a, "/app/leaderboard", "Leaderboard");
+    await visible(a.getByLabel("Your weekly statistics").getByText("1 XP", { exact: true }));
+    await visible(a.getByRole("row").filter({ hasText: alice.name }));
+    console.log("PASS real Focus elapsed time, pause/resume restoration and leaderboard XP");
   }
-  console.log("PASS Progress and Subjects request only note metadata");
-
-  const settingsReads = [];
-  const recordSettings = request => {
-    const url = new URL(request.url());
-    if (url.origin === API && request.method() === "GET" &&
-        ["/api/dashboard/counts", "/api/tasks", "/api/subjects", "/api/notes", "/api/events", "/api/study-sessions"].includes(url.pathname)) {
-      settingsReads.push(url.pathname);
-    }
-  };
-  a.on("request", recordSettings);
-  try {
-    const response = await responseFor(a, "GET", /^\/api\/dashboard\/counts$/, () => go(a, "/app/settings?section=data", "Settings"));
-    const counts = await response.json();
-    assert.equal(counts.notes, 1);
-    assert.equal(counts.tasks, 1);
-    await visible(a.locator(".settings-v2-data-item").filter({ has: a.getByText("Notes", { exact: true }) }).getByText("1", { exact: true }));
-    assert.deepEqual(settingsReads, ["/api/dashboard/counts"]);
-  } finally { a.off("request", recordSettings); }
-  console.log("PASS authenticated Settings uses one count-only data request");
-
-  await signOut(a);
-  await a.goto(WEB + "/app/tasks", { waitUntil: "domcontentloaded" });
-  await visible(button(a, "Continue with Email"));
-  await emailForm(a, bob, true);
-  await a.goto(WEB + "/app/dashboard", { waitUntil: "domcontentloaded" });
-  await visible(a.locator(".ds-heading h1").filter({ hasText: bob.name }));
-  assert.equal(await a.locator(".ds-heading h1").filter({ hasText: customGreeting }).count(), 0,
-    "Previous account's private greeting leaked across sign-in");
-  await go(a, "/app/tasks", "Tasks");
-  await visible(a.getByText("No tasks yet", { exact: true }));
-  assert.equal(await button(a, "Edit " + changedTask).count(), 0);
-  await go(a, "/app/notes", "Notes");
-  await visible(a.getByText("Your ideas start here", { exact: true }));
-  assert.equal(await a.getByRole("button", { name: new RegExp(changedNote) }).count(), 0);
-  await signOut(a);
-  await emailForm(a, alice, false);
-  await a.goto(WEB + "/app/dashboard", { waitUntil: "domcontentloaded" });
-  await visible(a.locator(".ds-heading h1").filter({ hasText: customGreeting }));
-  await go(a, "/app/tasks", "Tasks");
-  await visible(button(a, "Mark " + changedTask + " as incomplete"));
-  await button(a, "Delete " + changedTask).click();
-  await responseFor(a, "DELETE", /^\/api\/tasks\/[^/]+$/, () => button(a.getByRole("dialog"), "Delete task").click());
-  await a.reload({ waitUntil: "domcontentloaded" });
-  await visible(a.getByText("No tasks yet", { exact: true }));
-  await go(a, "/app/notes", "Notes");
-  await a.getByRole("button", { name: new RegExp(changedNote) }).click();
-  await button(a, "Delete note").click();
-  await responseFor(a, "DELETE", /^\/api\/notes\/[^/]+$/, () => button(a.getByRole("alertdialog", { name: "Delete this note?" }), "Delete note").click());
-  await a.reload({ waitUntil: "domcontentloaded" });
-  await visible(a.getByText("Your ideas start here", { exact: true }));
-  console.log("PASS sign-out, sign-in, account-scoped greeting, private data isolation and persisted deletions");
-
-  await go(a, "/app/settings", "Settings");
-  await button(a.getByLabel("Settings sections"), "Leaderboard").click();
-  await a.getByPlaceholder("Enter leaderboard name").fill(alice.name);
-  const toggle = a.getByRole("switch", { name: "Join global leaderboard" });
-  if (await toggle.getAttribute("aria-checked") !== "true") await toggle.click();
-  await responseFor(a, "PATCH", /^\/api\/leaderboard\/me$/, () => button(a, "Save leaderboard settings").click());
-  await go(a, "/app/focus", "Focus");
-  const durationUnit = a.getByRole("group", { name: "Custom duration unit" });
-  const minutesUnit = button(durationUnit, "Minutes");
-  const hoursUnit = button(durationUnit, "Hours");
-  await hoursUnit.click();
-  assert.equal(await hoursUnit.getAttribute("aria-pressed"), "true");
-  const hoursInput = a.getByRole("spinbutton", { name: "Custom duration in hours" });
-  await hoursInput.fill("1.5");
-  await visible(a.getByText("1:30:00", { exact: true }));
-  await visible(a.getByText("1 hr 30 min session", { exact: true }));
-  await minutesUnit.click();
-  assert.equal(await minutesUnit.getAttribute("aria-pressed"), "true");
-  assert.equal(await a.getByRole("spinbutton", { name: "Custom duration in minutes" }).inputValue(), "90");
-  await hoursUnit.click();
-  await hoursInput.fill("13");
-  await button(a, "Start focus").click();
-  await visible(a.getByText("Choose a duration between 1 minute and 12 hours.", { exact: true }));
-  await button(a, "Reset timer").click();
-  await a.getByRole("spinbutton", { name: "Custom duration in minutes" }).fill("1");
-  await responseFor(a, "POST", /^\/api\/study-sessions\/start$/, () => button(a, "Start focus").click());
-  await visible(button(a, "Pause"));
-  await a.waitForFunction(() => /^00:[0-5][0-9]$/.test(document.querySelector(".v2f-time")?.textContent || ""), undefined, { timeout: 10000 });
-  const timerKey = await a.evaluate(() => Object.keys(localStorage).find(key => key.startsWith("studyos_active_focus_timer:account:")));
-  assert(timerKey, "Running timer must have a persistent snapshot");
-  const runningSnapshot = await a.evaluate(key => localStorage.getItem(key), timerKey);
-  const displayed = Number((await a.locator(".v2f-time").textContent()).split(":").at(-1));
-  await a.waitForFunction(before => {
-    const current = document.querySelector(".v2f-time")?.textContent;
-    return /^00:[0-5][0-9]$/.test(current || "") && Number(current.split(":").at(-1)) <= before - 2;
-  }, displayed, { timeout: 10000 });
-  assert.equal(await a.evaluate(key => localStorage.getItem(key), timerKey), runningSnapshot,
-    "Ordinary countdown ticks should not rewrite the stored timer");
-  assert.match(await a.title(), /^00:[0-5][0-9] — StudyOS$/);
-  await button(a, "Pause").click();
-  await visible(button(a, "Resume"));
-  await a.waitForFunction(key => {
-    const saved = JSON.parse(localStorage.getItem(key) || "null");
-    const shown = document.querySelector(".v2f-time")?.textContent;
-    return saved?.status === "paused" && saved?.targetEndAt === null &&
-      saved.remainingSeconds === Number(shown?.split(":").at(-1));
-  }, timerKey);
-  await a.reload({ waitUntil: "domcontentloaded" });
-  await visible(button(a, "Resume"));
-  // A real server-measured minute, not a forged client clock or seeded score.
-  await responseFor(a, "POST", /^\/api\/study-sessions$/, () => button(a, "Resume").click(), 85_000);
-  await visible(button(a, "Start focus"));
-  await visible(a.getByLabel("Study history").getByText("General Study", { exact: true }));
-  await go(a, "/app/leaderboard", "Leaderboard");
-  await visible(a.getByLabel("Your weekly statistics").getByText("1 XP", { exact: true }));
-  await visible(a.getByRole("row").filter({ hasText: alice.name }));
-  console.log("PASS real Focus elapsed time, pause/resume restoration and leaderboard XP");
+  if (part === "focus") return;
+  if (part === "social") {
+    // The full local journey already created Bob during account switching.
+    // On the independent social shard, register him through the same UI.
+    // Keep the subsequent separate-browser sign-in and every social assertion.
+    const { context, page } = await newPage();
+    try { await emailForm(page, bob, true); await signOut(page); }
+    finally { await context.close(); }
+  }
 
   // A second simultaneous browser has a separate Firebase session and socket.
   const { page: b } = await newPage();
@@ -2400,7 +2415,7 @@ try {
   ]);
   browser = await chromium.launch({ headless: true,
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
-  if (suite !== "authenticated") {
+  if (enabled("guest-ui")) {
     await landingJourney();
     await comebackJourney();
     await onboardingJourney();
@@ -2417,13 +2432,19 @@ try {
         await flashcardDeckDeletionJourney({ context, page, WEB, guest: true });
       } finally { await context.close(); }
     }
+  }
+  if (enabled("guest-study-start")) {
     await guestDeckStorageJourney({ newPage, WEB, root });
     await guestFocusCompletionJourney({ newPage, WEB, root });
     await guestMigrationSnapshotJourney({ newPage, WEB, root });
     await guestTaskUpdatesJourney({ newPage, WEB });
     await guestNoteConflictsJourney({ newPage, WEB });
+  }
+  if (enabled("guest-documents")) {
     await documentStudyJourney({newPage,WEB,API,guest:true});
     await examPlanJourney({newPage,WEB,API,guest:true});
+  }
+  if (enabled("guest-study-end")) {
     await guestSubjectConflictsJourney({ newPage, WEB });
     await guestCalendarConflictsJourney({ newPage, WEB });
     await focusHistoryJourney();
@@ -2434,13 +2455,19 @@ try {
     await scheduledDatesJourney({ newPage, WEB });
     await guestMigrationDialogJourney();
   }
-  if (suite !== "guest-and-chaos") {
+  if (enabled("auth-extra")) {
     await offlineWorkspaceJourney({newPage,WEB,API,emailForm,credentials,go,button,visible,responseFor});
     await documentStudyJourney({newPage,WEB,API,emailForm,credentials,guest:false});
     await examPlanJourney({newPage,WEB,API,emailForm,credentials,guest:false});
-    await journeys();
   }
-  if (suite !== "authenticated") {
+  if (enabled("auth-private") && enabled("auth-focus") && enabled("auth-social")) {
+    await journeys(); // Preserve the original shared-account sequence for local full runs.
+  } else {
+    if (enabled("auth-private")) await journeys("private");
+    if (enabled("auth-focus")) await journeys("focus");
+    if (enabled("auth-social")) await journeys("social");
+  }
+  if (enabled("chaos")) {
     // Release the happy-path clients and their sockets before running the
     // adversarial cases (all clients share a loopback IP rate-limit bucket).
     await Promise.all(contexts.map(context => context.close()));

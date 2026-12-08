@@ -18,7 +18,7 @@ tracked-secret audits, the disposable MongoDB backup drill and integration
 suites) in parallel with frontend dependency audit, regression tests and build.
 The existing `security-checks` context succeeds only when both jobs succeed;
 failed, cancelled and skipped jobs are not accepted. The browser workflow
-continues to require both browser shards. No PR path filters skip required checks.
+requires all six browser shards. No PR path filters skip required checks.
 
 Node 24.x allows patch-level updates, not untested major versions. The npm
 lockfiles are authoritative for dependency versions. Do not bypass the required

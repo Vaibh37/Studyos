@@ -23,7 +23,7 @@ checkout in the privileged worker. The required suites still run in parallel.
 - The active strict ruleset 28539155 must still require both GitHub Actions
   contexts and have no bypass actors. The latest successful PR workflow runs
   must match the exact head, PR and current base; both security jobs, both
-  browser shards and their aggregates must succeed. Pending and failed extra
+  browser shards (all six) and their aggregates must succeed. Pending and failed extra
   checks cannot pass. Ordinary branches require successful Vercel status.
 - Append ` ci-only` to the approval only after reviewing the runbook's
   preview-exemption criteria. V1 additionally restricts exemptions to a small

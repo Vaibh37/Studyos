@@ -149,7 +149,7 @@ async function approvals(api) {
 async function checks(api, pr, repo, base) {
   const definitions=[
     ["ip-ban-security-checks.yml",["backend-security","frontend-security","security-checks"]],
-    ["browser-e2e.yml",["authenticated / browser-shard","guest-and-chaos / browser-shard","browser-journeys"]]
+    ["browser-e2e.yml",["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"]]
   ];
   const result=await Promise.all(definitions.map(async ([file,names])=>{
     const data=await api("actions/workflows/"+file+"/runs?event=pull_request&head_sha="+pr.head.sha+"&per_page=20");

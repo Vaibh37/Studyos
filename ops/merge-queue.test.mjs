@@ -30,7 +30,7 @@ function queueFixture({behind=false,failed=false,changedApproval=false,uncertain
   const oldTree="5".repeat(40),headTree="6".repeat(40),baseTree="7".repeat(40);
   const writes=[],logs=[];
   let ledgerReads=0,merged=false;
-  const names={security:["backend-security","frontend-security","security-checks"],browser:["authenticated / browser-shard","guest-and-chaos / browser-shard","browser-journeys"]};
+  const names={security:["backend-security","frontend-security","security-checks"],browser:["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"]};
   const run=id=>({id,status:"completed",conclusion:failed&&id===1?"failure":"success",event:"pull_request",head_sha:h1,head_repository:{full_name:queueRepo},pull_requests:[{number:7,head:{sha:h1},base:{sha:base}}]});
   const api=async(path,options={})=>{
     if(options.method){
@@ -66,3 +66,5 @@ test("outdated candidate only requests expected-head synchronization",async()=>{
 test("overlap, failed CI, and terminal requests make no writes",async()=>{for(const options of [{behind:true,wrongDelta:true},{failed:true},{closed:true}]){const f=queueFixture(options);eq(await f.run(true),"idle");eq(f.writes,[]);}});
 test("a cancelled approval discovered immediately before mutation prevents the merge",async()=>{const f=queueFixture({changedApproval:true});eq(await f.run(true),"waiting");eq(f.writes,[]);});
 test("ambiguous merge result cannot be reported as a verified merge",async()=>{const f=queueFixture({uncertain:true});let failed=false;try{await f.run(true)}catch(e){failed=/Uncertain merge/.test(e.message);}ok(failed);eq(f.writes.length,1);});
+
+test("browser gate requires all six named workers and aggregate",()=>{const names=["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"], run={status:"completed",conclusion:"success"}, jobs=names.map(name=>({name,status:"completed",conclusion:"success"}));eq(jobGate(run,{total_count:jobs.length,jobs},names),"success");for (const omitted of names){const subset=jobs.filter(j=>j.name!==omitted);eq(jobGate(run,{total_count:subset.length,jobs:subset},names),"failed");}});

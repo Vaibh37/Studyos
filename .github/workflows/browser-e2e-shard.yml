@@ -34,17 +34,37 @@ jobs:
             client/package-lock.json
             server/package-lock.json
             ops/ci-tools/package-lock.json
-      - name: Install locked application dependencies
+      - name: Install independent locked dependencies concurrently
         run: |
-          npm ci --prefix client
-          npm ci --prefix server
+          npm ci --prefix client & client_pid=$!
+          npm ci --prefix server & server_pid=$!
+          npm ci --prefix ops/ci-tools --no-audit --no-fund & tools_pid=$!
+          failed=0
+          wait "$client_pid" || failed=1
+          wait "$server_pid" || failed=1
+          wait "$tools_pid" || failed=1
+          test "$failed" = 0
+      - name: Verify browser shard partition and required aggregate
+        run: node --test ops/e2e/suite-plan.test.mjs
       - name: Check frontend cold-route bundle budgets
-        if: inputs.suite == 'authenticated'
+        if: inputs.suite == 'authenticated-social'
         run: npm run build:budget --prefix client
-      - name: Install locked test-only tools
+      - name: Install Chromium and verify runner dependencies
         run: |
-          npm ci --prefix ops/ci-tools --no-audit --no-fund
-          ops/ci-tools/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          pw=ops/ci-tools/node_modules/.bin/playwright
+          "$pw" install --only-shell chromium
+          smoke() {
+            node --input-type=module -e '
+              import { chromium } from "./ops/ci-tools/node_modules/playwright/index.mjs";
+              const browser = await chromium.launch({ headless: true, timeout: 15000 });
+              try { const page = await browser.newPage(); await page.goto("about:blank"); }
+              finally { await browser.close(); }
+            '
+          }
+          if ! smoke; then
+            "$pw" install-deps chromium
+            smoke
+          fi
       - name: Prepare frontend fonts and screenshots
         run: npm run prebuild --prefix client
       - name: Run browser journeys with the local Firebase emulator
