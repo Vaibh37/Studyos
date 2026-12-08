@@ -54,6 +54,15 @@ test("deny revoked token, unlinked or mismatched grant, disabled or revoked Fire
   f.setGrant(original);
   const u=f.getUser();f.setUser({...u,disabled:true});assert.equal(await f.auth.verifyAccessToken(token),null);
   f.setUser({...u,tokensValidAfterTime:new Date(now).toISOString()});assert.equal(await f.auth.verifyAccessToken(token),null);
+  f.setUser({...u,tokensValidAfterTime:new Date(original.authorizedAt).toISOString()});
+  assert.equal(await f.auth.verifyAccessToken(token),null);
+  f.setUser({...u,tokensValidAfterTime:"invalid"});
+  assert.equal(await f.auth.verifyAccessToken(token),null);
+  f.setUser({uid:u.uid,disabled:false});
+  assert.ok(await f.auth.verifyAccessToken(token));
+  f.setGrant({...original,authorizedAt:(t-10)*1000+500});
+  assert.equal(await f.auth.verifyAccessToken(token),null);
+  assert.ok(await f.auth.verifyAccessToken(await signed({iat:t-9})));
   f.setUser(null);assert.equal(await f.auth.verifyAccessToken(token),null);
 });
 test("the actual account runner gets only the linked Firebase owner and denies unconfirmed writes",async()=>{
@@ -204,7 +213,7 @@ test("browser account-link routes require exact origin, enrolled App Check, rece
       return {uid:"firebase-alice",auth_time:token==="stale"?t-301:t};
     },
     store:{async start(row){writes++;seenUid=row.uid;},async claim(){return null;},async finish(){return false;},async approve(){return null;},async erase(){}},
-    grantStore:{async linkFromConsent(){throw Error("Not reached");},async disconnect(){return false;},async listForUser(uid){assert.equal(uid,"firebase-alice");return [];}}
+    grantStore:{async linkFromConsent(){throw Error("Not reached");},async disconnect(uid,id){return uid==="firebase-alice"&&id==="fixture-grant";},async listForUser(uid){assert.equal(uid,"firebase-alice");return [];}}
   });
   const app=express();app.use("/api/mcp-link",router);
   const server=http.createServer(app);
@@ -223,6 +232,10 @@ test("browser account-link routes require exact origin, enrolled App Check, rece
     assert.equal(authCalls,0);
     assert.equal((await post("/start",{},{"Authorization":"Bearer invalid"})).status,401);
     assert.equal((await post("/start",{},{"Authorization":"Bearer stale"})).status,401);
+    assert.equal((await post("/complete",{code:"fixture",state:"a".repeat(43)},{"Authorization":"Bearer stale"})).status,401);
+    assert.equal((await post("/approve",{approvalId:"a".repeat(36),confirmed:true},{"Authorization":"Bearer stale"})).status,401);
+    assert.deepEqual((await post("/status",{},{"Authorization":"Bearer stale"})).body,{connections:[]});
+    assert.deepEqual((await post("/disconnect",{grantId:"fixture-grant"},{"Authorization":"Bearer stale"})).body,{disconnected:true});
     assert.equal((await post("/start",{uid:"firebase-bob"})).status,400);
     assert.equal((await post("/approve",{approvalId:"x",confirmed:true,scopes:["studyos:tasks:write"]})).status,400);
     assert.equal(writes,0);

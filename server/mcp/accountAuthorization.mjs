@@ -59,7 +59,8 @@ function matchingGrant(g,claims,permissions,config,at){
     g.clientId===claims.client_id&&nonempty(g.uid,128)&&nonempty(g.id,128)&&
     Number.isSafeInteger(g.authorizedAt)&&g.authorizedAt<=at&&
     Number.isSafeInteger(g.expiresAt)&&g.expiresAt>at&&
-    claims.iat*1000>=g.authorizedAt-999&&safeScopes(g.scopes)&&permissions.every(s=>g.scopes.includes(s));
+    claims.iat > Math.floor(g.authorizedAt / 1000) &&
+    safeScopes(g.scopes) && permissions.every(scope => g.scopes.includes(scope));
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
@@ -84,8 +85,11 @@ export function createAccountAuthorization({
     // checked separately from external OAuth token verification.
     const user=await getFirebaseUser(p.uid);
     if(!user||user.uid!==p.uid||user.disabled!==false)return false;
-    const revokedAt=Date.parse(user.tokensValidAfterTime);
-    return Number.isFinite(revokedAt)&&p.authorizedAt>=revokedAt;
+    // Firebase omits this field if it has no revocation timestamp. When it
+    // exists, reject grants from the revocation second as the order is unknown.
+    if (user.tokensValidAfterTime === undefined) return true;
+    const revokedAt = Date.parse(user.tokensValidAfterTime);
+    return Number.isFinite(revokedAt) && Math.floor(p.authorizedAt / 1000) > Math.floor(revokedAt / 1000);
   }
   async function verifyAccessToken(token){
     try{

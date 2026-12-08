@@ -60,6 +60,13 @@ test("read-only runtime is explicitly configured and serves only the selected HT
   assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_REDIRECT_URI:"https://other.example.test/mcp-link"}));
   assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_RESOURCE:resource+"/other"}));
   await assert.rejects(()=>createAccountMcpRuntime({env}));
+  await assert.rejects(()=>createAccountMcpRuntime({
+    env,
+    db:{command:async()=>({logicalSessionTimeoutMinutes:30}),collection(){assert.fail("Standalone MongoDB must fail before creating indexes");}},
+    mongoClient:{withSession(){}},
+    firebaseAuth:{verifyIdToken(){},getUser(){}},
+    verifyAppCheckToken(){},
+  }),/requires MongoDB transactions/);
   let seen;
   const runtime={resource,transport:{async fetch(request){seen=request;return Response.json({ok:true});}}};
   function response(){

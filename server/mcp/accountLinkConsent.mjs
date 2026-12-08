@@ -70,12 +70,13 @@ export function createAuth0LinkConsent({
      !["linkFromConsent","disconnect","listForUser"].every(k=>typeof grantStore?.[k]==="function"))throw Error("Invalid consent configuration");
   const keys=keyResolver??createRemoteJWKSet(new URL(".well-known/jwks.json",origin));
   const at=()=>{const n=clock();if(!Number.isSafeInteger(n))throw Error("Invalid clock");return n;};
-  async function browser(request){
+  async function browser(request, { fresh = true } = {}){
     // Inject the existing server-side Firebase token verifier, with revocation
     // checking and verified App Check. Never take UID/auth_time from JSON.
     const p=await verifyFirebaseSession(request);
     const now=at();
-    if(!bounded(p?.uid,128)||!Number.isSafeInteger(p.auth_time)||p.auth_time*1000>now||now-p.auth_time*1000>lifetime)throw Error("Fresh StudyOS sign-in required");
+    if (!bounded(p?.uid, 128) || !Number.isSafeInteger(p.auth_time) || p.auth_time * 1000 > now ||
+        (fresh && now - p.auth_time * 1000 > lifetime)) throw Error("StudyOS sign-in required");
     return p.uid;
   }
   return Object.freeze({
@@ -135,11 +136,11 @@ export function createAuth0LinkConsent({
       });
     },
     async status(request){
-      const uid=await browser(request);
+      const uid=await browser(request,{fresh:false});
       return {connections:await grantStore.listForUser(uid)};
     },
     async disconnect(request,{grantId}={}){
-      const uid=await browser(request);
+      const uid=await browser(request,{fresh:false});
       return withLinkTransaction(async session=>{
         await store.erase(uid,session);
         return {disconnected:await grantStore.disconnect(uid,grantId,session)};

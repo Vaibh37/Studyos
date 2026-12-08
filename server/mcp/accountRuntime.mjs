@@ -38,8 +38,13 @@ function createReadBudget(clock){
 export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,verifyAppCheckToken,data,clock=Date.now}){
   const config=readAccountMcpConfig(env);
   if(!config)return null;
-  if(!db||typeof db.collection!=="function"||typeof firebaseAuth?.verifyIdToken!=="function"||typeof firebaseAuth?.getUser!=="function"||
+  if(!db||typeof db.command!=="function"||typeof db.collection!=="function"||typeof firebaseAuth?.verifyIdToken!=="function"||typeof firebaseAuth?.getUser!=="function"||
      typeof verifyAppCheckToken!=="function"||typeof mongoClient?.withSession!=="function")throw Error("Account MCP requires production identity and storage");
+  const topology = await db.command({ hello: 1 });
+  if (!Number.isInteger(topology.logicalSessionTimeoutMinutes) ||
+      !(topology.setName || topology.msg === "isdbgrid")) {
+    throw Error("Account MCP requires MongoDB transactions");
+  }
   const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId}=config;
   const grantStore=grants.createAccountGrantStore(db.collection(grants.accountGrantCollection),{issuer,resource,clientIds:[mcpClientId],clock});
   const consentStore=createLinkConsentStore(db.collection(linkConsentCollection));

@@ -42,14 +42,17 @@ export function createAccountLinkRouter({
       const now=clock();
       if(typeof user?.uid!=="string"||!user.uid||user.uid.length>128||
          !Number.isSafeInteger(user.auth_time)||!Number.isSafeInteger(now)||
-         user.auth_time*1000>now||now-user.auth_time*1000>300000)return error(res,401,"Sign in to StudyOS again.");
+         user.auth_time*1000>now)return error(res,401,"Sign in to StudyOS again.");
       sessions.set(req,Object.freeze({uid:user.uid,auth_time:user.auth_time}));
       return next();
     }catch{return error(res,401,"Could not verify your StudyOS session.");}
   });
   router.use(rateLimit({windowMs:60000,limit:12,keyGenerator:req=>"account:"+sessions.get(req).uid,standardHeaders:"draft-8",legacyHeaders:false}));
-  function action(path,method,fields){
+  function action(path,method,fields,{fresh=false}={}){
     router.post(path,async(req,res)=>{
+      if (fresh && clock() - sessions.get(req).auth_time * 1000 > 300000) {
+        return error(res,401,"Sign in to StudyOS again.");
+      }
       const body=req.body;
       if(!body||Object.getPrototypeOf(body)!==Object.prototype||
          Object.keys(body).length!==fields.length||fields.some(k=>!Object.hasOwn(body,k)))return error(res,400,"Invalid connection request.");
@@ -62,9 +65,9 @@ export function createAccountLinkRouter({
       }
     });
   }
-  action("/start","start",[]);
-  action("/complete","complete",["code","state"]);
-  action("/approve","approve",["approvalId","confirmed"]);
+  action("/start","start",[],{fresh:true});
+  action("/complete","complete",["code","state"],{fresh:true});
+  action("/approve","approve",["approvalId","confirmed"],{fresh:true});
   action("/disconnect","disconnect",["grantId"]);
   action("/status","status",[]);
   router.use((err,req,res,next)=>{
