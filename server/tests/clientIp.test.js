@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { normalizeIp, getClientIp } = require("../utils/clientIp");
+const { normalizeIp, getClientIp, trustedProxyHops } = require("../utils/clientIp");
 
 test("normalizes IPv4 and IPv4-mapped IPv6 consistently", () => {
   assert.equal(normalizeIp("203.0.113.42"), "203.0.113.42");
@@ -73,5 +73,25 @@ test("real Express trust proxy setting of 3 ignores an extra forged prefix", asy
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
+  }
+});
+
+
+test("proxy hops reject ambiguous explicit configuration and preserve the default", () => {
+  const previous = process.env.STUDYOS_TRUST_PROXY_HOPS;
+  try {
+    delete process.env.STUDYOS_TRUST_PROXY_HOPS;
+    assert.equal(trustedProxyHops(), 1);
+    for (const value of ["0", "3", "8"]) {
+      process.env.STUDYOS_TRUST_PROXY_HOPS = value;
+      assert.equal(trustedProxyHops(), Number(value));
+    }
+    for (const value of ["", " ", "0x3", "3e0", "9", "-1", "3.0"]) {
+      process.env.STUDYOS_TRUST_PROXY_HOPS = value;
+      assert.throws(trustedProxyHops, /must be an integer/);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.STUDYOS_TRUST_PROXY_HOPS;
+    else process.env.STUDYOS_TRUST_PROXY_HOPS = previous;
   }
 });
