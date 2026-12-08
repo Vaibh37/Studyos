@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createNoteDraftStore, noteFields } from "../src/services/noteDrafts.js";
+
+const alice = {}, bob = {};
+const a = { _id: "a", title: "A", content: "original A" };
+const b = { _id: "b", title: "B", content: "original B" };
+const edit = (note, content) => ({ ...noteFields(note), content });
+
+test("recovery selects the most recently edited unsaved note, not the most recently created draft", () => {
+  const store = createNoteDraftStore();
+  store.activate(alice);
+  store.remember(alice, a, edit(a, "first edit"));
+  store.remember(alice, b, edit(b, "second draft"));
+  assert.equal(store.latestId(alice), "b");
+  store.remember(alice, a, edit(a, "latest edit"));
+  assert.equal(store.latestId(alice), "a");
+  assert.deepEqual(store.recover(alice, a), { fields: edit(a, "latest edit"), conflict: false });
+  assert.equal(store.recover(alice, { ...a, content: "remote edit" }).conflict, true);
+  store.remember(alice, a, noteFields(a));
+  assert.equal(store.latestId(alice), "b");
+  assert.equal(store.latestId(bob), "");
+  store.activate(bob);
+  assert.equal(store.latestId(bob), "");
+});
+
+test("a late save acknowledgement updates the original base without promoting an older draft", () => {
+  const store = createNoteDraftStore();
+  store.activate(alice);
+  const submitted = edit(a, "submitted edit");
+  store.remember(alice, a, submitted, { pendingSave: true });
+  store.remember(alice, a, edit(a, "unsaved follow-up"));
+  store.remember(alice, b, edit(b, "more recent draft"));
+  const updated = { ...a, ...submitted };
+  store.commit(alice, a, submitted, updated);
+  assert.equal(store.latestId(alice), "b");
+  assert.deepEqual(store.recover(alice, updated), { fields: edit(a, "unsaved follow-up"), conflict: false });
+});
