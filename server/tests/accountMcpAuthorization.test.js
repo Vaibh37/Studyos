@@ -119,3 +119,44 @@ test("explicit Auth0 read-only mode requires a live scoped grant and active Fire
   assert.throws(()=>fixture({...config,issuer:"https://example.test/"}));
   assert.throws(()=>fixture({...config,checkTokenActive:async()=>true}));
 });
+
+test("Auth0 consent requires separate PKCE login, exact signed identity, fresh Firebase session and one-time approval",async()=>{
+  const {createAuth0LinkConsent}=await import("../mcp/accountLinkConsent.mjs");
+  const linkIssuer="https://studyos-fixture.us.auth0.com/",linkClient="studyos-link-fixture",redirectUri="https://studyos-fixture.example.test/mcp-link";
+  const key=await generateKeyPair("RS256");let row,nonce,token,grantArgs,exchanges=0,grants=0;
+  const store={
+    async start(r){row=r;},
+    async claim(uid,stateHash,at){if(row?.uid!==uid||row.phase!=="authorize"||row.stateHash!==stateHash||row.expiresAt<=at)return null;const r=row;row={...row,phase:"exchanging"};return r;},
+    async finish(uid,id,r,at){if(row?.uid!==uid||row.attemptId!==id||row.phase!=="exchanging"||row.expiresAt<=at)return false;row=r;return true;},
+    async approve(uid,id,at){if(row?.uid!==uid||row.attemptId!==id||row.phase!=="confirm"||row.expiresAt<=at)return null;const r=row;row=null;return r;},
+    async erase(){row=null;}
+  };
+  const makeProof=overrides=>new SignJWT({iss:linkIssuer,aud:linkClient,sub:"fixture-external",nonce,iat:t,exp:t+120,auth_time:t,email:"fixture@example.test",email_verified:true,...overrides}).setProtectedHeader({alg:"RS256",typ:"JWT"}).sign(key.privateKey);
+  const consent=createAuth0LinkConsent({issuer:linkIssuer,redirectUri,linkClientId:linkClient,mcpClientId:clientId,store,
+    grantStore:{async linkFromConsent(args){grants++;grantArgs=args;return {id:"grant-fixture",expiresAt:args.expiresAt};},async disconnect(){return true;}},
+    verifyFirebaseSession:async request=>request==="alice"?{uid:"firebase-alice",auth_time:t}:request==="bob"?{uid:"firebase-bob",auth_time:t}:null,
+    clock:()=>now,keyResolver:async()=>key.publicKey,
+    fetchImpl:async (url,options)=>{exchanges++;assert.equal(url.href,linkIssuer+"oauth/token");assert.equal(options.body.get("client_id"),linkClient);assert.equal(options.body.get("code_verifier").length,43);return new Response(JSON.stringify({id_token:token}),{status:200});}
+  });
+  await assert.rejects(()=>consent.start("unauthenticated"));
+  const start=await consent.start("alice"),url=new URL(start.authorizeUrl);
+  assert.equal(url.searchParams.get("code_challenge_method"),"S256");
+  assert.equal(url.searchParams.get("max_age"),"0");
+  nonce=url.searchParams.get("nonce");token=await makeProof({});
+  const args={code:"synthetic-code",state:url.searchParams.get("state")};
+  await assert.rejects(()=>consent.complete("bob",args));assert.equal(exchanges,0);
+  const approval=await consent.complete("alice",args);
+  assert.equal(approval.auth0Email,"fixture@example.test");assert.equal(grants,0);
+  await assert.rejects(()=>consent.complete("alice",args));assert.equal(exchanges,1);
+  await assert.rejects(()=>consent.approve("bob",{approvalId:approval.approvalId,confirmed:true}));
+  await assert.rejects(()=>consent.approve("alice",{approvalId:approval.approvalId,confirmed:false}));
+  const linked=await consent.approve("alice",{approvalId:approval.approvalId,confirmed:true,uid:"firebase-bob",scopes:["studyos:tasks:write"]});
+  assert.equal(linked.linked,true);assert.equal(grantArgs.uid,"firebase-alice");assert.equal(grantArgs.subject,"fixture-external");
+  assert.deepEqual(grantArgs.scopes,["studyos:overview:read","studyos:tasks:read"]);assert.equal(grants,1);
+  await assert.rejects(()=>consent.approve("alice",{approvalId:approval.approvalId,confirmed:true}));
+  for(const overrides of [{nonce:"wrong"},{aud:clientId},{auth_time:t-301},{email_verified:false},{iss:"https://other.example.test/"}]){
+    const next=new URL((await consent.start("alice")).authorizeUrl);nonce=next.searchParams.get("nonce");token=await makeProof(overrides);
+    await assert.rejects(()=>consent.complete("alice",{code:"fixture-code",state:next.searchParams.get("state")}));
+  }
+  assert.equal(grants,1);
+});
