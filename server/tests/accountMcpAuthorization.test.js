@@ -73,3 +73,20 @@ test("metadata is exact and configuration fails closed without trusted verifier 
   assert.throws(()=>fixture({checkTokenActive:undefined}));
   assert.throws(()=>fixture({clientIds:[]}));
 });
+
+test("origin issuer with trailing slash stays exact across discovery, tokens and grant lookup",async()=>{
+  const slashIssuer=issuer+"/";
+  const base=fixture();
+  base.setGrant({...base.getGrant(),issuer:slashIssuer});
+  const f=fixture({issuer:slashIssuer,lookupGrant:async q=>q.issuer===slashIssuer?base.getGrant():null});
+  const token=await signed({iss:slashIssuer});
+  const verified=await f.auth.verifyAccessToken(token);
+  assert.ok(verified);
+  assert.equal(verified.issuer,slashIssuer);
+  assert.equal(await f.auth.verifyAccessToken(await signed()),null);
+  assert.deepEqual(protectedResourceMetadata({issuer:slashIssuer,resource,allowedScopes:[scope]}).authorization_servers,[slashIssuer]);
+  for(const invalid of [issuer+"/path",issuer+"//",issuer+"/?x=1",issuer+"/#fragment","http://auth.example.test/","https://user@auth.example.test/"]){
+    assert.throws(()=>fixture({issuer:invalid}));
+    assert.throws(()=>protectedResourceMetadata({issuer:invalid,resource,allowedScopes:[scope]}));
+  }
+});

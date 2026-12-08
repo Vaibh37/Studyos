@@ -13,10 +13,16 @@ function httpsUrl(value){
   if(url.protocol!=="https:"||url.username||url.password||url.hash||url.search||url.href!==value)throw Error("MCP requires a canonical HTTPS URL");
   return url;
 }
+// Preserve the exact configured issuer string for JWT and grant validation.
+// Some providers, including Auth0, publish an origin with a trailing slash.
+function issuerOrigin(issuer){
+  const url=new URL(issuer);
+  if(url.protocol!=="https:"||!(issuer===url.origin||issuer===url.origin+"/"))throw Error("Use the configured OAuth issuer origin");
+  return url.origin;
+}
 function requireConfig({issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock}){
-  const origin=httpsUrl(issuer+"/").origin;
+  const origin=issuerOrigin(issuer);
   httpsUrl(resource);
-  if(issuer!==origin)throw Error("Use the configured OAuth issuer origin");
   const jwks=httpsUrl(jwksUrl);
   if(jwks.origin!==origin)throw Error("Use the configured issuer's JWKS origin");
   if(!Array.isArray(clientIds)||!clientIds.length||clientIds.some(id=>!nonempty(id,1024))||
@@ -90,7 +96,8 @@ export function createAccountAuthorization({
   return Object.freeze({verifyAccessToken,verifyActiveAccount});
 }
 export function protectedResourceMetadata({issuer,resource,allowedScopes=knownScopes}){
-  const issuerUrl=new URL(issuer),resourceUrl=httpsUrl(resource);
-  if(issuerUrl.protocol!=="https:"||issuerUrl.origin!==issuer||!safeScopes(allowedScopes))throw Error("Invalid OAuth metadata configuration");
+  issuerOrigin(issuer);
+  const resourceUrl=httpsUrl(resource);
+  if(!safeScopes(allowedScopes))throw Error("Invalid OAuth metadata configuration");
   return {resource:resourceUrl.href,authorization_servers:[issuer],scopes_supported:[...allowedScopes],bearer_methods_supported:["header"]};
 }
