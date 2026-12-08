@@ -29,3 +29,11 @@ test('message DTO drops future private fields at every level and preserves the v
   assert.equal(unsent.message,null);assert.equal(unsent.replyTo,null);
   assert.deepEqual(unsent.attachments,[]);assert.deepEqual(unsent.reactions,[]);
 });
+
+
+test('authentication token preflight rejects whitespace without changing the size boundary', () => {
+  const { validAuthToken } = require('../utils/authToken');
+  for (const value of ['a b', 'a\tb', 'a\nb', ' a', 'a ', 'a\u00a0b']) assert.equal(validAuthToken(value), false);
+  assert.equal(validAuthToken('a'.repeat(8192)), true);
+  assert.equal(validAuthToken('a'.repeat(8193)), false);
+});
