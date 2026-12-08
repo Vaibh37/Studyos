@@ -1,0 +1,275 @@
+// Dependency-free, fail-closed merge queue. Never executes candidate code.
+import { pathToFileURL } from "node:url";
+const OWNER = 158248067;
+const SHA = /^[a-f0-9]{40}$/;
+
+function parseQueue(comments) {
+  const queue = new Map();
+  for (const comment of [...comments].sort((a,b) => a.id-b.id)) {
+    if (comment.user?.id !== OWNER || comment.user?.type !== "User") continue;
+    for (const line of String(comment.body || "").split(/\r?\n/)) {
+      const add = line.match(/^\/merge-queue ([1-9]\d{0,8}) ([a-f0-9]{40})( ci-only)?$/);
+      const cancel = line.match(/^\/merge-queue cancel ([1-9]\d{0,8})$/);
+      if (cancel) queue.delete(Number(cancel[1]));
+      if (add) {
+        const n = Number(add[1]);
+        queue.delete(n);
+        queue.set(n, { n, sha: add[2], ciOnly: Boolean(add[3]), approval: comment.id });
+      }
+    }
+  }
+  return [...queue.values()];
+}
+
+function treeMap(data) {
+  if (data.truncated !== false || !Array.isArray(data.tree)) throw Error("Incomplete Git tree");
+  const map = new Map();
+  for (const entry of data.tree) {
+    if (entry.type === "tree") continue;
+    if (typeof entry.path !== "string" || !SHA.test(entry.sha) || typeof entry.mode !== "string" || map.has(entry.path)) throw Error("Invalid Git tree");
+    map.set(entry.path, [entry.type,entry.mode,entry.sha].join(":"));
+  }
+  return map;
+}
+
+function delta(before, after) {
+  return [...new Set([...before.keys(),...after.keys()])].sort().flatMap(path => {
+    const old = before.get(path) ?? null, next = after.get(path) ?? null;
+    return old === next ? [] : [[path,old,next]];
+  });
+}
+
+function sameDelta(a,b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+function safeScope(changes) {
+  return changes.length > 0 && changes.length <= 100 && changes.every(([p,a,b]) =>
+    !/^(?:\.github\/|\.git(?:\/|$|attributes$|modules$)|AGENTS\.md$|ops\/merge-queue|docs\/MERGE-QUEUE\.md$|client\/vercel\.json$)/.test(p)
+    && [a,b].every(x=>x===null || /^blob:100(?:644|755):[a-f0-9]{40}$/.test(x)));
+}
+
+function canRefresh(changes, mainTree) {
+  return changes.every(([p,old,next]) => (mainTree.get(p) ?? null) === old &&
+    (!next || ![...mainTree.keys()].some(k=>k!==p&&(k.startsWith(p+"/")||p.startsWith(k+"/")))));
+}
+
+function previewExempt(pr, approval, changes) {
+  // The owner explicitly attests that these files need no hosted frontend
+  // preview. Reject frontend, workflows, package/config and auth-flow changes.
+  return approval.ciOnly && pr.head.ref.startsWith("ci-only/") &&
+    changes.every(([p]) => /^(?:docs\/.+\.md$|server\/tests\/.+\.test\.js$|server\/utils\/(?:socketRateLimiter|literalSearch)\.js$|client\/tests\/.+\.test\.mjs$|ops\/[^/]+\.test\.mjs$)/.test(p));
+}
+
+function previewGate(combined, exempt) {
+  const vercel = combined.statuses?.find(s => s.context === "Vercel");
+  if (!vercel) return exempt ? "success" : "pending";
+  if (vercel.state === "success") return "success";
+  if (vercel.state === "pending") return "pending";
+  if (exempt && vercel.state === "failure" &&
+      typeof vercel.target_url === "string" &&
+      /^https:\/\/vercel\.com\/[^?#]+[?&]upgradeToPro=build-rate-limit(?:&|$)/.test(vercel.target_url)) return "success";
+  return "failed";
+}
+
+function eligible(pr, n, repo) {
+  return pr.number === n && pr.state === "open" && !pr.merged && pr.draft === false &&
+    pr.base?.ref === "main" && pr.base?.repo?.full_name?.toLowerCase() === repo.toLowerCase() &&
+    pr.head?.repo?.full_name?.toLowerCase() === repo.toLowerCase() &&
+    pr.head.ref !== "main" && SHA.test(pr.head.sha) && SHA.test(pr.base.sha);
+}
+
+function verifyRules(rules) {
+  const rule = rules.rules?.find(x=>x.type==="required_status_checks")?.parameters;
+  const contexts = new Map((rule?.required_status_checks||[]).map(x=>[x.context,x.integration_id]));
+  const scope = rules.conditions?.ref_name;
+  return rules.enforcement==="active" && rules.target==="branch" &&
+    Array.isArray(rules.bypass_actors) && rules.bypass_actors.length===0 &&
+    scope?.include?.includes("~DEFAULT_BRANCH") && scope?.exclude?.length===0 &&
+    rules.rules?.some(x=>x.type==="pull_request" && x.parameters?.allowed_merge_methods?.includes("merge")) &&
+    rules.rules?.some(x=>x.type==="non_fast_forward") &&
+    rule?.strict_required_status_checks_policy===true &&
+    contexts.get("security-checks")===15368 && contexts.get("browser-journeys")===15368;
+}
+
+function selectRun(data, pr, repo, base) {
+  if (!Array.isArray(data.workflow_runs)) throw Error("Incomplete workflow response");
+  return data.workflow_runs.find(r=>r.event==="pull_request" && r.head_sha===pr.head.sha &&
+    r.head_repository?.full_name?.toLowerCase()===repo.toLowerCase() &&
+    r.pull_requests?.some(p=>p.number===pr.number && p.head?.sha===pr.head.sha && (!base||p.base?.sha===base)));
+}
+
+function jobGate(run, data, required) {
+  if (!run || run.status!=="completed") return "pending";
+  if (run.conclusion!=="success") return "failed";
+  if (!Array.isArray(data?.jobs) || data.total_count>data.jobs.length) return "pending";
+  return required.every(name=>data.jobs.some(j=>j.name===name&&j.status==="completed"&&j.conclusion==="success")) ? "success" : "failed";
+}
+
+async function exactProof(api, main, head, approved) {
+  const cache = new Map();
+  const get = path => {
+    if (!cache.has(path)) cache.set(path,api(path));
+    return cache.get(path);
+  };
+  const commit = s=>get("git/commits/"+s);
+  const compare = s=>get("compare/"+main+"..."+s+"?per_page=1");
+  const tree = async s=>treeMap(await get("git/trees/"+(await commit(s)).tree.sha+"?recursive=1"));
+  const [original,current,mainTree] = await Promise.all([compare(approved),compare(head),tree(main)]);
+  if (!SHA.test(original.merge_base_commit?.sha)||!SHA.test(current.merge_base_commit?.sha)||
+      !Number.isInteger(current.behind_by)||current.behind_by<0) throw Error("Incomplete ancestry response");
+  // Only first-parent chains of ordinary base merges can carry an approval
+  // forward. Never accept new authored commits merely because a label remains.
+  let cursor=head, depth=0;
+  while (cursor!==approved) {
+    if (++depth>16) return {blocked:"approval ancestry exceeds bound"};
+    const c=await commit(cursor), parents=c.parents?.map(x=>x.sha);
+    if (parents?.length!==2||!parents.every(s=>SHA.test(s))) return {blocked:"head changed after approval"};
+    const baseParent=await compare(parents[1]);
+    if (baseParent.merge_base_commit?.sha!==parents[1]) return {blocked:"unapproved merge parent"};
+    cursor=parents[0];
+  }
+  const [ob,ot,cb,ct]=await Promise.all([tree(original.merge_base_commit.sha),tree(approved),tree(current.merge_base_commit.sha),tree(head)]);
+  const changes=delta(ob,ot);
+  if (!safeScope(changes)||!sameDelta(changes,delta(cb,ct))) return {blocked:"reviewed file delta changed or requires manual review"};
+  if (current.behind_by>0&&!canRefresh(changes,mainTree)) return {blocked:"overlap with main; resolve and reapprove"};
+  if (current.behind_by===0&&current.merge_base_commit.sha!==main) return {blocked:"main ancestry inconsistent"};
+  return {changes,behind:current.behind_by};
+}
+
+async function approvals(api) {
+  const comments=[];
+  for (let page=1;page<=30;page++) {
+    const batch=await api("issues/217/comments?per_page=100&page="+page);
+    if (!Array.isArray(batch)) throw Error("Invalid queue ledger");
+    comments.push(...batch);
+    if (batch.length<100) return parseQueue(comments);
+  }
+  throw Error("Queue ledger exceeds pagination bound; archive manually");
+}
+
+async function checks(api, pr, repo, base) {
+  const definitions=[
+    ["ip-ban-security-checks.yml",["backend-security","frontend-security","security-checks"]],
+    ["browser-e2e.yml",["authenticated / browser-shard","guest-and-chaos / browser-shard","browser-journeys"]]
+  ];
+  const result=await Promise.all(definitions.map(async ([file,names])=>{
+    const data=await api("actions/workflows/"+file+"/runs?event=pull_request&head_sha="+pr.head.sha+"&per_page=20");
+    const run=selectRun(data,pr,repo,base);
+    if (!run||run.status!=="completed") return "pending";
+    if (run.conclusion!=="success") return "failed";
+    if (!Number.isSafeInteger(run.id)) throw Error("Invalid workflow run ID");
+    const jobs=await api("actions/runs/"+run.id+"/jobs?filter=latest&per_page=100");
+    return jobGate(run,jobs,names);
+  }));
+  return result.includes("failed") ? "failed" : result.every(x=>x==="success") ? "success" : "pending";
+}
+
+async function additionalChecks(api, head) {
+  const data=await api("commits/"+head+"/check-runs?filter=latest&per_page=100");
+  if (!Array.isArray(data.check_runs)||data.total_count>data.check_runs.length) return "pending";
+  if (data.check_runs.some(c=>c.status==="completed"&&["failure","cancelled","timed_out","action_required","startup_failure","stale"].includes(c.conclusion))) return "failed";
+  if (data.check_runs.some(c=>c.status!=="completed")) return "pending";
+  return "success";
+}
+
+async function openNumbers(api) {
+  const numbers=new Set();
+  for (let page=1;page<=10;page++) {
+    const batch=await api("pulls?state=open&base=main&per_page=100&page="+page);
+    if (!Array.isArray(batch)) throw Error("Invalid open PR list");
+    for (const pr of batch) if (Number.isSafeInteger(pr.number)) numbers.add(pr.number);
+    if (batch.length<100) return numbers;
+  }
+  throw Error("Open PR pagination bound reached");
+}
+
+async function tick(api, repo, apply, log) {
+  const [allRequests,open,ref,rules]=await Promise.all([approvals(api),openNumbers(api),api("git/ref/heads/main"),api("rulesets/28539155")]);
+  const requests=allRequests.filter(request=>open.has(request.n));
+  if (requests.length>100) throw Error("Too many active queue requests");
+  // Cache immutable Git objects across candidates, not mutable PR or ref reads.
+  const cached=new Map();
+  const read=path=>{
+    if (!cached.has(path)) cached.set(path,api(path));
+    return cached.get(path);
+  };
+  const main=ref.object?.sha;
+  if (!SHA.test(main)||!verifyRules(rules)) throw Error("Strict main ruleset not verified; no writes");
+  for (const request of requests) {
+    const pr=await api("pulls/"+request.n);
+    if (!eligible(pr,request.n,repo)) {log("#"+request.n+" not eligible or already closed");continue;}
+    if (pr.base.sha!==main) {log("Base changed; retry on next event");return "waiting";}
+    if (pr.mergeable===null) {log("#"+request.n+" mergeability computing");return "waiting";}
+    if (!pr.mergeable) {log("#"+request.n+" conflict; skipped");continue;}
+    const proof=await exactProof(read,main,pr.head.sha,request.sha);
+    if (proof.blocked) {log("#"+request.n+" "+proof.blocked);continue;}
+    if (request.ciOnly&&!previewExempt(pr,request,proof.changes)) {log("#"+request.n+" preview exemption not permitted");continue;}
+    const gate=await checks(api,pr,repo,proof.behind?null:main);
+    if (gate==="failed") {log("#"+request.n+" failed CI; fix and reapprove or rerun");continue;}
+    let action="sync";
+    if (!proof.behind) {
+      if (gate!=="success") {log("#"+request.n+" waiting for both exact-head CI suites");return "waiting";}
+      const [combined,extra]=await Promise.all([api("commits/"+pr.head.sha+"/status?per_page=100"),additionalChecks(api,pr.head.sha)]);
+      if (combined.sha!==pr.head.sha) throw Error("Status SHA mismatch");
+      const preview=previewGate(combined,previewExempt(pr,request,proof.changes));
+      if (preview==="failed"||extra==="failed") {log("#"+request.n+" failed preview or extra check; skipped");continue;}
+      if (preview!=="success"||extra!=="success") {log("#"+request.n+" waiting for preview or check");return "waiting";}
+      if (!["clean","unstable"].includes(pr.mergeable_state)) {log("#"+request.n+" GitHub merge requirements still pending");return "waiting";}
+      action="merge";
+    }
+    if (!apply) {log("Dry run: would "+action+" #"+request.n+" at "+pr.head.sha);return action;}
+    // Re-read every authority immediately before the only possible write.
+    const [fresh,base,latest,latestRules]=await Promise.all([api("pulls/"+request.n),api("git/ref/heads/main"),approvals(api),api("rulesets/28539155")]);
+    if (!eligible(fresh,request.n,repo)||fresh.mergeable!==true||fresh.head.sha!==pr.head.sha||fresh.base.sha!==main||
+        base.object?.sha!==main||!verifyRules(latestRules)||!latest.some(x=>JSON.stringify(x)===JSON.stringify(request))) {
+      log("Candidate, approval or base changed; no write");return "waiting";
+    }
+    if (action==="sync") {
+      await api("pulls/"+request.n+"/update-branch",{method:"PUT",body:{expected_head_sha:pr.head.sha},expected:202});
+      log("#"+request.n+" synchronization accepted; await new head and fresh CI");
+      return "waiting";
+    }
+    const merged=await api("pulls/"+request.n+"/merge",{method:"PUT",body:{sha:pr.head.sha,merge_method:"merge"}});
+    if (merged.merged!==true||!SHA.test(merged.sha)) throw Error("Merge was not confirmed");
+    const terminal=await api("pulls/"+request.n);
+    if (terminal.merged!==true||terminal.state!=="closed"||terminal.merge_commit_sha!==merged.sha) throw Error("Uncertain merge; reconcile on next event");
+    log("#"+request.n+" merged "+merged.sha+"; deployment remains unverified");
+    return "merged";
+  }
+  log("No eligible approved requests");
+  return "idle";
+}
+
+async function queue(api,repo,apply,log) {
+  // A merge hands off immediately, without a new scheduled job. A refresh
+  // returns immediately and wakes on subsequent CI/status events.
+  for (let i=0;i<3;i++) {
+    const result=await tick(api,repo,apply,log);
+    if (result!=="merged") return result;
+  }
+  return "handoff";
+}
+
+function githubApi(repo, token) {
+  return async (path, options={}) => {
+    const response=await fetch("https://api.github.com/repos/"+repo+"/"+path,{
+      method:options.method||"GET",redirect:"error",
+      headers:{"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
+      body:options.body===undefined?undefined:JSON.stringify(options.body),
+      signal:AbortSignal.timeout(15000)
+    });
+    if (!response.ok||(options.expected&&response.status!==options.expected)) throw Error("GitHub API "+response.status+"; no automatic write retry");
+    return response.json();
+  };
+}
+
+async function mainEntry() {
+  const repo=process.env.GITHUB_REPOSITORY, token=process.env.MERGE_QUEUE_TOKEN, apply=process.env.MERGE_QUEUE_APPLY==="true";
+  if (repo?.toLowerCase()!=="vaibh37/studyos"||process.env.GITHUB_REF!=="refs/heads/main"||!token) throw Error("Untrusted repository/ref or missing token");
+  if (apply&&process.env.MERGE_QUEUE_APP_TOKEN!=="true") throw Error("Writes require a dedicated installation token");
+  await queue(githubApi(repo,token),repo,apply,console.log);
+}
+
+export { parseQueue, treeMap, delta, sameDelta, safeScope, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, tick, queue };
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  mainEntry().catch(error => { console.error(error.message); process.exitCode=1; });
+}
