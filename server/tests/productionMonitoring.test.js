@@ -21,6 +21,8 @@ test("Mongo readiness requires connected state and uses bounded driver ping", as
   assert.equal(called, 0);
   assert.equal(await pingMongo({ readyState: 1, db }), true);
   assert.equal(called, 1);
+  assert.equal(await pingMongo({ readyState: 1, db: { command: async () => ({ ok: 0 }) } }), false);
+  assert.equal(await pingMongo({ readyState: 1, db: { command: async () => undefined } }), false);
 });
 
 test("readiness coalesces concurrent probes, caches briefly, and recovers after dependency failure", async () => {
