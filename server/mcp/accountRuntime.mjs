@@ -1,0 +1,93 @@
+import accountTools from "./accountTools.js";
+import accountData from "./accountData.js";
+import grants from "./accountGrantStore.js";
+import {createAccountAuthorization} from "./accountAuthorization.mjs";
+import {createLinkConsentStore} from "./accountLinkConsent.mjs";
+import {createAccountLinkRouter} from "./accountLinkRouter.mjs";
+import {createReadOnlyAccountTransport} from "./sdk-package/accountTransport.mjs";
+
+export function readAccountMcpConfig(env){
+  if(env.STUDYOS_MCP_READ_ONLY_ENABLED!=="true")return null;
+  const issuer=env.STUDYOS_MCP_ISSUER,resource=env.STUDYOS_MCP_RESOURCE,
+    linkClientId=env.STUDYOS_MCP_LINK_CLIENT_ID,mcpClientId=env.STUDYOS_MCP_CHATGPT_CLIENT_ID,
+    redirectUri=env.STUDYOS_MCP_LINK_REDIRECT_URI,appId=env.STUDYOS_MCP_WEB_APP_ID;
+  const https=value=>{const u=new URL(value);if(u.protocol!=="https:"||u.href!==value||u.username||u.password||u.search||u.hash)throw Error("Invalid MCP URL");return u;};
+  const i=https(issuer),r=https(resource),callback=https(redirectUri);
+  if(!i.hostname.endsWith(".auth0.com")||i.pathname!=="/"||r.pathname!=="/mcp/account"||
+     callback.pathname!=="/mcp-link"||callback.origin!==env.FRONTEND_URL||
+     ![linkClientId,mcpClientId,appId].every(v=>typeof v==="string"&&v.length>0&&v.length<=1024&&!/\s/.test(v))||
+     linkClientId===mcpClientId)throw Error("Invalid account MCP configuration");
+  return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId});
+}
+
+function createReadBudget(clock){
+  const accounts=new Map();
+  return uid=>{
+    const now=clock(),window=Math.floor(now/60000);
+    const old=accounts.get(uid);
+    if(old?.window===window){
+      if(old.count>=20)return false;
+      old.count++;return true;
+    }
+    if(accounts.size>=2000)for(const [key,value] of accounts)if(value.window!==window)accounts.delete(key);
+    if(!accounts.has(uid)&&accounts.size>=2000)return false;
+    accounts.set(uid,{window,count:1});return true;
+  };
+}
+
+export async function createAccountMcpRuntime({env,db,firebaseAuth,verifyAppCheckToken,data,clock=Date.now}){
+  const config=readAccountMcpConfig(env);
+  if(!config)return null;
+  if(!db||typeof db.collection!=="function"||typeof firebaseAuth?.verifyIdToken!=="function"||typeof firebaseAuth?.getUser!=="function"||
+     typeof verifyAppCheckToken!=="function")throw Error("Account MCP requires production identity and storage");
+  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId}=config;
+  const grantStore=grants.createAccountGrantStore(db.collection("mcpAccountGrants"),{issuer,resource,clientIds:[mcpClientId],clock});
+  const consentStore=createLinkConsentStore(db.collection("mcpLinkConsent"));
+  await grantStore.ensureIndexes();await consentStore.ensureIndexes();
+  const authorization=createAccountAuthorization({
+    issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
+    revocationPolicy:"auth0-read-only-grant",lookupGrant:q=>grantStore.lookupGrant(q),
+    getFirebaseUser:uid=>firebaseAuth.getUser(uid),clock
+  });
+  const account=data??accountData.loadAccountData(),budget=createReadBudget(clock);
+  const metadataUrl=new URL(resource).origin+"/.well-known/oauth-protected-resource/mcp/account";
+  const run=accountTools.createAccountToolRunner({
+    ...authorization,issuer,resource,metadataUrl,now:clock,
+    data:{
+      async read(name,args,uid){
+        if(!budget(uid))return {status:429,data:{}};
+        return account.read(name,args,uid);
+      },
+      async write(){return {status:403,data:{}};}
+    }
+  });
+  const transport=createReadOnlyAccountTransport({issuer,resource,run});
+  const linkRouter=createAccountLinkRouter({
+    issuer,redirectUri,linkClientId,mcpClientId,store:consentStore,grantStore,appIds:[appId],clock,
+    verifyFirebaseIdToken:(token,revoke)=>firebaseAuth.verifyIdToken(token,revoke),
+    verifyAppCheckToken
+  });
+  return Object.freeze({transport,linkRouter,resource,close:()=>transport.close()});
+}
+
+// Adapt the existing Express JSON parser to the official Web Request
+// transport. Never forward cookies or Firebase/App Check credentials.
+export async function serveAccountMcp(runtime,req,res){
+  if(!runtime)return res.status(503).json({message:"StudyOS account MCP unavailable."});
+  try{
+    const endpoint=new URL(runtime.resource);
+    const url=new URL(req.originalUrl,endpoint.origin);
+    const headers=new Headers();
+    for(const [name,value] of Object.entries(req.headers)){
+      if(typeof value==="string"&&(["host","origin","accept","content-type","authorization"].includes(name)||name.startsWith("mcp-")))headers.set(name,value);
+    }
+    if(headers.get("host")!==endpoint.host||url.origin!==endpoint.origin)return res.status(403).json({message:"Invalid MCP origin."});
+    const init={method:req.method,headers};
+    if(req.method==="POST"&&req.body!==undefined)init.body=JSON.stringify(req.body);
+    const response=await runtime.transport.fetch(new Request(url,init));
+    for(const [key,value] of response.headers)if(!["connection","transfer-encoding","content-length","content-encoding","set-cookie"].includes(key))res.set(key,value);
+    res.status(response.status);
+    if(req.method==="HEAD"||response.body===null)return res.end();
+    return res.end(Buffer.from(await response.arrayBuffer()));
+  }catch{return res.status(500).json({message:"Account MCP request failed."});}
+}

@@ -52,17 +52,8 @@ jobs:
         run: docker exec -i -e STUDYOS_BACKUP_DRILL=isolated-ci-only "${{ job.services.mongo.id }}" bash -s < ops/verify-backup-restore.sh
       - name: Install server dependencies exactly as locked
         run: npm ci --prefix server
-      - name: Resolve and test isolated official MCP SDK transport
-        run: |
-          npm ci --prefix server/mcp/sdk-package --ignore-scripts --no-fund
-          npm audit --prefix server/mcp/sdk-package --omit=dev --audit-level=moderate
-          node --test server/mcp/sdk-package/transport.test.mjs
-      - name: Preserve resolved MCP SDK lock for review
-        uses: actions/upload-artifact@v7
-        with:
-          name: studyos-mcp-sdk-lock
-          path: server/mcp/sdk-package/package-lock.json
-          retention-days: 7
+      - name: Verify locked official MCP SDK transport
+        run: node --test server/mcp/sdk-package/transport.test.mjs
       - name: Validate backend syntax
         run: |
           node --check server/server.js

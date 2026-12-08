@@ -44,3 +44,36 @@ test("official SDK transport exposes only scoped reads and preserves live runner
     assert.equal(hits.length,1);
   }finally{await transport.close();}
 });
+
+test("read-only runtime is explicitly configured and serves only the selected HTTPS resource",async()=>{
+  const {readAccountMcpConfig,createAccountMcpRuntime,serveAccountMcp}=await import("../accountRuntime.mjs");
+  assert.equal(readAccountMcpConfig({}),null);
+  assert.equal(await createAccountMcpRuntime({env:{}}),null);
+  const env={
+    STUDYOS_MCP_READ_ONLY_ENABLED:"true",STUDYOS_MCP_ISSUER:issuer,STUDYOS_MCP_RESOURCE:resource,
+    STUDYOS_MCP_CHATGPT_CLIENT_ID:"fixture-mcp",STUDYOS_MCP_LINK_CLIENT_ID:"fixture-link",
+    STUDYOS_MCP_LINK_REDIRECT_URI:"https://studyos.example.test/mcp-link",
+    STUDYOS_MCP_WEB_APP_ID:"fixture-app",FRONTEND_URL:"https://studyos.example.test"
+  };
+  assert.equal(readAccountMcpConfig(env).resource,resource);
+  assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_CLIENT_ID:env.STUDYOS_MCP_CHATGPT_CLIENT_ID}));
+  assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_REDIRECT_URI:"https://other.example.test/mcp-link"}));
+  assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_RESOURCE:resource+"/other"}));
+  await assert.rejects(()=>createAccountMcpRuntime({env}));
+  let seen;
+  const runtime={resource,transport:{async fetch(request){seen=request;return Response.json({ok:true});}}};
+  function response(){
+    return {code:200,headers:{},status(code){this.code=code;return this;},json(data){this.data=data;return this;},set(key,value){this.headers[key]=value;return this;},end(body){this.data=body;return this;}};
+  }
+  const req={originalUrl:"/mcp/account",method:"POST",headers:{host:new URL(resource).host,"content-type":"application/json",authorization:"Bearer synthetic","x-firebase-appcheck":"private",cookie:"private"},body:{jsonrpc:"2.0",method:"tools/list",id:1}};
+  const out=response();
+  await serveAccountMcp(runtime,req,out);
+  assert.equal(out.code,200);
+  assert.equal(seen.headers.get("authorization"),"Bearer synthetic");
+  assert.equal(seen.headers.get("cookie"),null);
+  assert.equal(seen.headers.get("x-firebase-appcheck"),null);
+  assert.deepEqual(await seen.json(),req.body);
+  const denied=response();await serveAccountMcp(runtime,{...req,headers:{...req.headers,host:"wrong.example.test"}},denied);
+  assert.equal(denied.code,403);
+  const disabled=response();await serveAccountMcp(null,req,disabled);assert.equal(disabled.code,503);
+});
