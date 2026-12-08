@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const express = require("express");
 const {
+  checkJsonShape,
   validateApiRequest,
   validateParsedJson,
   safeApiErrorHandler,
@@ -202,4 +203,11 @@ test("request-derived MongoDB selectors remain literal and owner-scoped", async 
     server.closeAllConnections();
     if (server.listening) await new Promise(resolve => server.close(resolve));
   }
+});
+
+
+test("JSON shape worklist preserves the exact node budget for wide payloads", () => {
+  assert.equal(checkJsonShape({ items: Array(4998).fill(0) }), null);
+  assert.equal(checkJsonShape({ items: Array(4999).fill(0) }), "JSON request body is too complex");
+  assert.equal(checkJsonShape({ a: Array(2500).fill(0), b: Array(2500).fill(0) }), "JSON request body is too complex");
 });
