@@ -176,6 +176,45 @@ test("R2 orphan sweeps preserve referenced files, find expired-grant orphans, co
     assert.ok(!deletedKeys.includes(stillValid));
     assert.ok(!deletedKeys.includes(tooNew));
     assert.equal(await R2OrphanCandidate.countDocuments(), 0);
+
+    // Missing version metadata must never be treated as a very old object.
+    // The provider's HEAD wrapper represents missing LastModified as null.
+    objects.clear();
+    const unknownAge = key(7);
+    const validAge = key(8);
+    const beforeDeleted = deletedKeys.length;
+    objects.set(unknownAge, { key: unknownAge, etag: "unknown-age", lastModified: null });
+    objects.set(validAge, { key: validAge, etag: "valid-age", lastModified: OLD });
+    await runGroupOrphanSweep({ ...options, now, mode: "audit" });
+    assert.equal(await R2OrphanCandidate.countDocuments({ storageKey: unknownAge }), 0);
+    const original = await R2OrphanCandidate.findOne({ storageKey: validAge }).lean();
+    assert.ok(original);
+
+    // A failed metadata confirmation must preserve the observation and
+    // leave the page cursor uncommitted, so a healthy retry can recheck it.
+    for (const incomplete of [
+      { etag: "valid-age", lastModified: null },
+      { etag: null, lastModified: OLD },
+      { etag: " ", lastModified: OLD },
+    ]) {
+      const incompleteR2 = { ...fakeR2, async getStoredObjectMetadata() { return incomplete; } };
+      await assert.rejects(
+        runGroupOrphanSweep({ ...options, r2: incompleteR2, now: later, mode: "delete" }),
+        /R2 object metadata missing a valid version/
+      );
+      const observed = await R2OrphanCandidate.findOne({ storageKey: validAge }).lean();
+      assert.equal(observed.etag, original.etag);
+      assert.equal(observed.lastModified.getTime(), original.lastModified.getTime());
+      assert.equal(observed.firstSeenAt.getTime(), original.firstSeenAt.getTime());
+      assert.equal((await R2OrphanScanState.findById("groups")).lastKey, "");
+      assert.equal(deletedKeys.length, beforeDeleted);
+    }
+
+    const retry = await runGroupOrphanSweep({ ...options, now: later, mode: "delete" });
+    assert.equal(retry.removed, 1);
+    assert.equal(objects.has(validAge), false);
+    assert.equal(objects.has(unknownAge), true);
+    assert.equal(await R2OrphanCandidate.countDocuments(), 0);
   } finally {
     if (opened) {
       await socialDB.dropDatabase();

@@ -27,7 +27,12 @@ export function createNoteDraftStore({ onDirtyChange = () => {} } = {}) {
     const previous = drafts.get(id);
     const savedFields = noteFields(note);
     if (!pendingSave && sameFields(fields, savedFields)) drafts.delete(id);
-    else drafts.set(id, { id, base: previous?.base || savedFields, fields: { ...fields } });
+    else {
+      // Map.set on an existing key does not update insertion order. Move
+      // this draft to the end so recovery prefers the latest remembered edit.
+      drafts.delete(id);
+      drafts.set(id, { id, base: previous?.base || savedFields, fields: { ...fields } });
+    }
     notify();
   }
   function recover(scope, note) {

@@ -37,8 +37,16 @@ async function migrateUploadAuthorizationTtlIndex(logger = console) {
   });
 }
 
+// Missing LastModified must not become the Unix epoch via new Date(null).
+// An incomplete version cannot confirm an orphan or replace a valid observation.
+function hasObjectVersion(object) {
+  return typeof object?.etag === "string" && object.etag.trim().length > 0 &&
+    object.lastModified != null && Number.isFinite(new Date(object.lastModified).getTime());
+}
+
 function sameObjectVersion(candidate, object) {
-  return candidate.etag === object.etag &&
+  return hasObjectVersion(candidate) && hasObjectVersion(object) &&
+    candidate.etag === object.etag &&
     new Date(candidate.lastModified).getTime() ===
       new Date(object.lastModified).getTime();
 }
@@ -87,8 +95,7 @@ async function runGroupOrphanSweep({
 
       const modifiedAt = new Date(object.lastModified);
       const ageMs = now.getTime() - modifiedAt.getTime();
-      if (!object.etag || Number.isNaN(modifiedAt.getTime()) ||
-          ageMs < MIN_OBJECT_AGE_MS) {
+      if (!hasObjectVersion(object) || ageMs < MIN_OBJECT_AGE_MS) {
         stats.tooRecent++;
         continue;
       }
@@ -151,15 +158,15 @@ async function runGroupOrphanSweep({
         stats.protected++;
         continue;
       }
-      if (!sameObjectVersion({
-        etag: head.etag,
-        lastModified: head.lastModified,
-      }, object)) {
+      if (!hasObjectVersion(head)) {
+        throw new Error("R2 object metadata missing a valid version");
+      }
+      if (!sameObjectVersion(head, object)) {
         await R2OrphanCandidate.updateOne(
           { storageKey: key },
           {
             $set: {
-              etag: String(head.etag || ""),
+              etag: head.etag,
               lastModified: new Date(head.lastModified),
               firstSeenAt: now,
               lastSeenAt: now,

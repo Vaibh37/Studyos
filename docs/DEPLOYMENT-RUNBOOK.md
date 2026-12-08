@@ -18,7 +18,7 @@ tracked-secret audits, the disposable MongoDB backup drill and integration
 suites) in parallel with frontend dependency audit, regression tests and build.
 The existing `security-checks` context succeeds only when both jobs succeed;
 failed, cancelled and skipped jobs are not accepted. The browser workflow
-continues to require both browser shards. No PR path filters skip required checks.
+requires all six browser shards. No PR path filters skip required checks.
 
 Node 24.x allows patch-level updates, not untested major versions. The npm
 lockfiles are authoritative for dependency versions. Do not bypass the required
@@ -69,6 +69,14 @@ as part of routine quota recovery.
 Rollback for this scheduling configuration: restore the previous
 `git.deploymentEnabled` configuration via a reviewed PR and use ordinary
 branches for all subsequent work. No existing deployment needs to be deleted.
+
+## Opt-in event-driven merge coordination
+
+See [the merge queue operator guide](MERGE-QUEUE.md) for the separately enabled,
+owner-approved event-driven coordinator. This does not replace either mandatory
+suite or the strict current-main gate, and is disabled until its scoped GitHub
+App and single-candidate pilot have been verified. Do not run it concurrently
+with manual merge agents.
 
 ## Planned six-hour release branch (disabled until cutover)
 

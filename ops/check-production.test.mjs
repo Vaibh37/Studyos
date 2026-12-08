@@ -102,3 +102,36 @@ test("down API does not trigger more production requests or fake green checks", 
   assert.equal(results.find(r=>r.name==="API liveness").pass,false);
   assert.equal(requests.filter(r=>r.url.startsWith("/api/")).length,1);
 });
+
+test("monitor cancels unconsumed bodies when status, headers or content type fail", async () => {
+  const cancelled = [];
+  const frontend = "https://frontend.example.invalid", api = "https://api.example.invalid";
+  const rejectedBody = (name, status, headers = {}) => new Response(new ReadableStream({
+    cancel() {
+      cancelled.push(name);
+      // Cleanup failure must not replace the original probe failure.
+      if (name === "frontend") throw new Error("synthetic cleanup failure");
+    },
+  }), { status, headers });
+  const apiHeaders = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+  const fetcher = async (url, options) => {
+    assert.equal(options.method, "GET");
+    if (url.origin === frontend) {
+      return url.pathname === "/" ? rejectedBody("frontend", 503)
+        : rejectedBody("deep link", 200, { "content-type": "text/html" });
+    }
+    if (url.pathname === "/api/health/ready") return rejectedBody("readiness", 200, apiHeaders);
+    if (url.pathname === "/api/health") {
+      if (options.headers.Origin === frontend) return rejectedBody("allowed CORS", 403);
+      if (options.headers.Origin) return rejectedBody("foreign CORS", 200);
+      return Response.json({ status: "ok", service: "studyos-api" }, { headers: apiHeaders });
+    }
+    if (url.pathname === "/api/notes") return rejectedBody("anonymous notes", 200, apiHeaders);
+    return Response.json({ message: "Denied" }, { status: 403, headers: apiHeaders });
+  };
+  const results = await runChecks({ fetcher, frontend, api });
+  assert.deepEqual(cancelled.sort(), ["allowed CORS", "anonymous notes", "deep link", "foreign CORS", "frontend", "readiness"]);
+  assert.equal(results.filter(result => !result.pass).length, 6);
+  assert.equal(results.find(result => result.name === "Frontend HTML").detail, "Expected HTML status 200, got 503");
+  assert.equal(results.find(result => result.name === "Database and auth readiness").detail, "Expected an API JSON response");
+});

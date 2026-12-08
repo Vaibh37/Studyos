@@ -1,6 +1,6 @@
 // A short-lived, in-memory cache for private study lists only. A scope is the
 // actual Firebase User instance, never a token string or a global user ID.
-export function createStudyReadCache({ ttl = 20_000, now = Date.now } = {}) {
+export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic = () => performance.now() } = {}) {
   const values = new Map();
   const flights = new Map();
   let scope = null;
@@ -33,7 +33,10 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now } = {}) {
     setScope(user);
     if (!user) return loadOwned();
     const cached = values.get(path);
-    if (!fresh && !writes && cached && cached.expires > now()) return copy(cached.value);
+    // Expire on either clock: wall time can jump backwards, while the
+    // monotonic clock may pause during device sleep on some platforms.
+    if (!fresh && !writes && cached && cached.expires > now() &&
+      cached.elapsedExpires > monotonic()) return copy(cached.value);
     if (cached) values.delete(path);
 
     // Requests that started before a mutation must not refill the cache.
@@ -44,7 +47,7 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now } = {}) {
     const startEpoch = epoch;
     const flight = Promise.resolve().then(loadOwned).then(value => {
       if (scope === user && epoch === startEpoch && !writes && Array.isArray(value)) {
-        values.set(path, { value, expires: now() + ttl });
+        values.set(path, { value, expires: now() + ttl, elapsedExpires: monotonic() + ttl });
       }
       return value;
     }).finally(() => {

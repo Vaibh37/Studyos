@@ -28,11 +28,11 @@ function trustedProxyHops() {
   // Production Render must explicitly set STUDYOS_TRUST_PROXY_HOPS=3
   // after validating the proxy topology and XFF spoofing behavior.
   // Set to 0 in environments where the app faces clients directly.
-  const hops = Number(process.env.STUDYOS_TRUST_PROXY_HOPS ?? 1);
-  if (!Number.isInteger(hops) || hops < 0 || hops > 8) {
+  const configured = process.env.STUDYOS_TRUST_PROXY_HOPS ?? "1";
+  if (!/^[0-8]$/.test(configured)) {
     throw new Error("STUDYOS_TRUST_PROXY_HOPS must be an integer from 0 to 8");
   }
-  return hops;
+  return Number(configured);
 }
 
 function getClientIp(request, hops = trustedProxyHops()) {

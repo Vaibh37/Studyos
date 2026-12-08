@@ -1,0 +1,96 @@
+# StudyOS event-driven merge queue (opt-in)
+
+This queue removes idle orchestration time, not validation. It processes
+owner-approved same-repository PRs targeting main, in approval order. A
+completed security/browser run, Vercel final status, new approval or main push
+wakes the worker. A ten-minute recovery schedule covers delayed/coalesced
+events. There is no npm install, resident server, polling sleep or candidate
+checkout in the privileged worker. The required suites still run in parallel.
+
+## Safety contract
+
+- Only the repository owner (GitHub user ID 158248067) can authorize an exact
+  reviewed head by commenting on coordination issue #217. Use one command per
+  line, with no surrounding Markdown fence: `/merge-queue PR_NUMBER HEAD_SHA`.
+  Cancel with `/merge-queue cancel PR_NUMBER`; a fresh approval replaces the old
+  one and goes to the end. Review the entire intended diff first. Do not approve
+  experiments or drafts. Closed, draft, fork and retargeted PRs are skipped.
+- The queue verifies the original and synchronized PR deltas via complete Git
+  trees (old/new blob IDs, file modes and paths). Only first-parent merges of
+  ancestors of current main can carry an existing approval forward. Overlapping
+  file changes, conflicts, workflow/queue changes, symlinks/submodules and
+  newly authored changes require manual review and fresh approval.
+- The active strict ruleset 28539155 must still require both GitHub Actions
+  contexts and have no bypass actors. The latest successful PR workflow runs
+  must match the exact head, PR and current base; both security jobs, all six
+  browser shards and their aggregates must succeed. Pending and failed extra
+  checks cannot pass. Ordinary branches require successful Vercel status.
+- Append ` ci-only` to the approval only after reviewing the runbook's
+  preview-exemption criteria. V1 additionally restricts exemptions to a small
+  explicit path allowlist (docs/tests and the existing isolated socket limiter
+  and literal-search fixes). It rejects actual build failures; quota-only
+  deferral is not recorded as preview success. Other backend changes use normal
+  preview or manual review. Never change the Vercel or Render settings here.
+- The worker requests GitHub's expected-head branch update, then stops until
+  fresh evidence arrives. It never force-pushes. After a verified merge it
+  immediately considers the next approved candidate. Older PRs may report an
+  ancestor base snapshot and have successful two-shard CI. Verified ancestry
+  and the complete unchanged delta allow an expected-head refresh, but a merge
+  always requires the current six-shard workflow on the exact current base
+  and head. Each write is preceded by
+  fresh PR, approval, main and ruleset reads. The server still enforces all
+  protections and the expected head. Failed/conflicting candidates are skipped
+  rather than repeatedly rerun; repair and reapprove or rerun explicitly.
+- Use only the queue as the active StudyOS merge coordinator after activation:
+  finish or hand off the current #217 window, stop other merge/refresh agents,
+  and do not manually retarget/change an approved branch without cancelling
+  first. Actions concurrency serializes queue jobs but cannot lock out a
+  different writer. Network errors stop the worker; the next event reconciles
+  state before another attempt. No direct push to main, release promotion,
+  provider setting change or claim that a merge means a live deployment.
+
+## Activation (owner only, disabled by default)
+
+1. Land this PR with the existing required checks and separately review this
+   privileged workflow. Confirm Actions unit tests and read-only dry-run output.
+2. Create a private GitHub App owned by you, installed **only** on Studyos;
+   grant Contents and Pull requests read/write, Actions, Issues, Checks and
+   Commit statuses read, and metadata read. No administration write, workflows
+   write, secrets access or bypass actor. Disable webhooks for this app: the
+   workflow uses repository events. Store the app private key securely; never
+   paste it into chat, logs, a PR, or a repository file.
+3. Create a GitHub Actions environment named `merge-queue`, restrict deployment
+   branches to exactly main, set environment variable
+   `STUDYOS_MERGE_QUEUE_APP_CLIENT_ID` and environment secret
+   `STUDYOS_MERGE_QUEUE_APP_PRIVATE_KEY`. Restrict workflow edits to trusted
+   maintainers. The pinned GitHub-owned action mints a repository-scoped,
+   short-lived installation token and revokes it after the job.
+4. Run workflow "StudyOS merge queue" on main with apply=false. It only reads
+   state with an installation token scoped to read permissions even when
+   activation is disabled; there is no fallback to the workflow token. Check
+   its logs with the current #217 approvals. The app slug must be studyos-ci.
+   GitHub hides bypass actors from restricted tokens. The worker verifies the
+   owner-audited ruleset revision (28539155, updated 2026-12-02T04:40:11.326Z)
+   and exact required protections. Any ruleset revision change halts processing
+   until a new audit and reviewed code update. If a token or ruleset lookup
+   fails, resolve access; do not bypass or elevate broad rights.
+5. Coordinate the handoff in #217; approve one low-risk, exact-head candidate,
+   set repository variable `STUDYOS_MERGE_QUEUE_ENABLED=true`, and dispatch with
+   apply=true. Verify actual update-branch events launch both required PR
+   workflows; verify an actual merge and subsequent main push workflows,
+   Vercel and Render deployment state, and smoke tests per the deployment
+   runbook. Do not enroll the rest until this pilot is proven.
+6. If the pilot succeeds, submit the remaining reviewed head approvals in one
+   owner comment, one command per line. The queue then advances on events.
+   Throughput remains limited by the real CI and deployment quota. The queue
+   does not guarantee immediate merges or any particular speedup.
+
+To stop: set the enabled variable to false and cancel any running queue job.
+Remove pending approvals using cancel commands and restore the manual #217
+coordination flow. Revoke/uninstall the app if access is no longer needed.
+Do not alter branch protection or provider settings.
+
+Historical closed approvals are filtered against the live open PR list before individual verification. The implementation has dependency-free regression and mocked orchestration tests:
+`node --test ops/merge-queue.test.mjs`. The queue is intentionally conservative
+about same-file changes and unreviewed scope; it cannot replace an independent
+security review, release decision, or host validation.
