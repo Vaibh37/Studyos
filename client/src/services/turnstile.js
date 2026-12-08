@@ -8,11 +8,25 @@ function loadTurnstile() {
       const script = document.createElement("script");
       script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
       script.async = true;
-      script.onload = () => window.turnstile
-        ? resolve(window.turnstile)
-        : reject(new Error("Security check unavailable"));
-      script.onerror = () => reject(new Error("Security check unavailable"));
-      document.head.appendChild(script);
+      // The widget deadline cannot cover a stalled provider script download.
+      let settled = false;
+      const finish = (error, provider) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        script.onload = null;
+        script.onerror = null;
+        if (error) {
+          script.remove();
+          reject(error);
+        } else resolve(provider);
+      };
+      const timeout = setTimeout(() => finish(new Error("Security check timed out. Please retry.")), 15000);
+      const unavailable = () => finish(new Error("Security check unavailable"));
+      script.onload = () => window.turnstile ? finish(null, window.turnstile) : unavailable();
+      script.onerror = unavailable;
+      try { document.head.appendChild(script); }
+      catch { unavailable(); }
     }).catch(error => {
       scriptPromise = null;
       throw error;
