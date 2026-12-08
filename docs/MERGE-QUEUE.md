@@ -33,7 +33,11 @@ checkout in the privileged worker. The required suites still run in parallel.
   preview or manual review. Never change the Vercel or Render settings here.
 - The worker requests GitHub's expected-head branch update, then stops until
   fresh evidence arrives. It never force-pushes. After a verified merge it
-  immediately considers the next approved candidate. Each write is preceded by
+  immediately considers the next approved candidate. Older PRs may report an
+  ancestor base snapshot and have successful two-shard CI. Verified ancestry
+  and the complete unchanged delta allow an expected-head refresh, but a merge
+  always requires the current six-shard workflow on the exact current base
+  and head. Each write is preceded by
   fresh PR, approval, main and ruleset reads. The server still enforces all
   protections and the expected head. Failed/conflicting candidates are skipped
   rather than repeatedly rerun; repair and reapprove or rerun explicitly.

@@ -161,7 +161,7 @@ async function approvals(api) {
   throw Error("Queue ledger exceeds pagination bound; archive manually");
 }
 
-async function checks(api, pr, repo, base) {
+async function checks(api, pr, repo, base, allowLegacyRefresh = false) {
   const definitions=[
     ["ip-ban-security-checks.yml",["backend-security","frontend-security","security-checks"]],
     ["browser-e2e.yml",["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"]]
@@ -173,7 +173,14 @@ async function checks(api, pr, repo, base) {
     if (run.conclusion!=="success") return "failed";
     if (!Number.isSafeInteger(run.id)) throw Error("Invalid workflow run ID");
     const jobs=await api("actions/runs/"+run.id+"/jobs?filter=latest&per_page=100");
-    return jobGate(run,jobs,names);
+    const current = jobGate(run,jobs,names);
+    // Pre-six-shard branches may be refreshed if their old required suites
+    // succeeded. Never use a legacy result to authorize a merge.
+    if (current === "failed" && allowLegacyRefresh && !base &&
+        file === "browser-e2e.yml") {
+      return jobGate(run,jobs,["authenticated / browser-shard","guest-and-chaos / browser-shard","browser-journeys"]);
+    }
+    return current;
   }));
   return result.includes("failed") ? "failed" : result.every(x=>x==="success") ? "success" : "pending";
 }
@@ -212,13 +219,20 @@ async function tick(api, repo, apply, log) {
   for (const request of requests) {
     const pr=await api("pulls/"+request.n);
     if (!eligible(pr,request.n,repo)) {log("#"+request.n+" not eligible or already closed");continue;}
-    if (pr.base.sha!==main) {log("Base changed; retry on next event");return "waiting";}
+    // PR metadata may retain an older base snapshot. The live main ref is
+    // authoritative. Accept only a verified ancestor, not a divergent base.
+    if (pr.base.sha!==main) {
+      const reportedBase=await read("compare/"+main+"..."+pr.base.sha+"?per_page=1");
+      if (reportedBase.merge_base_commit?.sha!==pr.base.sha) {
+        log("#"+request.n+" reported base is not an ancestor of current main; skipped");continue;
+      }
+    }
     if (pr.mergeable===null) {log("#"+request.n+" mergeability computing");return "waiting";}
     if (!pr.mergeable) {log("#"+request.n+" conflict; skipped");continue;}
     const proof=await exactProof(read,main,pr.head.sha,request.sha);
     if (proof.blocked) {log("#"+request.n+" "+proof.blocked);continue;}
     if (request.ciOnly&&!previewExempt(pr,request,proof.changes)) {log("#"+request.n+" preview exemption not permitted");continue;}
-    const gate=await checks(api,pr,repo,proof.behind?null:main);
+    const gate=await checks(api,pr,repo,proof.behind?null:main,proof.behind>0);
     if (gate==="failed") {log("#"+request.n+" failed CI; fix and reapprove or rerun");continue;}
     let action="sync";
     if (!proof.behind) {
@@ -234,7 +248,8 @@ async function tick(api, repo, apply, log) {
     if (!apply) {log("Dry run: would "+action+" #"+request.n+" at "+pr.head.sha);return action;}
     // Re-read every authority immediately before the only possible write.
     const [fresh,base,latest,latestRules]=await Promise.all([api("pulls/"+request.n),api("git/ref/heads/main"),approvals(api),api("rulesets/28539155")]);
-    if (!eligible(fresh,request.n,repo)||fresh.mergeable!==true||fresh.head.sha!==pr.head.sha||fresh.base.sha!==main||
+    if (!eligible(fresh,request.n,repo)||fresh.mergeable!==true||fresh.head.sha!==pr.head.sha||
+        (fresh.base.sha!==main&&fresh.base.sha!==pr.base.sha)||
         base.object?.sha!==main||!verifyRules(latestRules)||!latest.some(x=>JSON.stringify(x)===JSON.stringify(request))) {
       log("Candidate, approval or base changed; no write");return "waiting";
     }
