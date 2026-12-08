@@ -707,11 +707,11 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     const {createAccountGrantStore}=require("../mcp/accountGrantStore");
     const {createMongoApprovalStore,createMutationApprovalGate}=require("../mcp/mutationApproval");
     let grantClock=Date.now();
-    const clientId="https://chatgpt.com/oauth/client.json",subject="synthetic-external-alice";
+    const clientId="https://chatgpt.com/oauth/client.json",externalSubject="synthetic-external-alice";
     const grantStore=createAccountGrantStore(mongoose.connection.db.collection("mcp_test_grants"),{issuer,resource,clientIds:[clientId],clock:()=>grantClock});
     await grantStore.ensureIndexes();
-    const request={issuer,resource,subject,clientId};
-    const consent={uid:alice,subject,clientId,scopes:["studyos:tasks:write"],expiresAt:grantClock+600000};
+    const request={issuer,resource,subject:externalSubject,clientId};
+    const consent={uid:alice,subject:externalSubject,clientId,scopes:["studyos:tasks:write"],expiresAt:grantClock+600000};
     assert.equal(await grantStore.lookupGrant(request),null);
     const grant=await grantStore.linkFromConsent(consent);
     assert.equal((await grantStore.lookupGrant(request)).uid,alice);
@@ -721,7 +721,7 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     const approvals=createMongoApprovalStore(mongoose.connection.db.collection("mcp_test_approvals"));
     await approvals.ensureIndexes();
     const gate=createMutationApprovalGate({store:approvals,clock:()=>grantClock,verifyBrowserUser:async req=>req==="alice-session"?alice:req==="bob-session"?bob:null});
-    const op={principal:{uid:alice,grantId:grant.id,issuer,audience:resource,subject,clientId,authorizedAt:grant.authorizedAt},tool:"create_task",args:{title:"Synthetic approval"}};
+    const op={principal:{uid:alice,grantId:grant.id,issuer,audience:resource,subject:externalSubject,clientId,authorizedAt:grant.authorizedAt},tool:"create_task",args:{title:"Synthetic approval"}};
     const initial=await Promise.all(Array.from({length:6},()=>gate.confirmMutation(op)));
     assert.ok(initial.every(x=>x===false));
     assert.equal((await gate.listPending("alice-session")).length,1);
