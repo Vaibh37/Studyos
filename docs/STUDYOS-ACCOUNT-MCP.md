@@ -1,0 +1,20 @@
+# StudyOS account MCP — disabled integration candidate
+
+This branch adds 25 explicit tools for the signed-in workspace: dashboard counts, tasks, subjects, note summaries and chunked note reading, calendar events, flashcards, focus history, progress, visit streaks, and saving validated exam plans. Create and edit operations use the same named domain handlers as the existing Firebase-protected routes. Task edits also accept an optional revision precondition.
+
+No arbitrary API proxy, database filters, caller-supplied owner IDs, service credentials, account tokens in tool arguments, private group chats, destructive deletion, or focus-session fabrication are exposed.
+
+## Security boundary
+
+The existing anonymous StudyOS Connect endpoint remains unchanged. The account code is intentionally **not mounted** on the live Express app. The public tool list does not expose these tools.
+
+`createAccountToolRunner` is an internal capability boundary. A future authenticated transport must inject a real access-token verifier, active Firebase account/revocation check, and trusted write confirmation. The runner validates exact issuer, audience, expiry and per-tool scope on every call, derives ownership solely from the verified principal, validates strict input schemas and bounds responses. Missing confirmation denies writes by default. Test doubles are not production authorization. Existing Firebase ID-token/App Check HTTP middleware is unchanged.
+
+Before enabling account access:
+
+1. Configure a reviewed OAuth 2.1 issuer and Firebase account-linking consent, PKCE S256, exact callback/client allowlists, resource binding, expiring scoped tokens, revocation and disconnect. Never accept a Firebase ID token as an MCP access token or infer a Firebase UID from an arbitrary external token.
+2. Add protected-resource and authorization metadata, standards-compliant challenges, per-grant and per-account rate limits (including the existing exam-plan write budget), and an authenticated official MCP SDK transport. Keep public and authenticated endpoints separated until mixed-auth setup is reviewed.
+3. Implement trusted confirmation bound to the exact user and operation; a model-supplied boolean is not permission. Do not expose account reset, deletion, admin, leaderboard manipulation, fabricated focus sessions, or private messages. Subject renaming and social operations need separate cascade/membership review.
+4. Require current security and browser checks, two-user disposable database/Firebase emulator tests and independent authorization/data-ownership review. Verify actual ChatGPT login, read, explicit write, expiry, revocation and disconnect with synthetic accounts before connecting real accounts.
+
+This is staged account functionality, not a claim of deployed OAuth or connected account access. See [OpenAI plugin OAuth](https://developers.openai.com/plugins/build/auth).

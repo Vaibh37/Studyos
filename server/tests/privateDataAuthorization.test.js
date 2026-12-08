@@ -655,6 +655,54 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.deepEqual(refreshes, [alice], "Only successful session deletion refreshes desk progress");
     assert.equal(await Note.exists({ _id: bobNote.body._id, userId: bob }) !== null, true);
 
+    // The MCP capability adapter uses the same real production domain handlers.
+    // Exercise only this isolated database with synthetic account identities.
+    const {createAccountToolRunner,scopes}=require("../mcp/accountTools");
+    const {loadAccountData}=require("../mcp/accountData");
+    const resource="https://mcp.example.test/mcp",issuer="https://auth.example.test";
+    const tokenA="synthetic-alice-mcp-token",tokenB="synthetic-bob-mcp-token";
+    const runner=createAccountToolRunner({
+      issuer,resource,metadataUrl:"https://mcp.example.test/.well-known/oauth-protected-resource",
+      verifyAccessToken:async token=>[tokenA,tokenB].includes(token)?{uid:token===tokenA?alice:bob,issuer,audience:resource,expiresAt:Date.now()+60_000,scopes}:null,
+      verifyActiveAccount:async()=>true,confirmMutation:async()=>true, // Synthetic fixture ONLY.
+      data:loadAccountData()
+    });
+    const mcp=(token,name,args={})=>runner(name,args,token);
+    const subject=await mcp(tokenA,"create_subject",{name:"MCP synthetic subject"});
+    assert.equal(subject.structuredContent.saved,true);
+    const ownedSubject=String(subject.structuredContent.item._id);
+    const task=await mcp(tokenA,"create_task",{title:"MCP synthetic task",subjectId:ownedSubject,dueDate:"2028-01-01"});
+    assert.equal(task.structuredContent.saved,true);
+    const mcpTaskId=String(task.structuredContent.item._id);
+    assert.equal((await mcp(tokenB,"get_task",{id:mcpTaskId})).structuredContent.status,404);
+    assert.equal((await mcp(tokenB,"update_task",{id:mcpTaskId,expectedRevision:0,title:"Denied"})).structuredContent.status,404);
+    assert.equal((await mcp(tokenB,"create_task",{title:"Denied",subjectId:ownedSubject})).structuredContent.status,404);
+    assert.equal((await mcp(tokenA,"update_task",{id:mcpTaskId,expectedRevision:0,title:"MCP renamed task"})).structuredContent.saved,true);
+    assert.equal((await mcp(tokenA,"update_task",{id:mcpTaskId,expectedRevision:0,title:"Stale"})).structuredContent.status,409);
+    const mine=(await mcp(tokenA,"get_task",{id:mcpTaskId})).structuredContent;
+    assert.equal(mine.title,"MCP renamed task");assert.equal(mine.userId,undefined);
+    const payload={title:"MCP fixture",content:"private ".repeat(800),operationId:"0123456789abcdef0123456789abcdef"};
+    const mcpNote=await mcp(tokenA,"create_note",payload);
+    assert.equal(mcpNote.structuredContent.saved,true);
+    const mcpNoteId=String(mcpNote.structuredContent.item._id);
+    assert.equal((await mcp(tokenA,"create_note",payload)).structuredContent.existing,true);
+    assert.equal((await mcp(tokenA,"create_note",{...payload,content:"conflict"})).structuredContent.status,409);
+    assert.equal((await mcp(tokenB,"get_note",{id:mcpNoteId})).structuredContent.status,404);
+    const chunk=(await mcp(tokenA,"get_note",{id:mcpNoteId})).structuredContent;
+    assert.equal(chunk.content.length,4000);assert.equal(chunk.nextOffset,4000);
+    const notePage=(await mcp(tokenA,"list_notes",{limit:1})).structuredContent;
+    assert.equal(notePage.items.length,1);assert.equal(notePage.items[0].content,undefined);
+    const deckMcp=await mcp(tokenA,"create_flashcard_deck",{deckId:"mcp-fixture",name:"MCP cards",cards:[{id:"one",front:"A",back:"B"}]});
+    assert.equal(deckMcp.structuredContent.saved,true);
+    assert.equal((await mcp(tokenB,"list_flashcards",{deckId:"mcp-fixture"})).structuredContent.status,404);
+    assert.equal((await mcp(tokenA,"review_flashcard",{deckId:"mcp-fixture",cardId:"one",revision:0,rating:"good"})).structuredContent.saved,true);
+    assert.equal((await mcp(tokenA,"review_flashcard",{deckId:"mcp-fixture",cardId:"one",revision:0,rating:"easy"})).structuredContent.status,409);
+    assert.equal((await mcp(tokenA,"list_flashcards",{deckId:"mcp-fixture"})).structuredContent.cards[0].reviews,1);
+    const progress=(await mcp(tokenA,"get_study_progress",{from:"2026-12-01",to:"2026-12-31"})).structuredContent;
+    assert.equal(typeof progress.recordedSeconds,"number");
+    assert.equal((await mcp("invalid-token-fixture","get_workspace_overview")).structuredContent.status,401);
+
+
   } finally {
     server.closeAllConnections();
     if (server.listening) await new Promise(resolve => server.close(resolve));

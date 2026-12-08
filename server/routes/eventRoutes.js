@@ -102,9 +102,7 @@ router.get(
 // CREATE EVENT
 // =========================================================
 
-router.post(
-  "/",
-  async (req, res) => {
+const createEvent = async (req, res) => {
     try {
       const {
         title,
@@ -165,16 +163,14 @@ router.post(
           "Failed to create event",
       });
     }
-  }
-);
+};
+router.post("/", createEvent);
 
 // =========================================================
 // UPDATE EVENT
 // =========================================================
 
-router.put(
-  "/:id",
-  async (req, res) => {
+const updateEvent = async (req, res) => {
     try {
       const { id } =
         req.params;
@@ -245,8 +241,8 @@ router.put(
           "Failed to update event",
       });
     }
-  }
-);
+};
+router.put("/:id", updateEvent);
 
 // =========================================================
 // DELETE EVENT
@@ -305,3 +301,6 @@ router.delete(
 );
 
 module.exports = router;
+
+// Internal domain handlers. The public router retains Firebase authentication.
+module.exports.accountMcpHandlers = Object.freeze({ createEvent, updateEvent });
