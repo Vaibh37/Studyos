@@ -2,22 +2,12 @@ import { auth } from "../firebase";
 import { OFFLINE_KEY, offlineMarker, offlineEnabled, emitOfflineChange } from "./offlinePreference";
 import { OFFLINE_PATHS, NOTE_PATH, SUMMARY_PATH, viewList, queueNote, commitNote, markConflict, reconcileNote, limitVault, sameFields, fieldsOf } from "./offlineCore.mjs";
 
-const DB = "studyos-offline-v1", STORE = "workspace", KEY = "active", LOCK = "studyos-offline-workspace";
+import { createOfflineDatabaseOpener, OFFLINE_STORE as STORE } from "./offlineDatabase.js";
+
+const KEY = "active", LOCK = "studyos-offline-workspace";
 const now = () => new Date().toISOString();
 const changed = () => { emitOfflineChange(); window.dispatchEvent(new Event("studyos-offline-synced")); };
-let database;
-function openDb() {
-  return database ||= new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => { db.close(); database = null; };
-      resolve(db);
-    };
-    request.onerror = () => reject(request.error);
-  }).catch(error => { database = null; throw error; });
-}
+const openDb = createOfflineDatabaseOpener();
 const sameMarker = (a,b) => a?.owner === b?.owner && a?.generation === b?.generation;
 function assertUser(user, marker) {
   if (!user || auth.currentUser !== user || (marker && (!offlineEnabled(user) || !sameMarker(marker, offlineMarker()))))
