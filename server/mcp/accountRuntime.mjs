@@ -38,11 +38,17 @@ export function createAccountMcpDiscoveryRuntime(env) {
   const transport = createReadOnlyAccountTransport({
     issuer,
     resource,
-    run: () => ({
-      isError: true,
-      content: [{ type: "text", text: "StudyOS account access is disabled." }],
-      structuredContent: { status: 503 },
-    }),
+    run: (name, _args, bearer) => {
+      if (!bearer) {
+        const tool = accountTools.toolDefinitions.find(definition => definition.name === name);
+        return accountTools.accountOAuthChallenge(401, tool.securitySchemes[0].scopes[0], transport.metadataUrl);
+      }
+      return {
+        isError: true,
+        content: [{ type: "text", text: "StudyOS account access is disabled." }],
+        structuredContent: { status: 503 },
+      };
+    },
   });
   return Object.freeze({ resource, transport, close: () => transport.close() });
 }
