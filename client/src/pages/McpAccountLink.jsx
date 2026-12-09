@@ -23,6 +23,8 @@ export default function McpAccountLink(){
   const [busy,setBusy]=useState(false);
   const [confirmed,setConfirmed]=useState(false);
   const [allowTaskWrites,setAllowTaskWrites]=useState(false);
+  const [allowWorkspaceReads,setAllowWorkspaceReads]=useState(false);
+  const [allowWorkspaceWrites,setAllowWorkspaceWrites]=useState(false);
   const [pendingWrites,setPendingWrites]=useState(null);
   const [directTaskWrites,setDirectTaskWrites]=useState(false);
   const owner=useRef(null);
@@ -34,7 +36,7 @@ export default function McpAccountLink(){
   useEffect(()=>{
     owner.current=uid;
     setReview(null);setConfirmed(false);setConnections([]);setLoaded(false);setMessage("");
-    setAllowTaskWrites(false);setPendingWrites(null);setDirectTaskWrites(false);
+    setAllowTaskWrites(false);setAllowWorkspaceReads(false);setAllowWorkspaceWrites(false);setPendingWrites(null);setDirectTaskWrites(false);
     return ()=>{owner.current=null;};
   },[uid]);
   async function perform(fn){
@@ -63,14 +65,16 @@ export default function McpAccountLink(){
   const finish=()=>perform(async()=>{
     const r=await api("complete",{code:callback.code,state:callback.state});
     if(owner.current!==uid||auth.currentUser?.uid!==uid)return;
-    setCallback({});setReview(r);setConfirmed(false);setAllowTaskWrites(false);
+    setCallback({});setReview(r);setConfirmed(false);setAllowTaskWrites(false);setAllowWorkspaceReads(false);setAllowWorkspaceWrites(false);
   });
   const approve=()=>perform(async()=>{
     if(!confirmed||!review)return;
-    await api("approve",{approvalId:review.approvalId,confirmed:true,...(allowTaskWrites?{allowTaskWrites:true}:{})});
+    await api("approve",{approvalId:review.approvalId,confirmed:true,...(allowTaskWrites?{allowTaskWrites:true}:{}),
+      ...(allowWorkspaceReads?{allowWorkspaceReads:true}:{}),...(allowWorkspaceWrites?{allowWorkspaceWrites:true}:{})});
     if(owner.current!==uid||auth.currentUser?.uid!==uid)return;
     setReview(null);setConfirmed(false);setAllowTaskWrites(false);await status();
-    setMessage(allowTaskWrites?(review.directTaskWrites?"Account linked with task creation and editing.":"Account linked with approval for individual task changes."):"Read-only account linked. You can now connect the approved ChatGPT plugin.");
+    setMessage(allowWorkspaceReads||allowWorkspaceWrites?"Account linked with the selected workspace permissions.":
+      allowTaskWrites?(review.directTaskWrites?"Account linked with task creation and editing.":"Account linked with approval for individual task changes."):"Read-only account linked. You can now connect the approved ChatGPT plugin.");
   });
   const disconnect=id=>perform(async()=>{
     await api("disconnect",{grantId:id});
@@ -103,13 +107,20 @@ export default function McpAccountLink(){
         {review.keepLinked&&<p>This connection stays active until you disconnect it.</p>}
         <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> I approve this account connection and these read permissions.</label>
         {review.taskWritesAvailable&&<div><label><input type="checkbox" checked={allowTaskWrites} disabled={busy} onChange={e=>setAllowTaskWrites(e.target.checked)}/> {review.directTaskWrites?"Allow ChatGPT to create and edit tasks I request.":"Allow ChatGPT to propose task creation and edits. Approve each change in StudyOS before it is saved."}</label></div>}
+        {review.workspaceAccessAvailable&&<>
+          <div><label><input type="checkbox" checked={allowWorkspaceReads} disabled={busy} onChange={e=>setAllowWorkspaceReads(e.target.checked)}/> Allow ChatGPT to read my subjects, note contents, calendar events, flashcards, study sessions and progress.</label></div>
+          <div><label><input type="checkbox" checked={allowWorkspaceWrites} disabled={busy} onChange={e=>setAllowWorkspaceWrites(e.target.checked)}/> Allow ChatGPT to save the subjects, notes, calendar events, flashcard changes, ratings and exam plans I request.</label></div>
+        </>}
         <div><button type="button" disabled={busy||!confirmed} onClick={approve}>Approve connection</button> <button type="button" disabled={busy} onClick={()=>{setReview(null);setConfirmed(false);}}>Cancel</button></div>
       </section>}
       <section aria-label="Active connections">
         <h2>Connections</h2>
         <button type="button" disabled={busy} onClick={()=>perform(status)}>Check connections</button>
         {loaded&&connections.length===0&&<p>No active connections.</p>}
-        {connections.map(c=><div key={c.id}><p>{c.scopes?.includes("studyos:tasks:write")?(directTaskWrites?"Read and task-write access":"Read access and approved task changes"):"Read-only access"} {c.expiresAt===null?"until you disconnect":`until ${new Date(c.expiresAt).toLocaleString()}`}</p><button type="button" disabled={busy} onClick={()=>disconnect(c.id)}>Disconnect</button></div>)}
+        {connections.map(c=><div key={c.id}><p>{c.scopes?.includes("studyos:tasks:write")?(directTaskWrites?"Read and task-write access":"Read access and approved task changes"):"Read access"} {c.expiresAt===null?"until you disconnect":`until ${new Date(c.expiresAt).toLocaleString()}`}</p>
+          {c.scopes?.includes("studyos:workspace:read")&&<p>Includes subjects, notes, calendar, flashcards and progress reads.</p>}
+          {c.scopes?.includes("studyos:workspace:write")&&<p>Includes the workspace changes you request.</p>}
+          <button type="button" disabled={busy} onClick={()=>disconnect(c.id)}>Disconnect</button></div>)}
       </section>
       {hasTaskWrites&&!directTaskWrites&&<section aria-label="Pending task changes">
         <h2>Pending task changes</h2>

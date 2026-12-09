@@ -46,8 +46,10 @@ export function readAccountMcpConfig(env){
   const taskWrites=env.STUDYOS_MCP_TASK_WRITES_ENABLED==="true";
   const keepOwnerLinked=env.STUDYOS_MCP_KEEP_OWNER_LINKED==="true";
   const directOwnerTaskWrites=env.STUDYOS_MCP_DIRECT_OWNER_TASK_WRITES==="true";
+  const workspaceAccess=env.STUDYOS_MCP_OWNER_WORKSPACE_ACCESS==="true";
   if(keepOwnerLinked&&!ownerUid)throw Error("Persistent MCP access requires an owner rollout");
   if(directOwnerTaskWrites&&(!ownerUid||!taskWrites))throw Error("Direct task writes require an enabled owner rollout");
+  if(workspaceAccess&&!directOwnerTaskWrites)throw Error("Workspace access requires the pinned direct-write owner rollout");
   if(taskWrites&&!ownerUid&&!testUids)throw Error("MCP task writes require a restricted rollout");
   if (ownerUid !== undefined || ownerSubject !== undefined) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerUid ?? "") ||
@@ -56,7 +58,7 @@ export function readAccountMcpConfig(env){
     }
     // Retain synthetic settings across deployments so older releases remain
     // restricted to the isolated database if Render rolls back this version.
-    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject,taskWrites,keepOwnerLinked,directOwnerTaskWrites});
+    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject,taskWrites,keepOwnerLinked,directOwnerTaskWrites,workspaceAccess});
   }
   return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,taskWrites,
     testUids: testUids ? Object.freeze(testUids) : undefined});
@@ -108,7 +110,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       !(topology.setName || topology.msg === "isdbgrid")) {
     throw Error("Account MCP requires MongoDB transactions");
   }
-  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject,taskWrites,keepOwnerLinked,directOwnerTaskWrites}=config;
+  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject,taskWrites,keepOwnerLinked,directOwnerTaskWrites,workspaceAccess}=config;
   const allowed = new Set(testUids);
   const allowsUser = uid => ownerUid ? uid === ownerUid : !testUids || allowed.has(uid);
   if (testUids) {
@@ -128,7 +130,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const authorization=createAccountAuthorization({
     issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
     revocationPolicy:"auth0-read-only-grant",lookupGrant:q=>grantStore.lookupGrant(q),
-    allowedSubject:ownerSubject,taskWrites,keyResolver,persistentOwner,
+    allowedSubject:ownerSubject,taskWrites,keyResolver,persistentOwner,workspaceAccess,
     getFirebaseUser:uid=>allowsUser(uid)?firebaseAuth.getUser(uid):null,clock
   });
   const account=data??accountData.loadAccountData(),budget=createAccountBudget(clock,20);
@@ -154,15 +156,17 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
     };
     executeMutation=async operation=>{
       const {principal,tool,args}=operation;
-      if(!["create_task","update_task"].includes(tool))return {status:403,data:{}};
+      const scope=["create_task","update_task"].includes(tool)?"studyos:tasks:write":
+        workspaceAccess&&accountTools.workspaceToolScope(tool)===accountTools.workspaceWriteScope?accountTools.workspaceWriteScope:null;
+      if(!scope)return {status:403,data:{}};
       if(!writeBudget(principal.uid))return {status:429,data:{}};
       return withTransaction(async session=>{
         if(!await authorization.verifyActiveAccount(principal))return {status:403,data:{}};
-        if(!await grantStore.lockTaskWrite(principal,session))return {status:403,data:{}};
+        if(!await grantStore.lockWrite(principal,session,scope))return {status:403,data:{}};
         const save=()=>account.write(tool,args,principal.uid,session);
         if(directOwnerTaskWrites){
           if(principal.uid!==ownerUid||principal.subject!==ownerSubject)return {status:403,data:{}};
-          return gate.executeTaskOnce(operation,session,save);
+          return gate.executeOnce(operation,session,save);
         }
         if(!await gate.confirmMutation(operation,session))return null;
         return save();
@@ -172,7 +176,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const metadataUrl=new URL(resource).origin+"/.well-known/oauth-protected-resource/mcp/account";
   const run=accountTools.createAccountToolRunner({
     issuer,resource,metadataUrl,accountLinkUrl:redirectUri,now:clock,
-    executeMutation,
+    executeMutation,workspaceAccess,
     verifyAccessToken: token => authorization.resolveAccessToken(token, accountTools.accountLinkRequired),
     verifyActiveAccount: authorization.verifyActiveAccount,
     data:{
@@ -183,10 +187,10 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       async write(){return {status:403,data:{}};}
     }
   });
-  const transport=createAccountTransport({issuer,resource,run,taskWrites});
+  const transport=createAccountTransport({issuer,resource,run,taskWrites,workspaceAccess});
   const linkRouter=createAccountLinkRouter({
     issuer,redirectUri,linkClientId,mcpClientId,store:consentStore,grantStore,appIds:[appId],clock,
-    allowedSubject:ownerSubject,connection,taskWrites,mutationApprovalForSession,persistentOwner,directOwnerTaskWrites,
+    allowedSubject:ownerSubject,connection,taskWrites,mutationApprovalForSession,persistentOwner,directOwnerTaskWrites,workspaceAccess,
     // Consume approval and change the grant together. A disconnect must
     // not leave a consumed approval free to create a grant after it returns.
     withLinkTransaction:withTransaction,

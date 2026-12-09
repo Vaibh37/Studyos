@@ -198,11 +198,11 @@ const saveExamPlan = async (req, res) => {
       if (typeof subjectId !== "string" || !mongoose.isObjectIdOrHexString(subjectId)) {
         return res.status(400).json({ message: "Invalid subject ID." });
       }
-      subject = await Subject.findOne({ _id: subjectId, userId: uid });
+      subject = await Subject.findOne({ _id: subjectId, userId: uid }).session(req.mcpSession ?? null);
       if (!subject) return res.status(404).json({ message: "Subject not found." });
     }
     const ids = items.map(row => examTaskId(uid, row.examPlan.planId, row.examPlan.item));
-    const existing = await Task.find({ _id: { $in: ids }, userId: uid }).lean();
+    const existing = await Task.find({ _id: { $in: ids }, userId: uid }).session(req.mcpSession ?? null).lean();
     const byId = new Map(existing.map(row => [String(row._id), row]));
     // Reject reuse of a plan item key for different content.
     for (let i = 0; i < items.length; i++) {
@@ -223,13 +223,13 @@ const saveExamPlan = async (req, res) => {
           } },
           upsert: true, timestamps: false,
         },
-      })), { ordered: false });
+      })), { ordered: false, session: req.mcpSession });
     } catch (error) {
       // Concurrent identical retries can race on the primary key. Verify
       // the committed result below; any missing item still requires retry.
-      if (error.code !== 11000) throw error;
+      if (req.mcpSession || error.code !== 11000) throw error;
     }
-    const tasks = await Task.find({ _id: { $in: ids }, userId: uid }).lean();
+    const tasks = await Task.find({ _id: { $in: ids }, userId: uid }).session(req.mcpSession ?? null).lean();
     const committed = new Map(tasks.map(row => [String(row._id), row]));
     if (tasks.length !== items.length || items.some((row,i) =>
       Object.keys(row.examPlan).some(k => committed.get(ids[i])?.examPlan?.[k] !== row.examPlan[k]))) {
@@ -237,6 +237,7 @@ const saveExamPlan = async (req, res) => {
     }
     return res.status(201).json({ tasks });
   } catch (error) {
+    if (req.mcpSession) throw error;
     logError("EXAM PLAN CREATE ERROR:", error);
     return res.status(500).json({ message: "Could not confirm plan save. Retry the same plan." });
   }

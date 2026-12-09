@@ -143,3 +143,87 @@ test("signed task writes require exact browser approval and commit once on isola
     await deleteApp(fixtureFirebaseApp);
   }
 });
+
+test("pinned workspace tools use scoped production handlers in an isolated database",async()=>{
+  assert.equal(process.env.STUDYOS_MCP_TEST_MONGO_URI,mongoUri,"Use a disposable local replica set");
+  const connection=(await mongoose.connect(mongoUri)).connection;
+  const firebaseApp=initializeApp({projectId:"demo-studyos-workspace"});
+  const keys=await generateKeyPair("RS256");
+  const issued=Math.floor(Date.now()/1000)-1;
+  let now=Date.now(),runtime;
+  const subject="auth0|workspace-owner";
+  const read="studyos:workspace:read",write="studyos:workspace:write";
+  const clientIds=[clientId];
+  const clock=()=>now;
+  try{
+    const grantStore=grants.createAccountGrantStore(connection.db.collection(grants.accountGrantCollection),
+      {issuer,resource,clientIds,clock:()=>issued*1000-5000});
+    await grantStore.ensureIndexes();
+    const grant=await grantStore.linkFromConsent({uid:alice,subject,clientId,scopes:[read,write],expiresAt:now+600000});
+    const auth=scope=>new SignJWT({iss:issuer,aud:resource,sub:subject,client_id:clientId,scope,
+      iat:issued,exp:issued+580,jti:"workspace-fixture"}).setProtectedHeader({alg:"RS256",typ:"at+jwt"}).sign(keys.privateKey);
+    const token=await auth(read+" "+write),readToken=await auth(read);
+    runtime=await createAccountMcpRuntime({clock,db:connection.db,mongoClient:connection.getClient(),keyResolver:async()=>keys.publicKey,
+      env:{STUDYOS_MCP_READ_ONLY_ENABLED:"true",STUDYOS_MCP_TASK_WRITES_ENABLED:"true",STUDYOS_MCP_DIRECT_OWNER_TASK_WRITES:"true",
+        STUDYOS_MCP_OWNER_WORKSPACE_ACCESS:"true",STUDYOS_MCP_OWNER_FIREBASE_UID:alice,STUDYOS_MCP_OWNER_AUTH0_SUBJECT:subject,
+        STUDYOS_MCP_ISSUER:issuer,STUDYOS_MCP_RESOURCE:resource,STUDYOS_MCP_CHATGPT_CLIENT_ID:clientId,
+        STUDYOS_MCP_LINK_CLIENT_ID:"fixture-link",STUDYOS_MCP_LINK_REDIRECT_URI:origin+"/mcp-link",STUDYOS_MCP_WEB_APP_ID:"fixture-app",FRONTEND_URL:origin},
+      firebaseAuth:{getUser:async uid=>({uid,disabled:false}),verifyIdToken:async()=>null},verifyAppCheckToken:async()=>null,
+    });
+    const rpc=async(method,params={},access=token)=>{
+      const response=await runtime.transport.fetch(new Request(resource,{method:"POST",headers:{authorization:"Bearer "+access,
+        "content-type":"application/json",accept:"application/json, text/event-stream"},
+        body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}));
+      const raw=await response.text();
+      return JSON.parse(raw.split("\n").find(line=>line.startsWith("data: "))?.slice(6)??raw).result;
+    };
+    const call=async(name,args={},access=token)=>(await rpc("tools/call",{name,arguments:args},access)).structuredContent;
+    const catalog=(await rpc("tools/list")).tools;
+    assert.equal(catalog.length,25);
+    assert.equal(catalog.some(tool=>/^delete_|^reset_/.test(tool.name)),false);
+    assert.deepEqual(catalog.find(tool=>tool.name==="get_note")._meta.securitySchemes[0].scopes,[read]);
+    assert.deepEqual(catalog.find(tool=>tool.name==="create_note")._meta.securitySchemes[0].scopes,[write]);
+    assert.equal((await call("create_subject",{name:"Fixture subject"},readToken)).status,403);
+    const created=await call("create_subject",{name:"Fixture subject"});
+    assert.equal(created.item.name,"Fixture subject");
+    assert.equal((await call("list_subjects")).items.length,1);
+    const note=await call("create_note",{title:"Fixture note",content:"Initial text",subjectId:created.item._id,operationId:"f".repeat(32)});
+    assert.equal((await call("update_note",{id:note.item._id,expectedRevision:0,content:"Edited text"})).saved,true);
+    assert.equal((await call("get_note",{id:note.item._id})).content,"Edited text");
+    assert.equal((await call("list_notes")).items.length,1);
+    const eventArgs={title:"Fixture meeting",date:"2026-12-10",type:"study"};
+    const outcomes=await Promise.all([call("create_calendar_event",eventArgs),call("create_calendar_event",eventArgs)]);
+    assert.equal(outcomes.filter(result=>result.replayed).length,1);
+    const event=outcomes.find(result=>result.item).item;
+    assert.equal((await call("update_calendar_event",{id:event._id,expectedRevision:event.revision,date:"2026-12-11"})).saved,true);
+    assert.equal((await call("list_calendar_events",{from:"2026-12-11",to:"2026-12-11"})).items.length,1);
+    now+=61000;
+    const deck=await call("create_flashcard_deck",{deckId:"workspace-deck",name:"Workspace deck",cards:[{id:"one",front:"One",back:"First"}]});
+    assert.equal(deck.saved,true);
+    const added=await call("add_flashcards",{deckId:deck.deckId,revision:deck.revision,cards:[{id:"two",front:"Two",back:"Second"}]});
+    const edited=await call("edit_flashcard",{deckId:deck.deckId,revision:added.revision,cardId:"two",card:{front:"Two",back:"New text"}});
+    const renamed=await call("rename_flashcard_deck",{deckId:deck.deckId,revision:edited.revision,name:"Renamed deck"});
+    const reviewed=await call("review_flashcard",{deckId:deck.deckId,revision:renamed.revision,cardId:"one",rating:"good"});
+    assert.equal(reviewed.saved,true);
+    assert.equal((await call("list_flashcards",{deckId:deck.deckId})).cards[1].back,"New text");
+    assert.equal((await call("list_flashcard_decks")).items[0].name,"Renamed deck");
+    assert.deepEqual((await call("list_study_sessions")).items,[]);
+    assert.equal((await call("get_study_progress",{from:"2026-12-10",to:"2026-12-11"})).sessions,0);
+    assert.equal((await call("get_visit_streak")).count,0);
+    const examPlan={planId:"workspace-fixture-plan",name:"Fixture exam",examDate:"2026-12-15",dailyMinutes:60,topic:0,minutes:30};
+    const plan=await call("save_exam_plan",{items:[
+      {title:"Learn fixture",dueDate:"2026-12-10",examPlan:{...examPlan,item:0,kind:"learn"}},
+      {title:"Review fixture",dueDate:"2026-12-11",examPlan:{...examPlan,item:1,kind:"review",minutes:10}},
+    ]});
+    assert.equal(plan.tasks.length,2);
+    const other=await data.loadAccountData().write("create_calendar_event",{title:"Second account",date:"2026-12-11"},bob);
+    assert.equal((await call("update_calendar_event",{id:String(other.data.item._id),expectedRevision:0,title:"Cross-account edit"})).status,404);
+    assert.equal(await grantStore.disconnect(alice,grant.id),true);
+    assert.equal((await call("list_notes")).status,403);
+  }finally{
+    await runtime?.close();
+    await connection.dropDatabase();
+    await mongoose.disconnect();
+    await deleteApp(firebaseApp);
+  }
+});

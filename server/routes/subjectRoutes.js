@@ -75,7 +75,7 @@ const createSubject = async (req, res) => {
     }
 
     const subject =
-      await Subject.create({
+      await new Subject({
         userId:
           req.user.uid,
 
@@ -100,12 +100,13 @@ const createSubject = async (req, res) => {
           color.trim()
             ? color.trim()
             : "#6366f1",
-      });
+      }).save({ session: req.mcpSession ?? null });
 
     res.status(201).json(
       subject
     );
   } catch (error) {
+    if (req.mcpSession) throw error;
     logError("CREATE SUBJECT ERROR:", error);
 
     res.status(500).json({

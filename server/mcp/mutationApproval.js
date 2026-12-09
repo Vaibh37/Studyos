@@ -61,10 +61,10 @@ function createMongoApprovalStore(collection) {
     },
     async consumedReceipt({uid,digest},now,session) {
       return collection.findOne({uid,digest,status:"consumed",expiresAt:{$gt:now}},
-        {projection:{_id:0,taskId:1},session});
+        {projection:{_id:0,taskId:1,verified:1},session});
     },
-    async recordTaskReceipt({uid,grantId,digest,tool},taskId,now,session) {
-      await collection.replaceOne({uid,digest},{uid,grantId,digest,tool,taskId,status:"consumed",
+    async recordReceipt({uid,grantId,digest,tool},taskId,now,session) {
+      await collection.replaceOne({uid,digest},{uid,grantId,digest,tool,...(taskId?{taskId}:{}),verified:true,status:"consumed",
         consumedAt:now,expiresAt:new Date(now.getTime()+lifetime)},{upsert:true,session});
     }
   };
@@ -88,18 +88,19 @@ function createMutationApprovalGate({store, verifyBrowserUser, clock=Date.now}) 
     return new Date(value);
   }
   return Object.freeze({
-    async executeTaskOnce(context,session,save) {
+    async executeOnce(context,session,save) {
       // The matching grant is locked in the same transaction as the save.
       const row=operation(context), now=time();
       const previous=await store.consumedReceipt(row,now,session);
-      if(previous)return previous.taskId
-        ? {status:200,data:{saved:true,taskId:previous.taskId,replayed:true}}
+      if(previous)return previous.taskId||previous.verified
+        ? {status:200,data:{saved:true,...(previous.taskId?{taskId:previous.taskId}:{}),replayed:true}}
         : {status:409,data:{}};
       const result=await save();
       if(result.status>=200&&result.status<300){
-        const taskId=String(result.data?.item?._id??"");
-        if(!/^[a-f0-9]{24}$/.test(taskId))throw Error("Task receipt requires a saved task ID");
-        await store.recordTaskReceipt(row,taskId,now,session);
+        if(result.data?.saved!==true)throw Error("Write receipt requires a saved result");
+        const taskId=["create_task","update_task"].includes(context.tool)?String(result.data.item?._id):undefined;
+        if(taskId&&!/^[a-f0-9]{24}$/.test(taskId))throw Error("Invalid saved task ID");
+        await store.recordReceipt(row,taskId,now,session);
       }
       return result;
     },
