@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createReadOnlyAccountTransport} from "./accountTransport.mjs";
+import {createAccountTransport} from "./accountTransport.mjs";
 import accountTools from "../accountTools.js";
 const resource="https://studyos-fixture.example.test/mcp/account";
 const issuer="https://studyos-fixture.us.auth0.com/";
@@ -19,7 +19,7 @@ test("official SDK transport exposes only scoped reads and preserves live runner
     verifyActiveAccount:async()=>active.value,
     data:{async read(name,args,uid){hits.push({name,args,uid});return {status:200,data:{items:[]}};},async write(){throw Error("No writes permitted");}}
   });
-  const transport=createReadOnlyAccountTransport({issuer,resource,run});
+  const transport=createAccountTransport({issuer,resource,run});
   const call=async(method,params={},bearer,extra={})=>{
     const response=await transport.fetch(new Request(resource,{method:"POST",headers:{"content-type":"application/json","accept":"application/json, text/event-stream","mcp-protocol-version":"2025-11-25",...(bearer?{authorization:"Bearer "+bearer}:{}),...extra},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}));
     const payload=await rpcPayload(response);

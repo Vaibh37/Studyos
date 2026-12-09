@@ -24,13 +24,13 @@ const initialAuth0ReadScopes=new Set(["studyos:overview:read","studyos:tasks:rea
 const auth0IdentityScopes = new Set(["openid", "profile", "email", "address", "phone",
   "name", "given_name", "family_name", "nickname", "email_verified", "picture", "created_at", "identities"]);
 
-function accessScopes(scope, auth0ReadOnly) {
+function accessScopes(scope, auth0Scopes) {
   if (typeof scope !== "string" || scope.length > 1024) return null;
   const scopes = scope.split(" ");
   if (new Set(scopes).size !== scopes.length) return null;
-  if (!auth0ReadOnly) return safeScopes(scopes) ? scopes : null;
+  if (!auth0Scopes) return safeScopes(scopes) ? scopes : null;
   const permissions = scopes.filter(value => !auth0IdentityScopes.has(value));
-  return permissions.length && permissions.every(value => initialAuth0ReadScopes.has(value)) ? permissions : null;
+  return permissions.length && permissions.every(value => auth0Scopes.has(value)) ? permissions : null;
 }
 
 function matchesAudience(audience, resource, issuer, auth0ReadOnly) {
@@ -64,11 +64,13 @@ function matchingGrant(g,claims,permissions,config,at){
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
-  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject
+  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject,taskWrites=false
 }){
   const config={issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy};
   requireConfig(config);
   const clients=new Set(clientIds);
+  const auth0Scopes=revocationPolicy==="auth0-read-only-grant"
+    ? new Set([...initialAuth0ReadScopes,...(taskWrites?["studyos:tasks:write"]:[])]) : null;
   // The production resolver is pinned to the configured HTTPS location. JWT
   // headers cannot choose a JWKS URL. Injection is for offline signed tests.
   const keys=keyResolver??createRemoteJWKSet(new URL(jwksUrl),{timeoutDuration:3000,cooldownDuration:30000,cacheMaxAge:600000});
@@ -80,7 +82,7 @@ export function createAccountAuthorization({
     if(!g||g.id!==p.grantId||g.uid!==p.uid||g.revokedAt!=null||g.authorizedAt!==p.authorizedAt||
        g.issuer!==issuer||g.resource!==resource||g.subject!==p.subject||g.clientId!==p.clientId||
        !safeScopes(g.scopes)||!sameScopeSet(g.scopes,p.grantScopes)||!Number.isSafeInteger(g.expiresAt)||g.expiresAt<=clock())return false;
-    if(revocationPolicy==="auth0-read-only-grant"&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return false;
+    if(auth0Scopes&&g.scopes.some(s=>!auth0Scopes.has(s)))return false;
     // Firebase account existence, disablement and session invalidation are
     // checked separately from external OAuth token verification.
     const user=await getFirebaseUser(p.uid);
@@ -100,7 +102,7 @@ export function createAccountAuthorization({
         currentDate:new Date(at),clockTolerance:0,maxTokenAge:"10m"
       });
       const auth0ReadOnly = revocationPolicy === "auth0-read-only-grant";
-      const permissions = accessScopes(payload.scope, auth0ReadOnly);
+      const permissions = accessScopes(payload.scope, auth0Scopes);
       // Accept RFC 9068 access tokens bound to the configured resource.
       if(!["at+jwt","application/at+jwt"].includes(protectedHeader.typ)||
         protectedHeader.jku!==undefined||protectedHeader.x5u!==undefined||
@@ -119,7 +121,7 @@ export function createAccountAuthorization({
       const g=await lookupGrant({issuer,subject:payload.sub,clientId:payload.client_id,resource});
       if (!g) return missingGrantResult;
       if(!matchingGrant(g,payload,permissions,config,at))return null;
-      if(auth0ReadOnly&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return null;
+      if(auth0Scopes&&g.scopes.some(s=>!auth0Scopes.has(s)))return null;
       const principal=Object.freeze({
         uid:g.uid,issuer,audience:resource,subject:payload.sub,clientId:payload.client_id,
         grantId:g.id,authorizedAt:g.authorizedAt,grantScopes:Object.freeze([...g.scopes]),

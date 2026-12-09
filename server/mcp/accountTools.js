@@ -80,7 +80,7 @@ function accountOAuthChallenge(status, scope, metadataUrl) {
     ],
   });
 }
-function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,issuer,resource,metadataUrl,accountLinkUrl,now=Date.now,confirmMutation=async()=>false}){
+function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,issuer,resource,metadataUrl,accountLinkUrl,now=Date.now,confirmMutation=async()=>false,executeMutation}){
   if(typeof verifyAccessToken!=="function"||typeof verifyActiveAccount!=="function"||!data||typeof data.read!=="function"||typeof data.write!=="function"||![issuer,resource,metadataUrl].every(s=>typeof s==="string"&&s.startsWith("https://")&&!/["\r\n]/.test(s)))throw new Error("Account MCP needs trusted authorization and a configured account gateway");
   function challenge(status,scope){
     return accountOAuthChallenge(status,scope,metadataUrl);
@@ -102,9 +102,16 @@ function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,iss
     if(row.access==="write"&&["update_task","update_note","update_calendar_event"].includes(name)&&Object.keys(args).length<=2)return err("Provide at least one field to update.");
     // A model-supplied flag cannot authorize mutations. Production confirmation
     // must be tied to the exact verified principal, tool and arguments.
-    if(row.access==="write"){try{if(!await confirmMutation({principal:p,tool:name,args}))return err("StudyOS write confirmation is required.",403);}catch{return err("StudyOS write confirmation could not be verified.",403);}}
     try{
-      const result=await data[row.access](name,args,p.uid);
+      let result;
+      if(row.access==="write"){
+        const operation={principal:p,tool:name,args};
+        if(executeMutation)result=await executeMutation(operation);
+        else if(await confirmMutation(operation))result=await data.write(name,args,p.uid);
+        if(!result)return err(accountLinkUrl&&executeMutation?
+          "Open "+accountLinkUrl+" and select Check connections, then Check pending changes. After approving, retry the exact same operation once.":
+          "StudyOS write confirmation is required.",403);
+      }else result=await data.read(name,args,p.uid);
       if(!result||!Number.isInteger(result.status))return err("Could not verify this operation.",500);
       if(result.status<200||result.status>=300){
         const messages={400:"Invalid StudyOS request.",404:"Item not found in your account.",409:"Conflict. Refresh the current record before retrying.",429:"Too many requests."};

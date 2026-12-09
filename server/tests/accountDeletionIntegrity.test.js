@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 const express = require("express");
 const { socialDB } = require("../config/socialDb");
 const { accountGrantCollection } = require("../mcp/accountGrantStore");
+const { mutationApprovalCollection } = require("../mcp/mutationApproval");
 const { createLinkConsentStore, linkConsentCollection } = require("../mcp/accountLinkConsent.mjs");
 
 const Task = require("../models/Task");
@@ -335,11 +336,13 @@ test("account and group deletion remove issued uploads, personal records and act
     });
 
     const grants = mongoose.connection.db.collection(accountGrantCollection);
+    const pendingWrites = mongoose.connection.db.collection(mutationApprovalCollection);
     const consents = mongoose.connection.db.collection(linkConsentCollection);
     const consentStore = createLinkConsentStore(consents);
     const approval = uid => ({ uid, phase: "confirm", attemptId: uid, subject: "synthetic-subject",
       expiresAt: new Date(Date.now() + 60_000) });
     await grants.insertMany([{ uid: alice }, { uid: bob }]);
+    await pendingWrites.insertMany([{ uid: alice }, { uid: bob }]);
     await consents.insertMany([approval(alice), approval(bob)]);
 
     simulateR2Failure = true;
@@ -353,6 +356,7 @@ test("account and group deletion remove issued uploads, personal records and act
     beforeFirebaseDeletion = async uid => {
       assert.equal(uid, alice);
       assert.equal(await grants.countDocuments({ uid }), 0);
+      assert.equal(await pendingWrites.countDocuments({ uid }), 0);
       assert.deepEqual(await consentStore.approve(uid, uid, new Date()), null);
       await consentStore.erase(uid);
       await assert.rejects(() => consentStore.start(approval(uid)), { code: 11000 });
@@ -371,6 +375,7 @@ test("account and group deletion remove issued uploads, personal records and act
     assert.deepEqual(deletionMarker, { uid: alice, phase: "deleting", expiresAt: deletionMarker.expiresAt });
     assert.ok(deletionMarker.expiresAt > new Date());
     assert.equal(await grants.countDocuments({ uid: bob }), 1);
+    assert.equal(await pendingWrites.countDocuments({ uid: bob }), 1);
     assert.equal(await consents.countDocuments({ uid: bob, phase: "confirm" }), 1);
 
     for (const Model of [

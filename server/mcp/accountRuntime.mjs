@@ -1,10 +1,11 @@
 import accountTools from "./accountTools.js";
 import accountData from "./accountData.js";
 import grants from "./accountGrantStore.js";
+import approvals from "./mutationApproval.js";
 import {createAccountAuthorization} from "./accountAuthorization.mjs";
 import {createLinkConsentStore,linkConsentCollection} from "./accountLinkConsent.mjs";
 import {createAccountLinkRouter} from "./accountLinkRouter.mjs";
-import {createReadOnlyAccountTransport} from "./sdk-package/accountTransport.mjs";
+import {createAccountTransport} from "./sdk-package/accountTransport.mjs";
 
 export const mcpSyntheticDatabaseName = "studyos_mcp_synthetic";
 
@@ -42,6 +43,8 @@ export function readAccountMcpConfig(env){
   }
   const ownerUid = env.STUDYOS_MCP_OWNER_FIREBASE_UID;
   const ownerSubject = env.STUDYOS_MCP_OWNER_AUTH0_SUBJECT;
+  const taskWrites=env.STUDYOS_MCP_TASK_WRITES_ENABLED==="true";
+  if(taskWrites&&!ownerUid&&!testUids)throw Error("MCP task writes require a restricted rollout");
   if (ownerUid !== undefined || ownerSubject !== undefined) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerUid ?? "") ||
         !/^[A-Za-z0-9_-]+\|[^\s\x00-\x1f\x7f]+$/.test(ownerSubject ?? "") || ownerSubject.length > 256) {
@@ -49,16 +52,16 @@ export function readAccountMcpConfig(env){
     }
     // Retain synthetic settings across deployments so older releases remain
     // restricted to the isolated database if Render rolls back this version.
-    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject});
+    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject,taskWrites});
   }
-  return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,
+  return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,taskWrites,
     testUids: testUids ? Object.freeze(testUids) : undefined});
 }
 
 export function createAccountMcpDiscoveryRuntime(env) {
   if (env.STUDYOS_MCP_DISCOVERY_ENABLED !== "true" || env.STUDYOS_MCP_READ_ONLY_ENABLED === "true") return null;
   const { issuer, resource } = readDiscoveryConfig(env);
-  const transport = createReadOnlyAccountTransport({
+  const transport = createAccountTransport({
     issuer,
     resource,
     run: (name, _args, bearer) => {
@@ -76,13 +79,13 @@ export function createAccountMcpDiscoveryRuntime(env) {
   return Object.freeze({ resource, transport, close: () => transport.close() });
 }
 
-function createReadBudget(clock){
+function createAccountBudget(clock,limit){
   const accounts=new Map();
   return uid=>{
     const now=clock(),window=Math.floor(now/60000);
     const old=accounts.get(uid);
     if(old?.window===window){
-      if(old.count>=20)return false;
+      if(old.count>=limit)return false;
       old.count++;return true;
     }
     if(accounts.size>=2000)for(const [key,value] of accounts)if(value.window!==window)accounts.delete(key);
@@ -91,7 +94,7 @@ function createReadBudget(clock){
   };
 }
 
-export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,verifyAppCheckToken,data,testDatabase,clock=Date.now}){
+export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,verifyAppCheckToken,data,testDatabase,clock=Date.now,keyResolver}){
   const config=readAccountMcpConfig(env);
   if(!config)return null;
   if(!db||typeof db.command!=="function"||typeof db.collection!=="function"||typeof firebaseAuth?.verifyIdToken!=="function"||typeof firebaseAuth?.getUser!=="function"||
@@ -101,7 +104,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       !(topology.setName || topology.msg === "isdbgrid")) {
     throw Error("Account MCP requires MongoDB transactions");
   }
-  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject}=config;
+  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject,taskWrites}=config;
   const allowed = new Set(testUids);
   const allowsUser = uid => ownerUid ? uid === ownerUid : !testUids || allowed.has(uid);
   if (testUids) {
@@ -119,13 +122,46 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const authorization=createAccountAuthorization({
     issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
     revocationPolicy:"auth0-read-only-grant",lookupGrant:q=>grantStore.lookupGrant(q),
-    allowedSubject:ownerSubject,
+    allowedSubject:ownerSubject,taskWrites,keyResolver,
     getFirebaseUser:uid=>allowsUser(uid)?firebaseAuth.getUser(uid):null,clock
   });
-  const account=data??accountData.loadAccountData(),budget=createReadBudget(clock);
+  const account=data??accountData.loadAccountData(),budget=createAccountBudget(clock,20);
+  const withTransaction=operation=>mongoClient.withSession(session=>
+    session.withTransaction(()=>operation(session),{writeConcern:{w:"majority"}}));
+  let executeMutation,mutationApprovalForSession;
+  if(taskWrites){
+    const approvalStore=approvals.createMongoApprovalStore(db.collection(approvals.mutationApprovalCollection));
+    await approvalStore.ensureIndexes();
+    // The router supplies the session only after Firebase and App Check verification.
+    const gate=approvals.createMutationApprovalGate({store:approvalStore,verifyBrowserUser:async session=>session.uid,clock});
+    const writeBudget=createAccountBudget(clock,8);
+    const activeWriteGrant=async uid=>(await grantStore.listForUser(uid)).find(grant=>grant.scopes.includes("studyos:tasks:write"));
+    mutationApprovalForSession={
+      async list(session){
+        const grant=await activeWriteGrant(session.uid);
+        return {pending:grant?await gate.listPending(session,grant.id):[]};
+      },
+      async approve(session,body){
+        const grant=await activeWriteGrant(session.uid);
+        return {approved:body.confirmed===true&&!!grant&&await gate.approve(session,body,grant.id)};
+      }
+    };
+    executeMutation=async operation=>{
+      const {principal,tool,args}=operation;
+      if(!["create_task","update_task"].includes(tool))return {status:403,data:{}};
+      if(!writeBudget(principal.uid))return {status:429,data:{}};
+      return withTransaction(async session=>{
+        if(!await authorization.verifyActiveAccount(principal))return {status:403,data:{}};
+        if(!await grantStore.lockTaskWrite(principal,session))return {status:403,data:{}};
+        if(!await gate.confirmMutation(operation,session))return null;
+        return account.write(tool,args,principal.uid,session);
+      });
+    };
+  }
   const metadataUrl=new URL(resource).origin+"/.well-known/oauth-protected-resource/mcp/account";
   const run=accountTools.createAccountToolRunner({
     issuer,resource,metadataUrl,accountLinkUrl:redirectUri,now:clock,
+    executeMutation,
     verifyAccessToken: token => authorization.resolveAccessToken(token, accountTools.accountLinkRequired),
     verifyActiveAccount: authorization.verifyActiveAccount,
     data:{
@@ -136,14 +172,13 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       async write(){return {status:403,data:{}};}
     }
   });
-  const transport=createReadOnlyAccountTransport({issuer,resource,run});
+  const transport=createAccountTransport({issuer,resource,run,taskWrites});
   const linkRouter=createAccountLinkRouter({
     issuer,redirectUri,linkClientId,mcpClientId,store:consentStore,grantStore,appIds:[appId],clock,
-    allowedSubject:ownerSubject,connection,
+    allowedSubject:ownerSubject,connection,taskWrites,mutationApprovalForSession,
     // Consume approval and change the grant together. A disconnect must
     // not leave a consumed approval free to create a grant after it returns.
-    withLinkTransaction:operation=>mongoClient.withSession(session=>
-      session.withTransaction(()=>operation(session),{writeConcern:{w:"majority"}})),
+    withLinkTransaction:withTransaction,
     verifyFirebaseIdToken:async (token,revoke)=>{
       const user = await firebaseAuth.verifyIdToken(token,revoke);
       return allowsUser(user.uid) ? user : null;

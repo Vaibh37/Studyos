@@ -20,12 +20,12 @@ async function pageQuery(model,filter,fields,sort,a){
   const rows=await model.find(filter).select(fields).sort(sort).skip(offset).limit(limit+1).maxTimeMS(maxTime).lean();
   return output(200,{items:rows.slice(0,limit).map(r=>shape(r,fields)),nextOffset:rows.length>limit?offset+limit:null});
 }
-async function invoke(handler,uid,body={},params={},query={}){
+async function invoke(handler,uid,body={},params={},query={},mcpSession){
   // This adapter calls explicitly exported domain handlers in-process, not
   // arbitrary HTTP routes. The runner must verify owner and scope first.
   let status=200,result,responded=false;
   const response={status(code){status=code;return this;},json(value){if(responded)throw Error("Duplicate response");responded=true;result=value;return this;},set(){return this;}};
-  await handler({user:{uid},body,params,query},response);
+  await handler({user:{uid},body,params,query,mcpSession},response);
   if(!responded)throw Error("Handler did not return JSON");
   return {status,result};
 }
@@ -96,7 +96,7 @@ function createAccountData({models,handlers}){
       default:return missing();
     }
   }
-  async function write(name,a,uid){
+  async function write(name,a,uid,session){
     let handler,body,params={},query={},fields,kind;
     const {id,deckId,operationId,...rest}=a;
     switch(name){
@@ -120,7 +120,7 @@ function createAccountData({models,handlers}){
         handler=handlers.saveExamPlan;body=a;kind="plan";break;
       default:return missing();
     }
-    const r=await invoke(handler,uid,body,params,query);
+    const r=await invoke(handler,uid,body,params,query,session);
     if(r.status<200||r.status>=300)return output(r.status);
     // Existing idempotent note/deck creates may return an earlier record.
     // Never describe a conflicting prior record as a successful new write.
@@ -153,6 +153,7 @@ function loadAccountTestData(connection) {
   const models = Object.fromEntries(Object.entries(accountModels()).map(([key, model]) => [
     key, connection.model(model.modelName, model.schema, model.collection.name),
   ]));
-  return createAccountData({ models, handlers: {} });
+  const handlers=require("../routes/taskRoutes").createScopedTaskHandlers(models.Task,models.Subject);
+  return createAccountData({ models, handlers });
 }
 module.exports={createAccountData,loadAccountData,loadAccountTestData};
