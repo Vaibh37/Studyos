@@ -59,7 +59,7 @@ export function createLinkConsentStore(collection){
 }
 export function createAuth0LinkConsent({
   issuer,redirectUri,linkClientId,mcpClientId,store,grantStore,
-  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject,connection,taskWrites=false,persistentOwner
+  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject,connection,taskWrites=false,persistentOwner,directOwnerTaskWrites=false
 }){
   const origin=https(issuer);
   https(redirectUri);
@@ -123,7 +123,7 @@ export function createAuth0LinkConsent({
       const approval={uid,attemptId:pending.attemptId,phase:"confirm",subject:payload.sub,email:payload.email,
         expiresAt:new Date(Math.min(pending.expiresAt.getTime(),verifiedAt+lifetime))};
       if(!await store.finish(uid,pending.attemptId,approval,new Date(verifiedAt)))throw Error("Authorization expired or superseded");
-      return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime(),...(taskWrites?{taskWritesAvailable:true}:{}),...(persistentOwner?{keepLinked:true}:{})};
+      return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime(),...(taskWrites?{taskWritesAvailable:true,directTaskWrites:directOwnerTaskWrites}:{}),...(persistentOwner?{keepLinked:true}:{})};
     },
     async approve(request,{approvalId,confirmed,allowTaskWrites=false}={}){
       const uid=await browser(request);

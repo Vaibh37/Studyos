@@ -62,6 +62,7 @@ test("read-only runtime is explicitly configured and serves only the selected HT
     STUDYOS_MCP_WEB_APP_ID:"fixture-app",FRONTEND_URL:"https://studyos.example.test"
   };
   assert.equal(readAccountMcpConfig(env).resource,resource);
+  assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_DIRECT_OWNER_TASK_WRITES:"true"}),/owner rollout/);
   assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_CLIENT_ID:env.STUDYOS_MCP_CHATGPT_CLIENT_ID}));
   assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_REDIRECT_URI:"https://other.example.test/mcp-link"}));
   assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_RESOURCE:resource+"/other"}));

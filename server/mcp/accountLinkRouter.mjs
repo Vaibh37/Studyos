@@ -69,7 +69,7 @@ export function createAccountLinkRouter({
   action("/complete",consent.complete,["code","state"],{fresh:true});
   action("/approve",consent.approve,["approvalId","confirmed"],{fresh:true,optional:["allowTaskWrites"]});
   action("/disconnect",consent.disconnect,["grantId"]);
-  action("/status",async req=>({...await consent.status(req),...(mutationApprovalForSession?{taskWritesAvailable:true}:{})}),[]);
+  action("/status",async req=>({...await consent.status(req),...(consentOptions.taskWrites?{taskWritesAvailable:true,directTaskWrites:consentOptions.directOwnerTaskWrites===true}:{})}),[]);
   if(mutationApprovalForSession){
     action("/pending-writes",req=>mutationApprovalForSession.list(sessions.get(req)),[]);
     action("/approve-write",(req,body)=>mutationApprovalForSession.approve(sessions.get(req),body),["id","digest","confirmed"],{fresh:true});

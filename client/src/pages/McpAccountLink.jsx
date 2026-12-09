@@ -24,6 +24,7 @@ export default function McpAccountLink(){
   const [confirmed,setConfirmed]=useState(false);
   const [allowTaskWrites,setAllowTaskWrites]=useState(false);
   const [pendingWrites,setPendingWrites]=useState(null);
+  const [directTaskWrites,setDirectTaskWrites]=useState(false);
   const owner=useRef(null);
   const uid=firebaseUser?.uid;
   const enabled=import.meta.env.VITE_STUDYOS_MCP_READ_ONLY_ENABLED==="true";
@@ -33,7 +34,7 @@ export default function McpAccountLink(){
   useEffect(()=>{
     owner.current=uid;
     setReview(null);setConfirmed(false);setConnections([]);setLoaded(false);setMessage("");
-    setAllowTaskWrites(false);setPendingWrites(null);
+    setAllowTaskWrites(false);setPendingWrites(null);setDirectTaskWrites(false);
     return ()=>{owner.current=null;};
   },[uid]);
   async function perform(fn){
@@ -50,7 +51,7 @@ export default function McpAccountLink(){
   }
   async function status(){
     const r=await api("status");
-    if(owner.current===uid&&auth.currentUser?.uid===uid){setConnections(r.connections??[]);setLoaded(true);}
+    if(owner.current===uid&&auth.currentUser?.uid===uid){setConnections(r.connections??[]);setDirectTaskWrites(r.directTaskWrites===true);setLoaded(true);}
   }
   const start=()=>perform(async()=>{
     const r=await api("start");
@@ -69,7 +70,7 @@ export default function McpAccountLink(){
     await api("approve",{approvalId:review.approvalId,confirmed:true,...(allowTaskWrites?{allowTaskWrites:true}:{})});
     if(owner.current!==uid||auth.currentUser?.uid!==uid)return;
     setReview(null);setConfirmed(false);setAllowTaskWrites(false);await status();
-    setMessage(allowTaskWrites?"Account linked with approval for individual task changes.":"Read-only account linked. You can now connect the approved ChatGPT plugin.");
+    setMessage(allowTaskWrites?(review.directTaskWrites?"Account linked with task creation and editing.":"Account linked with approval for individual task changes."):"Read-only account linked. You can now connect the approved ChatGPT plugin.");
   });
   const disconnect=id=>perform(async()=>{
     await api("disconnect",{grantId:id});
@@ -101,16 +102,16 @@ export default function McpAccountLink(){
         <p>Permissions: read workspace overview and study tasks for your currently signed-in StudyOS account.</p>
         {review.keepLinked&&<p>This connection stays active until you disconnect it.</p>}
         <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> I approve this account connection and these read permissions.</label>
-        {review.taskWritesAvailable&&<div><label><input type="checkbox" checked={allowTaskWrites} disabled={busy} onChange={e=>setAllowTaskWrites(e.target.checked)}/> Allow ChatGPT to propose task creation and edits. Approve each change in StudyOS before it is saved.</label></div>}
+        {review.taskWritesAvailable&&<div><label><input type="checkbox" checked={allowTaskWrites} disabled={busy} onChange={e=>setAllowTaskWrites(e.target.checked)}/> {review.directTaskWrites?"Allow ChatGPT to create and edit tasks I request.":"Allow ChatGPT to propose task creation and edits. Approve each change in StudyOS before it is saved."}</label></div>}
         <div><button type="button" disabled={busy||!confirmed} onClick={approve}>Approve connection</button> <button type="button" disabled={busy} onClick={()=>{setReview(null);setConfirmed(false);}}>Cancel</button></div>
       </section>}
       <section aria-label="Active connections">
         <h2>Connections</h2>
         <button type="button" disabled={busy} onClick={()=>perform(status)}>Check connections</button>
         {loaded&&connections.length===0&&<p>No active connections.</p>}
-        {connections.map(c=><div key={c.id}><p>{c.scopes?.includes("studyos:tasks:write")?"Read access and approved task changes":"Read-only access"} {c.expiresAt===null?"until you disconnect":`until ${new Date(c.expiresAt).toLocaleString()}`}</p><button type="button" disabled={busy} onClick={()=>disconnect(c.id)}>Disconnect</button></div>)}
+        {connections.map(c=><div key={c.id}><p>{c.scopes?.includes("studyos:tasks:write")?(directTaskWrites?"Read and task-write access":"Read access and approved task changes"):"Read-only access"} {c.expiresAt===null?"until you disconnect":`until ${new Date(c.expiresAt).toLocaleString()}`}</p><button type="button" disabled={busy} onClick={()=>disconnect(c.id)}>Disconnect</button></div>)}
       </section>
-      {hasTaskWrites&&<section aria-label="Pending task changes">
+      {hasTaskWrites&&!directTaskWrites&&<section aria-label="Pending task changes">
         <h2>Pending task changes</h2>
         <button type="button" disabled={busy} onClick={refreshPending}>Check pending changes</button>
         {pendingWrites?.length===0&&<p>No task changes are waiting for approval.</p>}
