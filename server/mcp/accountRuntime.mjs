@@ -6,18 +6,45 @@ import {createLinkConsentStore,linkConsentCollection} from "./accountLinkConsent
 import {createAccountLinkRouter} from "./accountLinkRouter.mjs";
 import {createReadOnlyAccountTransport} from "./sdk-package/accountTransport.mjs";
 
+function readDiscoveryConfig(env) {
+  const issuer = env.STUDYOS_MCP_ISSUER;
+  const resource = env.STUDYOS_MCP_RESOURCE;
+  const issuerUrl = new URL(issuer);
+  const resourceUrl = new URL(resource);
+  if (issuerUrl.protocol !== "https:" || issuer !== issuerUrl.origin + "/" ||
+      !issuerUrl.hostname.endsWith(".auth0.com") || issuerUrl.port ||
+      resourceUrl.protocol !== "https:" || resource !== resourceUrl.origin + "/mcp/account") {
+    throw Error("Invalid StudyOS account MCP discovery configuration");
+  }
+  return { issuer, resource };
+}
+
 export function readAccountMcpConfig(env){
   if(env.STUDYOS_MCP_READ_ONLY_ENABLED!=="true")return null;
-  const issuer=env.STUDYOS_MCP_ISSUER,resource=env.STUDYOS_MCP_RESOURCE,
-    linkClientId=env.STUDYOS_MCP_LINK_CLIENT_ID,mcpClientId=env.STUDYOS_MCP_CHATGPT_CLIENT_ID,
+  const { issuer, resource } = readDiscoveryConfig(env);
+  const linkClientId=env.STUDYOS_MCP_LINK_CLIENT_ID,mcpClientId=env.STUDYOS_MCP_CHATGPT_CLIENT_ID,
     redirectUri=env.STUDYOS_MCP_LINK_REDIRECT_URI,appId=env.STUDYOS_MCP_WEB_APP_ID;
   const https=value=>{const u=new URL(value);if(u.protocol!=="https:"||u.href!==value||u.username||u.password||u.search||u.hash)throw Error("Invalid MCP URL");return u;};
-  const i=https(issuer),r=https(resource),callback=https(redirectUri);
-  if(!i.hostname.endsWith(".auth0.com")||i.pathname!=="/"||r.pathname!=="/mcp/account"||
-     callback.pathname!=="/mcp-link"||callback.origin!==env.FRONTEND_URL||
+  const callback=https(redirectUri);
+  if(callback.pathname!=="/mcp-link"||callback.origin!==env.FRONTEND_URL||
      ![linkClientId,mcpClientId,appId].every(v=>typeof v==="string"&&v.length>0&&v.length<=1024&&!/\s/.test(v))||
      linkClientId===mcpClientId)throw Error("Invalid account MCP configuration");
   return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId});
+}
+
+export function createAccountMcpDiscoveryRuntime(env) {
+  if (env.STUDYOS_MCP_DISCOVERY_ENABLED !== "true" || env.STUDYOS_MCP_READ_ONLY_ENABLED === "true") return null;
+  const { issuer, resource } = readDiscoveryConfig(env);
+  const transport = createReadOnlyAccountTransport({
+    issuer,
+    resource,
+    run: () => ({
+      isError: true,
+      content: [{ type: "text", text: "StudyOS account access is disabled." }],
+      structuredContent: { status: 503 },
+    }),
+  });
+  return Object.freeze({ resource, transport, close: () => transport.close() });
 }
 
 function createReadBudget(clock){

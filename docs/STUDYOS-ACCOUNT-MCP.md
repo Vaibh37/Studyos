@@ -77,3 +77,9 @@ The review covered the read-only production entry points, Auth0 token validation
 | The OAuth callback inherited the normal frontend referrer and caching rules. | Apply no-referrer, no-store and no-index headers to the callback. |
 
 Signed-token fixtures cover missing, invalid, expired, wrong-client, wrong-audience, and revoked authorization. Two-account MongoDB tests cover owner isolation and deletion; a disposable replica-set exercise checked concurrent approval and deletion. GitHub checks and synthetic local tests do not demonstrate an Auth0 user token exchange, production App Check, the Business workspace's OAuth redirect, or live access. Keep both production enablement flags off until the end-to-end synthetic provider test covers those points. Keep the additional tools behind the existing allowlist until each scope and its consent flow are verified.
+
+## Register the workspace connector
+
+Set `STUDYOS_MCP_DISCOVERY_ENABLED=true` on Render with the configured issuer and resource. Keep the backend and frontend account access flags off. In discovery mode the same endpoint publishes OAuth metadata and the three scoped tool schemas. Every tool invocation returns an unavailable result, regardless of the supplied credentials. The browser linking routes remain unmounted and MCP performs no account queries. If both backend flags are set, the normal read-only runtime takes precedence and must pass its startup checks.
+
+Use the workspace's custom MCP server form with the dedicated StudyOS ChatGPT OAuth client. Set the resource URL to `https://studyos-iego.onrender.com/mcp/account` and select OAuth. Copy the exact redirect URI from the connector configuration into the Auth0 client allowlist. Enter any confidential client secret only in the workspace form. Confirm both OAuth flows and App Check with isolated synthetic accounts before allowing real account reads.
