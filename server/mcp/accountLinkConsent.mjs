@@ -59,7 +59,7 @@ export function createLinkConsentStore(collection){
 }
 export function createAuth0LinkConsent({
   issuer,redirectUri,linkClientId,mcpClientId,store,grantStore,
-  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject
+  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject,connection
 }){
   const origin=https(issuer);
   https(redirectUri);
@@ -87,6 +87,7 @@ export function createAuth0LinkConsent({
       const url=new URL("authorize",origin);
       url.search=new URLSearchParams({response_type:"code",client_id:linkClientId,redirect_uri:redirectUri,
         scope:"openid email",state,nonce,code_challenge:hash(verifier),code_challenge_method:"S256",prompt:"login",max_age:"0"}).toString();
+      if(connection!==undefined)url.searchParams.set("connection",connection);
       return {authorizeUrl:url.href,expiresAt:now+lifetime};
     },
     async complete(request,{code,state}={}){

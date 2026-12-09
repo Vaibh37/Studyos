@@ -26,6 +26,10 @@ export function readAccountMcpConfig(env){
   const { issuer, resource } = readDiscoveryConfig(env);
   const linkClientId=env.STUDYOS_MCP_LINK_CLIENT_ID,mcpClientId=env.STUDYOS_MCP_CHATGPT_CLIENT_ID,
     redirectUri=env.STUDYOS_MCP_LINK_REDIRECT_URI,appId=env.STUDYOS_MCP_WEB_APP_ID;
+  const connection = env.STUDYOS_MCP_LINK_AUTH0_CONNECTION;
+  if (connection !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(connection)) {
+    throw Error("Invalid Auth0 linking connection");
+  }
   const https=value=>{const u=new URL(value);if(u.protocol!=="https:"||u.href!==value||u.username||u.password||u.search||u.hash)throw Error("Invalid MCP URL");return u;};
   const callback=https(redirectUri);
   if(callback.pathname!=="/mcp-link"||callback.origin!==env.FRONTEND_URL||
@@ -45,9 +49,9 @@ export function readAccountMcpConfig(env){
     }
     // Retain synthetic settings across deployments so older releases remain
     // restricted to the isolated database if Render rolls back this version.
-    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,ownerUid,ownerSubject});
+    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject});
   }
-  return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,
+  return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,
     testUids: testUids ? Object.freeze(testUids) : undefined});
 }
 
@@ -97,7 +101,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       !(topology.setName || topology.msg === "isdbgrid")) {
     throw Error("Account MCP requires MongoDB transactions");
   }
-  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,testUids,ownerUid,ownerSubject}=config;
+  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject}=config;
   const allowed = new Set(testUids);
   const allowsUser = uid => ownerUid ? uid === ownerUid : !testUids || allowed.has(uid);
   if (testUids) {
@@ -135,7 +139,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const transport=createReadOnlyAccountTransport({issuer,resource,run});
   const linkRouter=createAccountLinkRouter({
     issuer,redirectUri,linkClientId,mcpClientId,store:consentStore,grantStore,appIds:[appId],clock,
-    allowedSubject:ownerSubject,
+    allowedSubject:ownerSubject,connection,
     // Consume approval and change the grant together. A disconnect must
     // not leave a consumed approval free to create a grant after it returns.
     withLinkTransaction:operation=>mongoClient.withSession(session=>
