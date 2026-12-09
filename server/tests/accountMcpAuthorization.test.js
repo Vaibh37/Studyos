@@ -2,7 +2,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const {generateKeyPair,SignJWT}=require("jose");
 const {createAccountAuthorization,protectedResourceMetadata}=require("../mcp/accountAuthorization.mjs");
-const {createAccountToolRunner}=require("../mcp/accountTools");
+const {createAccountToolRunner,accountLinkRequired}=require("../mcp/accountTools");
 const issuer="https://auth.example.test",resource="https://mcp.example.test/mcp",jwksUrl=issuer+"/jwks";
 const clientId="https://chatgpt.com/oauth/client.json",scope="studyos:tasks:read";
 const now=Date.parse("2026-12-08T10:00:00Z");
@@ -81,6 +81,32 @@ test("metadata is exact and configuration fails closed without trusted verifier 
   assert.throws(()=>fixture({jwksUrl:"https://untrusted.example.test/jwks"}));
   assert.throws(()=>fixture({checkTokenActive:undefined}));
   assert.throws(()=>fixture({clientIds:[]}));
+});
+
+test("a verified OAuth token without a StudyOS grant points to account linking without requesting OAuth again", async () => {
+  const f = fixture();
+  const token = await signed();
+  const linkUrl = "https://studyos.example.test/mcp-link";
+  const run = createAccountToolRunner({
+    issuer, resource, now: () => now,
+    metadataUrl: "https://mcp.example.test/.well-known/oauth-protected-resource",
+    accountLinkUrl: linkUrl,
+    verifyAccessToken: token => f.auth.resolveAccessToken(token, accountLinkRequired),
+    verifyActiveAccount: f.auth.verifyActiveAccount,
+    data: {
+      read() { assert.fail("An unlinked token cannot read data"); },
+      write() { assert.fail("An unlinked token cannot write data"); },
+    },
+  });
+  f.setGrant(null);
+  assert.equal(await f.auth.verifyAccessToken(token), null);
+  const link = await run("list_tasks", {}, token);
+  assert.equal(link.structuredContent.status, 403);
+  assert.ok(link.content[0].text.includes(linkUrl));
+  assert.equal(link._meta, undefined);
+  const bad = await run("list_tasks", {}, await signed({ exp: t - 1 }));
+  assert.equal(bad.structuredContent.status, 401);
+  assert.ok(bad._meta["mcp/www_authenticate"]);
 });
 
 test("origin issuer with trailing slash stays exact across discovery, tokens and grant lookup",async()=>{

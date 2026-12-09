@@ -70,6 +70,7 @@ function valid(s,v){
 }
 const err=(message,status=400,meta)=>({isError:true,content:[{type:"text",text:message}],structuredContent:{status},...(meta?{_meta:meta}:{})});
 const ok=data=>({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});
+const accountLinkRequired = Symbol("StudyOS account link required");
 function accountOAuthChallenge(status, scope, metadataUrl) {
   const reason = status === 401 ? "invalid_token" : "insufficient_scope";
   const message = status === 401 ? "Connect your StudyOS account." : "Grant the required StudyOS permission.";
@@ -79,7 +80,7 @@ function accountOAuthChallenge(status, scope, metadataUrl) {
     ],
   });
 }
-function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,issuer,resource,metadataUrl,now=Date.now,confirmMutation=async()=>false}){
+function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,issuer,resource,metadataUrl,accountLinkUrl,now=Date.now,confirmMutation=async()=>false}){
   if(typeof verifyAccessToken!=="function"||typeof verifyActiveAccount!=="function"||!data||typeof data.read!=="function"||typeof data.write!=="function"||![issuer,resource,metadataUrl].every(s=>typeof s==="string"&&s.startsWith("https://")&&!/["\r\n]/.test(s)))throw new Error("Account MCP needs trusted authorization and a configured account gateway");
   function challenge(status,scope){
     return accountOAuthChallenge(status,scope,metadataUrl);
@@ -89,6 +90,10 @@ function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,iss
     if(!row)return err("Unknown StudyOS account tool.",404);
     if(typeof bearer!=="string"||bearer.length<16||bearer.length>4096||/\s/.test(bearer))return challenge(401,row.requiredScope);
     let p;try{p=await verifyAccessToken(bearer);}catch{return challenge(401,row.requiredScope);}
+    if (p === accountLinkRequired) {
+      return err(accountLinkUrl ? "Authorize this connection in StudyOS at " + accountLinkUrl + "." :
+        "Authorize this connection in StudyOS.", 403);
+    }
     if(!p||typeof p.uid!=="string"||!p.uid||p.uid.length>128||p.issuer!==issuer||p.audience!==resource||!Number.isSafeInteger(p.expiresAt)||p.expiresAt<=now()||!Array.isArray(p.scopes)||!p.scopes.every(s=>scopes.includes(s)))return challenge(401,row.requiredScope);
     if(!p.scopes.includes(row.requiredScope))return challenge(403,row.requiredScope);
     try{if(!await verifyActiveAccount(p))return challenge(401,row.requiredScope);}catch{return challenge(401,row.requiredScope);}
@@ -110,4 +115,4 @@ function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,iss
     }catch{return err("StudyOS could not confirm this operation. Inspect current data before retrying.",500);}
   };
 }
-module.exports={toolDefinitions:Object.freeze(catalog.map(t=>t.definition)),scopes,accountOAuthChallenge,createAccountToolRunner};
+module.exports={toolDefinitions:Object.freeze(catalog.map(t=>t.definition)),scopes,accountOAuthChallenge,accountLinkRequired,createAccountToolRunner};

@@ -109,7 +109,9 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const account=data??accountData.loadAccountData(),budget=createReadBudget(clock);
   const metadataUrl=new URL(resource).origin+"/.well-known/oauth-protected-resource/mcp/account";
   const run=accountTools.createAccountToolRunner({
-    ...authorization,issuer,resource,metadataUrl,now:clock,
+    issuer,resource,metadataUrl,accountLinkUrl:redirectUri,now:clock,
+    verifyAccessToken: token => authorization.resolveAccessToken(token, accountTools.accountLinkRequired),
+    verifyActiveAccount: authorization.verifyActiveAccount,
     data:{
       async read(name,args,uid){
         if(!budget(uid))return {status:429,data:{}};
