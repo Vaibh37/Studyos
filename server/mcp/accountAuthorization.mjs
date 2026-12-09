@@ -1,6 +1,8 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import accountTools from "./accountTools.js";
+import grants from "./accountGrantStore.js";
 const { scopes: knownScopes } = accountTools;
+const grantExpiresAt=(grant,owner)=>grants.isPersistentGrant(grant,owner)?Infinity:grant.expiresAt;
 
 // Resource-server verification only. It does not issue tokens, automatically
 // link accounts, or accept Firebase ID tokens from MCP clients.
@@ -54,17 +56,17 @@ function requireConfig({issuer,resource,jwksUrl,clientIds,lookupGrant,checkToken
       new Set(clientIds).size!==clientIds.length||typeof lookupGrant!=="function"||(revocationPolicy==="introspection"&&typeof checkTokenActive!=="function")||
       typeof getFirebaseUser!=="function"||typeof clock!=="function")throw Error("MCP account authorization configuration is incomplete");
 }
-function matchingGrant(g,claims,permissions,config,at){
+function matchingGrant(g,claims,permissions,config,at,persistentOwner){
   return g&&g.revokedAt==null&&g.issuer===config.issuer&&g.resource===config.resource&&g.subject===claims.sub&&
     g.clientId===claims.client_id&&nonempty(g.uid,128)&&nonempty(g.id,128)&&
     Number.isSafeInteger(g.authorizedAt)&&g.authorizedAt<=at&&
-    Number.isSafeInteger(g.expiresAt)&&g.expiresAt>at&&
+    Number.isSafeInteger(g.expiresAt)&&grantExpiresAt(g,persistentOwner)>at&&
     claims.iat > Math.floor(g.authorizedAt / 1000) &&
     safeScopes(g.scopes) && permissions.every(scope => g.scopes.includes(scope));
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
-  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject,taskWrites=false
+  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject,taskWrites=false,persistentOwner
 }){
   const config={issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy};
   requireConfig(config);
@@ -81,7 +83,7 @@ export function createAccountAuthorization({
     const g=await lookupGrant({issuer,subject:p.subject,clientId:p.clientId,resource});
     if(!g||g.id!==p.grantId||g.uid!==p.uid||g.revokedAt!=null||g.authorizedAt!==p.authorizedAt||
        g.issuer!==issuer||g.resource!==resource||g.subject!==p.subject||g.clientId!==p.clientId||
-       !safeScopes(g.scopes)||!sameScopeSet(g.scopes,p.grantScopes)||!Number.isSafeInteger(g.expiresAt)||g.expiresAt<=clock())return false;
+       !safeScopes(g.scopes)||!sameScopeSet(g.scopes,p.grantScopes)||!Number.isSafeInteger(g.expiresAt)||grantExpiresAt(g,persistentOwner)<=clock())return false;
     if(auth0Scopes&&g.scopes.some(s=>!auth0Scopes.has(s)))return false;
     // Firebase account existence, disablement and session invalidation are
     // checked separately from external OAuth token verification.
@@ -120,12 +122,12 @@ export function createAccountAuthorization({
       if(!auth0ReadOnly&&await checkTokenActive(token,payload)!==true)return null;
       const g=await lookupGrant({issuer,subject:payload.sub,clientId:payload.client_id,resource});
       if (!g) return missingGrantResult;
-      if(!matchingGrant(g,payload,permissions,config,at))return null;
+      if(!matchingGrant(g,payload,permissions,config,at,persistentOwner))return null;
       if(auth0Scopes&&g.scopes.some(s=>!auth0Scopes.has(s)))return null;
       const principal=Object.freeze({
         uid:g.uid,issuer,audience:resource,subject:payload.sub,clientId:payload.client_id,
         grantId:g.id,authorizedAt:g.authorizedAt,grantScopes:Object.freeze([...g.scopes]),
-        scopes:Object.freeze(permissions),expiresAt:Math.min(payload.exp*1000,g.expiresAt)
+        scopes:Object.freeze(permissions),expiresAt:Math.min(payload.exp*1000,grantExpiresAt(g,persistentOwner))
       });
       verified.add(principal);
       return await active(principal)?principal:null;

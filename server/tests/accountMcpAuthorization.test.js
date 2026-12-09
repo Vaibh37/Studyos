@@ -120,6 +120,27 @@ test("owner rollout rejects another signed subject before granting access or pro
   assert.equal(f.calls.length, calls);
 });
 
+test("only the persistent owner grant outlives its original date and tokens still expire",async()=>{
+  const token=await signed();
+  const persistentOwner={uid:"firebase-alice",subject:"external-subject"};
+  const f=fixture({persistentOwner});
+  const marked={...f.getGrant(),expiresAt:now-1,keepLinked:true};
+  f.setGrant(marked);
+  const principal=await f.auth.verifyAccessToken(token);
+  assert.equal(principal.expiresAt,(t+300)*1000);
+  assert.equal(await f.auth.verifyAccessToken(await signed({exp:t-1})),null);
+  assert.equal(await f.auth.verifyActiveAccount(principal),true);
+  f.setGrant({...marked,revokedAt:now});
+  assert.equal(await f.auth.verifyActiveAccount(principal),false);
+  for(const grant of [{...marked,uid:"firebase-bob"},{...marked,keepLinked:false}]){
+    f.setGrant(grant);
+    assert.equal(await f.auth.verifyAccessToken(token),null);
+  }
+  const disabled=fixture();
+  disabled.setGrant(marked);
+  assert.equal(await disabled.auth.verifyAccessToken(token),null);
+});
+
 test("origin issuer with trailing slash stays exact across discovery, tokens and grant lookup",async()=>{
   const slashIssuer=issuer+"/";
   const base=fixture();

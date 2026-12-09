@@ -744,6 +744,25 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal(await grantStore.eraseUser(bob),0);
     assert.equal(await grantStore.eraseUser(alice),1);
 
+    const pinnedCollection=mongoose.connection.db.collection("mcp_test_persistent_owner");
+    const baseConfig={issuer,resource,clientIds:[clientId],clock:()=>grantClock};
+    const persistentOwner={uid:alice,subject:externalSubject};
+    const pinned=createAccountGrantStore(pinnedCollection,{...baseConfig,persistentOwner});
+    const standard=createAccountGrantStore(pinnedCollection,baseConfig);
+    await pinned.ensureIndexes();
+    const originalExpiry=grantClock+60000;
+    const original=await standard.linkFromConsent({...consent,expiresAt:originalExpiry});
+    await standard.linkFromConsent({...consent,uid:bob,subject:"synthetic-bob",expiresAt:originalExpiry});
+    await pinned.retainActiveOwnerLink();
+    grantClock=originalExpiry+1;
+    assert.deepEqual(await pinned.listForUser(alice),[{id:original.id,authorizedAt:original.authorizedAt,scopes:["studyos:tasks:write"],expiresAt:null}]);
+    assert.deepEqual(await pinned.listForUser(bob),[]);
+    assert.equal(await standard.lookupGrant(request),null);
+    assert.equal((await pinned.lookupGrant(request)).id,original.id);
+    assert.equal(await pinned.disconnect(alice,original.id),true);
+    await pinned.retainActiveOwnerLink();
+    assert.equal(await pinned.lookupGrant(request),null);
+
 
 
   } finally {

@@ -59,7 +59,7 @@ export function createLinkConsentStore(collection){
 }
 export function createAuth0LinkConsent({
   issuer,redirectUri,linkClientId,mcpClientId,store,grantStore,
-  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject,connection,taskWrites=false
+  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject,connection,taskWrites=false,persistentOwner
 }){
   const origin=https(issuer);
   https(redirectUri);
@@ -123,7 +123,7 @@ export function createAuth0LinkConsent({
       const approval={uid,attemptId:pending.attemptId,phase:"confirm",subject:payload.sub,email:payload.email,
         expiresAt:new Date(Math.min(pending.expiresAt.getTime(),verifiedAt+lifetime))};
       if(!await store.finish(uid,pending.attemptId,approval,new Date(verifiedAt)))throw Error("Authorization expired or superseded");
-      return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime(),...(taskWrites?{taskWritesAvailable:true}:{})};
+      return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime(),...(taskWrites?{taskWritesAvailable:true}:{}),...(persistentOwner?{keepLinked:true}:{})};
     },
     async approve(request,{approvalId,confirmed,allowTaskWrites=false}={}){
       const uid=await browser(request);
@@ -136,7 +136,7 @@ export function createAuth0LinkConsent({
         const grantedScopes=allowTaskWrites?[...scopes,"studyos:tasks:write"]:[...scopes];
         const grant=await grantStore.linkFromConsent({uid,subject:approved.subject,clientId:mcpClientId,
           scopes:grantedScopes,expiresAt:now+7*86400000},session);
-        return {linked:true,grantId:grant.id,scopes:[...scopes],expiresAt:grant.expiresAt};
+        return {linked:true,grantId:grant.id,scopes:grantedScopes,expiresAt:grant.keepLinked?null:grant.expiresAt};
       });
     },
     async status(request){

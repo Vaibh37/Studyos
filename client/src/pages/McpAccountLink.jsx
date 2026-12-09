@@ -99,6 +99,7 @@ export default function McpAccountLink(){
         <h2>Approve account connection</h2>
         <p>Auth0 account: {review.auth0Email}</p>
         <p>Permissions: read workspace overview and study tasks for your currently signed-in StudyOS account.</p>
+        {review.keepLinked&&<p>This connection stays active until you disconnect it.</p>}
         <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> I approve this account connection and these read permissions.</label>
         {review.taskWritesAvailable&&<div><label><input type="checkbox" checked={allowTaskWrites} disabled={busy} onChange={e=>setAllowTaskWrites(e.target.checked)}/> Allow ChatGPT to propose task creation and edits. Approve each change in StudyOS before it is saved.</label></div>}
         <div><button type="button" disabled={busy||!confirmed} onClick={approve}>Approve connection</button> <button type="button" disabled={busy} onClick={()=>{setReview(null);setConfirmed(false);}}>Cancel</button></div>
@@ -107,7 +108,7 @@ export default function McpAccountLink(){
         <h2>Connections</h2>
         <button type="button" disabled={busy} onClick={()=>perform(status)}>Check connections</button>
         {loaded&&connections.length===0&&<p>No active connections.</p>}
-        {connections.map(c=><div key={c.id}><p>{c.scopes?.includes("studyos:tasks:write")?"Read access and approved task changes":"Read-only access"} until {new Date(c.expiresAt).toLocaleString()}</p><button type="button" disabled={busy} onClick={()=>disconnect(c.id)}>Disconnect</button></div>)}
+        {connections.map(c=><div key={c.id}><p>{c.scopes?.includes("studyos:tasks:write")?"Read access and approved task changes":"Read-only access"} {c.expiresAt===null?"until you disconnect":`until ${new Date(c.expiresAt).toLocaleString()}`}</p><button type="button" disabled={busy} onClick={()=>disconnect(c.id)}>Disconnect</button></div>)}
       </section>
       {hasTaskWrites&&<section aria-label="Pending task changes">
         <h2>Pending task changes</h2>

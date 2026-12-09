@@ -44,6 +44,8 @@ export function readAccountMcpConfig(env){
   const ownerUid = env.STUDYOS_MCP_OWNER_FIREBASE_UID;
   const ownerSubject = env.STUDYOS_MCP_OWNER_AUTH0_SUBJECT;
   const taskWrites=env.STUDYOS_MCP_TASK_WRITES_ENABLED==="true";
+  const keepOwnerLinked=env.STUDYOS_MCP_KEEP_OWNER_LINKED==="true";
+  if(keepOwnerLinked&&!ownerUid)throw Error("Persistent MCP access requires an owner rollout");
   if(taskWrites&&!ownerUid&&!testUids)throw Error("MCP task writes require a restricted rollout");
   if (ownerUid !== undefined || ownerSubject !== undefined) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerUid ?? "") ||
@@ -52,7 +54,7 @@ export function readAccountMcpConfig(env){
     }
     // Retain synthetic settings across deployments so older releases remain
     // restricted to the isolated database if Render rolls back this version.
-    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject,taskWrites});
+    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject,taskWrites,keepOwnerLinked});
   }
   return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,taskWrites,
     testUids: testUids ? Object.freeze(testUids) : undefined});
@@ -104,7 +106,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       !(topology.setName || topology.msg === "isdbgrid")) {
     throw Error("Account MCP requires MongoDB transactions");
   }
-  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject,taskWrites}=config;
+  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject,taskWrites,keepOwnerLinked}=config;
   const allowed = new Set(testUids);
   const allowsUser = uid => ownerUid ? uid === ownerUid : !testUids || allowed.has(uid);
   if (testUids) {
@@ -116,13 +118,15 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   } else if (testDatabase) {
     throw Error("An isolated test database requires explicit test accounts");
   }
-  const grantStore=grants.createAccountGrantStore(db.collection(grants.accountGrantCollection),{issuer,resource,clientIds:[mcpClientId],clock});
+  const persistentOwner=keepOwnerLinked?{uid:ownerUid,subject:ownerSubject}:undefined;
+  const grantStore=grants.createAccountGrantStore(db.collection(grants.accountGrantCollection),{issuer,resource,clientIds:[mcpClientId],clock,persistentOwner});
   const consentStore=createLinkConsentStore(db.collection(linkConsentCollection));
   await grantStore.ensureIndexes();await consentStore.ensureIndexes();
+  if(persistentOwner)await grantStore.retainActiveOwnerLink();
   const authorization=createAccountAuthorization({
     issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
     revocationPolicy:"auth0-read-only-grant",lookupGrant:q=>grantStore.lookupGrant(q),
-    allowedSubject:ownerSubject,taskWrites,keyResolver,
+    allowedSubject:ownerSubject,taskWrites,keyResolver,persistentOwner,
     getFirebaseUser:uid=>allowsUser(uid)?firebaseAuth.getUser(uid):null,clock
   });
   const account=data??accountData.loadAccountData(),budget=createAccountBudget(clock,20);
@@ -175,7 +179,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const transport=createAccountTransport({issuer,resource,run,taskWrites});
   const linkRouter=createAccountLinkRouter({
     issuer,redirectUri,linkClientId,mcpClientId,store:consentStore,grantStore,appIds:[appId],clock,
-    allowedSubject:ownerSubject,connection,taskWrites,mutationApprovalForSession,
+    allowedSubject:ownerSubject,connection,taskWrites,mutationApprovalForSession,persistentOwner,
     // Consume approval and change the grant together. A disconnect must
     // not leave a consumed approval free to create a grant after it returns.
     withLinkTransaction:withTransaction,
