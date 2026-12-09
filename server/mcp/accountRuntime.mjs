@@ -36,8 +36,16 @@ export function readAccountMcpConfig(env){
       testUids.some(uid => !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)))) {
     throw Error("StudyOS MCP testing requires two distinct Firebase account IDs");
   }
+  const ownerUid = env.STUDYOS_MCP_OWNER_FIREBASE_UID;
+  const ownerSubject = env.STUDYOS_MCP_OWNER_AUTH0_SUBJECT;
+  if (ownerUid !== undefined || ownerSubject !== undefined) {
+    if (testUids || !/^[a-zA-Z0-9_-]{1,128}$/.test(ownerUid ?? "") ||
+        !/^[A-Za-z0-9_-]+\|[^\s\x00-\x1f\x7f]+$/.test(ownerSubject ?? "") || ownerSubject.length > 256) {
+      throw Error("StudyOS MCP owner rollout requires one Firebase UID and one Auth0 subject, with synthetic mode off");
+    }
+  }
   return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,
-    testUids: testUids ? Object.freeze(testUids) : undefined});
+    testUids: testUids ? Object.freeze(testUids) : undefined, ownerUid, ownerSubject});
 }
 
 export function createAccountMcpDiscoveryRuntime(env) {
@@ -86,9 +94,9 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       !(topology.setName || topology.msg === "isdbgrid")) {
     throw Error("Account MCP requires MongoDB transactions");
   }
-  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,testUids}=config;
+  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,testUids,ownerUid,ownerSubject}=config;
   const allowed = new Set(testUids);
-  const allowsUser = uid => !testUids || allowed.has(uid);
+  const allowsUser = uid => ownerUid ? uid === ownerUid : !testUids || allowed.has(uid);
   if (testUids) {
     if (!testDatabase || testDatabase.client !== mongoClient || testDatabase.databaseName !== mcpSyntheticDatabaseName ||
         db.databaseName === testDatabase.databaseName || !data) {
@@ -104,6 +112,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const authorization=createAccountAuthorization({
     issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
     revocationPolicy:"auth0-read-only-grant",lookupGrant:q=>grantStore.lookupGrant(q),
+    allowedSubject:ownerSubject,
     getFirebaseUser:uid=>allowsUser(uid)?firebaseAuth.getUser(uid):null,clock
   });
   const account=data??accountData.loadAccountData(),budget=createReadBudget(clock);
@@ -123,6 +132,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const transport=createReadOnlyAccountTransport({issuer,resource,run});
   const linkRouter=createAccountLinkRouter({
     issuer,redirectUri,linkClientId,mcpClientId,store:consentStore,grantStore,appIds:[appId],clock,
+    allowedSubject:ownerSubject,
     // Consume approval and change the grant together. A disconnect must
     // not leave a consumed approval free to create a grant after it returns.
     withLinkTransaction:operation=>mongoClient.withSession(session=>
