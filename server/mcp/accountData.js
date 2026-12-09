@@ -140,10 +140,19 @@ function createAccountData({models,handlers}){
   }
   return {read,write};
 }
+function accountModels() {
+  return {Task:require("../models/Task"),Subject:require("../models/Subject"),Note:require("../models/Note"),Event:require("../models/Event"),FlashcardDeck:require("../models/FlashcardDeck"),StudySession:require("../models/StudySession"),VisitStreak:require("../models/VisitStreak")};
+}
 function loadAccountData(){
   return createAccountData({
-    models:{Task:require("../models/Task"),Subject:require("../models/Subject"),Note:require("../models/Note"),Event:require("../models/Event"),FlashcardDeck:require("../models/FlashcardDeck"),StudySession:require("../models/StudySession"),VisitStreak:require("../models/VisitStreak")},
+    models:accountModels(),
     handlers:Object.assign({},...["task","subject","note","event","flashcard"].map(k=>require("../routes/"+k+"Routes").accountMcpHandlers))
   });
 }
-module.exports={createAccountData,loadAccountData};
+function loadAccountTestData(connection) {
+  const models = Object.fromEntries(Object.entries(accountModels()).map(([key, model]) => [
+    key, connection.model(model.modelName, model.schema, model.collection.name),
+  ]));
+  return createAccountData({ models, handlers: {} });
+}
+module.exports={createAccountData,loadAccountData,loadAccountTestData};

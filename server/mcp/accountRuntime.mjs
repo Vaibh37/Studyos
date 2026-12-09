@@ -6,6 +6,8 @@ import {createLinkConsentStore,linkConsentCollection} from "./accountLinkConsent
 import {createAccountLinkRouter} from "./accountLinkRouter.mjs";
 import {createReadOnlyAccountTransport} from "./sdk-package/accountTransport.mjs";
 
+export const mcpSyntheticDatabaseName = "studyos_mcp_synthetic";
+
 function readDiscoveryConfig(env) {
   const issuer = env.STUDYOS_MCP_ISSUER;
   const resource = env.STUDYOS_MCP_RESOURCE;
@@ -29,7 +31,13 @@ export function readAccountMcpConfig(env){
   if(callback.pathname!=="/mcp-link"||callback.origin!==env.FRONTEND_URL||
      ![linkClientId,mcpClientId,appId].every(v=>typeof v==="string"&&v.length>0&&v.length<=1024&&!/\s/.test(v))||
      linkClientId===mcpClientId)throw Error("Invalid account MCP configuration");
-  return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId});
+  const testUids = env.STUDYOS_MCP_TEST_FIREBASE_UIDS?.split(",").map(uid => uid.trim());
+  if (testUids && (testUids.length !== 2 || new Set(testUids).size !== 2 ||
+      testUids.some(uid => !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)))) {
+    throw Error("StudyOS MCP testing requires two distinct Firebase account IDs");
+  }
+  return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,
+    testUids: testUids ? Object.freeze(testUids) : undefined});
 }
 
 export function createAccountMcpDiscoveryRuntime(env) {
@@ -68,7 +76,7 @@ function createReadBudget(clock){
   };
 }
 
-export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,verifyAppCheckToken,data,clock=Date.now}){
+export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,verifyAppCheckToken,data,testDatabase,clock=Date.now}){
   const config=readAccountMcpConfig(env);
   if(!config)return null;
   if(!db||typeof db.command!=="function"||typeof db.collection!=="function"||typeof firebaseAuth?.verifyIdToken!=="function"||typeof firebaseAuth?.getUser!=="function"||
@@ -78,14 +86,25 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       !(topology.setName || topology.msg === "isdbgrid")) {
     throw Error("Account MCP requires MongoDB transactions");
   }
-  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId}=config;
+  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,testUids}=config;
+  const allowed = new Set(testUids);
+  const allowsUser = uid => !testUids || allowed.has(uid);
+  if (testUids) {
+    if (!testDatabase || testDatabase.client !== mongoClient || testDatabase.databaseName !== mcpSyntheticDatabaseName ||
+        db.databaseName === testDatabase.databaseName || !data) {
+      throw Error("StudyOS MCP testing requires an isolated database and read adapter");
+    }
+    db = testDatabase;
+  } else if (testDatabase) {
+    throw Error("An isolated test database requires explicit test accounts");
+  }
   const grantStore=grants.createAccountGrantStore(db.collection(grants.accountGrantCollection),{issuer,resource,clientIds:[mcpClientId],clock});
   const consentStore=createLinkConsentStore(db.collection(linkConsentCollection));
   await grantStore.ensureIndexes();await consentStore.ensureIndexes();
   const authorization=createAccountAuthorization({
     issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
     revocationPolicy:"auth0-read-only-grant",lookupGrant:q=>grantStore.lookupGrant(q),
-    getFirebaseUser:uid=>firebaseAuth.getUser(uid),clock
+    getFirebaseUser:uid=>allowsUser(uid)?firebaseAuth.getUser(uid):null,clock
   });
   const account=data??accountData.loadAccountData(),budget=createReadBudget(clock);
   const metadataUrl=new URL(resource).origin+"/.well-known/oauth-protected-resource/mcp/account";
@@ -106,7 +125,10 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
     // not leave a consumed approval free to create a grant after it returns.
     withLinkTransaction:operation=>mongoClient.withSession(session=>
       session.withTransaction(()=>operation(session),{writeConcern:{w:"majority"}})),
-    verifyFirebaseIdToken:(token,revoke)=>firebaseAuth.verifyIdToken(token,revoke),
+    verifyFirebaseIdToken:async (token,revoke)=>{
+      const user = await firebaseAuth.verifyIdToken(token,revoke);
+      return allowsUser(user.uid) ? user : null;
+    },
     verifyAppCheckToken
   });
   return Object.freeze({transport,linkRouter,resource,close:()=>transport.close()});
