@@ -70,10 +70,19 @@ function valid(s,v){
 }
 const err=(message,status=400,meta)=>({isError:true,content:[{type:"text",text:message}],structuredContent:{status},...(meta?{_meta:meta}:{})});
 const ok=data=>({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});
+function accountOAuthChallenge(status, scope, metadataUrl) {
+  const reason = status === 401 ? "invalid_token" : "insufficient_scope";
+  const message = status === 401 ? "Connect your StudyOS account." : "Grant the required StudyOS permission.";
+  return err(message, status, {
+    "mcp/www_authenticate": [
+      `Bearer resource_metadata="${metadataUrl}", scope="${scope}", error="${reason}", error_description="StudyOS account authorization required"`,
+    ],
+  });
+}
 function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,issuer,resource,metadataUrl,now=Date.now,confirmMutation=async()=>false}){
   if(typeof verifyAccessToken!=="function"||typeof verifyActiveAccount!=="function"||!data||typeof data.read!=="function"||typeof data.write!=="function"||![issuer,resource,metadataUrl].every(s=>typeof s==="string"&&s.startsWith("https://")&&!/["\r\n]/.test(s)))throw new Error("Account MCP needs trusted authorization and a configured account gateway");
   function challenge(status,scope){
-    return err(status===401?"Connect your StudyOS account.":"Grant the required StudyOS permission.",status,{"mcp/www_authenticate":["Bearer resource_metadata=\""+metadataUrl+"\", scope=\""+scope+"\", error=\""+(status===401?"invalid_token":"insufficient_scope")+"\", error_description=\"StudyOS account authorization required\""]});
+    return accountOAuthChallenge(status,scope,metadataUrl);
   }
   return async function run(name,args,bearer){
     const row=byName.get(name);
@@ -101,4 +110,4 @@ function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,iss
     }catch{return err("StudyOS could not confirm this operation. Inspect current data before retrying.",500);}
   };
 }
-module.exports={toolDefinitions:Object.freeze(catalog.map(t=>t.definition)),scopes,createAccountToolRunner};
+module.exports={toolDefinitions:Object.freeze(catalog.map(t=>t.definition)),scopes,accountOAuthChallenge,createAccountToolRunner};

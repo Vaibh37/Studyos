@@ -124,10 +124,18 @@ test("registration discovery publishes schemas but cannot link or read accounts"
     const { tools } = await call("tools/list");
     assert.deepEqual(tools.map(tool => tool.name).sort(), ["get_task", "get_workspace_overview", "list_tasks"]);
     assert.ok(tools.every(tool => tool._meta.securitySchemes[0].type === "oauth2"));
-    for (const authorization of [undefined, "Bearer synthetic-registration-test"]) {
-      const denied = await call("tools/call", { name: "list_tasks", arguments: {} }, authorization);
+    for (const [name, scope] of [["list_tasks", "studyos:tasks:read"], ["get_workspace_overview", "studyos:overview:read"]]) {
+      const request = { name, arguments: {} };
+      const challenge = await call("tools/call", request);
+      assert.equal(challenge.isError, true);
+      assert.deepEqual(challenge.structuredContent, { status: 401 });
+      assert.deepEqual(challenge._meta["mcp/www_authenticate"], [
+        `Bearer resource_metadata="${metadataUrl}", scope="${scope}", error="invalid_token", error_description="StudyOS account authorization required"`,
+      ]);
+      const denied = await call("tools/call", request, "Bearer synthetic-registration-test");
       assert.equal(denied.isError, true);
       assert.deepEqual(denied.structuredContent, { status: 503 });
+      assert.equal(denied._meta, undefined);
     }
   } finally {
     await discovery.close();
