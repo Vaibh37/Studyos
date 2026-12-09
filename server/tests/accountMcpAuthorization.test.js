@@ -200,7 +200,7 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   };
   const makeProof=overrides=>new SignJWT({iss:linkIssuer,aud:linkClient,sub:"fixture-external",nonce,iat:t,exp:t+120,auth_time:t,email:"fixture@example.test",email_verified:true,...overrides}).setProtectedHeader({alg:"RS256",typ:"JWT"}).sign(key.privateKey);
   const consent=createAuth0LinkConsent({issuer:linkIssuer,redirectUri,linkClientId:linkClient,mcpClientId:clientId,store,withLinkTransaction,
-    allowedSubject:"fixture-external",
+    allowedSubject:"fixture-external",connection:"Fixture-Closed-Realm",
     grantStore:{async linkFromConsent(args,tx){assert.equal(tx,session);if(failGrant)throw Error("Fixture grant failure");grants++;grantArgs=args;return {id:"grant-fixture",expiresAt:args.expiresAt};},async disconnect(uid,id,tx){assert.equal(tx,session);return uid==="firebase-alice"&&id==="grant-fixture";},async listForUser(uid){assert.equal(uid,"firebase-alice");return [];}},
     verifyFirebaseSession:async request=>request==="alice"?{uid:"firebase-alice",auth_time:t}:request==="bob"?{uid:"firebase-bob",auth_time:t}:null,
     clock:()=>now,keyResolver:async()=>key.publicKey,
@@ -210,6 +210,7 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   const start=await consent.start("alice"),url=new URL(start.authorizeUrl);
   assert.equal(url.searchParams.get("code_challenge_method"),"S256");
   assert.equal(url.searchParams.get("max_age"),"0");
+  assert.equal(url.searchParams.get("connection"),"Fixture-Closed-Realm");
   nonce=url.searchParams.get("nonce");token=await makeProof({});
   const args={code:"synthetic-code",state:url.searchParams.get("state")};
   await assert.rejects(()=>consent.complete("bob",args));assert.equal(exchanges,0);
