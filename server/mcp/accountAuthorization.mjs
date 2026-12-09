@@ -64,7 +64,7 @@ function matchingGrant(g,claims,permissions,config,at){
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
-  clock=Date.now,keyResolver,revocationPolicy="introspection"
+  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject
 }){
   const config={issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy};
   requireConfig(config);
@@ -105,7 +105,8 @@ export function createAccountAuthorization({
       if(!["at+jwt","application/at+jwt"].includes(protectedHeader.typ)||
         protectedHeader.jku!==undefined||protectedHeader.x5u!==undefined||
         !matchesAudience(payload.aud,resource,issuer,auth0ReadOnly)||
-        !nonempty(payload.sub,256)||!nonempty(payload.jti,256)||!clients.has(payload.client_id)||
+        !nonempty(payload.sub,256)||(allowedSubject!==undefined&&payload.sub!==allowedSubject)||
+        !nonempty(payload.jti,256)||!clients.has(payload.client_id)||
         !Number.isSafeInteger(payload.iat)||!Number.isSafeInteger(payload.exp)||
         payload.iat*1000>at||payload.exp*1000<=at||payload.exp-payload.iat>600||
         !permissions)return null;

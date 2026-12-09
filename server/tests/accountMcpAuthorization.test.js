@@ -109,6 +109,17 @@ test("a verified OAuth token without a StudyOS grant points to account linking w
   assert.ok(bad._meta["mcp/www_authenticate"]);
 });
 
+test("owner rollout rejects another signed subject before granting access or prompting to link", async () => {
+  const f = fixture({ allowedSubject: "external-subject" });
+  assert.ok(await f.auth.verifyAccessToken(await signed()));
+  const original = f.getGrant();
+  f.setGrant({ ...original, subject: "other-subject" });
+  const other = await signed({ sub: "other-subject" });
+  const calls = f.calls.length;
+  assert.equal(await f.auth.resolveAccessToken(other, accountLinkRequired), null);
+  assert.equal(f.calls.length, calls);
+});
+
 test("origin issuer with trailing slash stays exact across discovery, tokens and grant lookup",async()=>{
   const slashIssuer=issuer+"/";
   const base=fixture();
@@ -189,6 +200,7 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   };
   const makeProof=overrides=>new SignJWT({iss:linkIssuer,aud:linkClient,sub:"fixture-external",nonce,iat:t,exp:t+120,auth_time:t,email:"fixture@example.test",email_verified:true,...overrides}).setProtectedHeader({alg:"RS256",typ:"JWT"}).sign(key.privateKey);
   const consent=createAuth0LinkConsent({issuer:linkIssuer,redirectUri,linkClientId:linkClient,mcpClientId:clientId,store,withLinkTransaction,
+    allowedSubject:"fixture-external",
     grantStore:{async linkFromConsent(args,tx){assert.equal(tx,session);if(failGrant)throw Error("Fixture grant failure");grants++;grantArgs=args;return {id:"grant-fixture",expiresAt:args.expiresAt};},async disconnect(uid,id,tx){assert.equal(tx,session);return uid==="firebase-alice"&&id==="grant-fixture";},async listForUser(uid){assert.equal(uid,"firebase-alice");return [];}},
     verifyFirebaseSession:async request=>request==="alice"?{uid:"firebase-alice",auth_time:t}:request==="bob"?{uid:"firebase-bob",auth_time:t}:null,
     clock:()=>now,keyResolver:async()=>key.publicKey,
@@ -216,7 +228,7 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   const beforeDisconnect=transactions;
   assert.deepEqual(await consent.disconnect("alice",{grantId:"grant-fixture"}),{disconnected:true});
   assert.equal(transactions,beforeDisconnect+1);
-  for(const overrides of [{nonce:"wrong"},{aud:clientId},{auth_time:t-301},{email_verified:false},{iss:"https://other.example.test/"}]){
+  for(const overrides of [{nonce:"wrong"},{aud:clientId},{auth_time:t-301},{email_verified:false},{iss:"https://other.example.test/"},{sub:"other-subject"}]){
     const next=new URL((await consent.start("alice")).authorizeUrl);nonce=next.searchParams.get("nonce");token=await makeProof(overrides);
     await assert.rejects(()=>consent.complete("alice",{code:"fixture-code",state:next.searchParams.get("state")}));
   }

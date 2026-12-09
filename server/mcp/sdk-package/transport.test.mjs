@@ -157,6 +157,22 @@ test("synthetic account verification requires a separate database and an exact t
   };
   const env = { ...base, STUDYOS_MCP_TEST_FIREBASE_UIDS: "fixture-a,fixture-b" };
   assert.deepEqual(readAccountMcpConfig(env).testUids, ["fixture-a", "fixture-b"]);
+  const ownerEnv = {
+    STUDYOS_MCP_OWNER_FIREBASE_UID: "fixture-owner",
+    STUDYOS_MCP_OWNER_AUTH0_SUBJECT: "auth0|fixture-owner",
+  };
+  const owner = readAccountMcpConfig({ ...base, ...ownerEnv });
+  assert.equal(owner.ownerUid, "fixture-owner");
+  assert.equal(owner.ownerSubject, "auth0|fixture-owner");
+  assert.equal(owner.testUids, undefined);
+  assert.deepEqual(readAccountMcpConfig({ ...env, ...ownerEnv }), owner);
+  for (const invalid of [
+    { STUDYOS_MCP_OWNER_FIREBASE_UID: "fixture-owner" },
+    { STUDYOS_MCP_OWNER_AUTH0_SUBJECT: "auth0|fixture-owner" },
+    { ...ownerEnv, STUDYOS_MCP_OWNER_AUTH0_SUBJECT: "fixture@example.test" },
+  ]) {
+    assert.throws(() => readAccountMcpConfig({ ...base, ...invalid }), /owner rollout/);
+  }
   for (const invalid of ["", "fixture-a", "fixture-a,fixture-a", "fixture-a/other,fixture-b"]) {
     assert.throws(() => readAccountMcpConfig({ ...base, STUDYOS_MCP_TEST_FIREBASE_UIDS: invalid }), /distinct Firebase/);
   }

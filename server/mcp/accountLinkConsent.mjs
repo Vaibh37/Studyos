@@ -59,7 +59,7 @@ export function createLinkConsentStore(collection){
 }
 export function createAuth0LinkConsent({
   issuer,redirectUri,linkClientId,mcpClientId,store,grantStore,
-  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver
+  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject
 }){
   const origin=https(issuer);
   https(redirectUri);
@@ -112,7 +112,8 @@ export function createAuth0LinkConsent({
       if(payload.aud!==linkClientId||payload.nonce!==pending.nonce||
          (payload.azp!==undefined&&payload.azp!==linkClientId)||
          protectedHeader.jku!==undefined||protectedHeader.x5u!==undefined||
-         !bounded(payload.sub,256)||!Number.isSafeInteger(payload.auth_time)||
+         !bounded(payload.sub,256)||(allowedSubject!==undefined&&payload.sub!==allowedSubject)||
+         !Number.isSafeInteger(payload.auth_time)||
          payload.auth_time*1000<pending.createdAt-1000||payload.auth_time*1000>verifiedAt||
          payload.email_verified!==true||!bounded(payload.email,320))throw Error("Auth0 identity proof rejected");
       // Email is display-only. Identity uses the verified issuer and subject.
@@ -129,7 +130,7 @@ export function createAuth0LinkConsent({
       return withLinkTransaction(async session=>{
         const now=at();
         const approved=await store.approve(uid,approvalId,new Date(now),session);
-        if(!approved)throw Error("Account-link approval expired or already used");
+        if(!approved||(allowedSubject!==undefined&&approved.subject!==allowedSubject))throw Error("Account-link approval expired or already used");
         const grant=await grantStore.linkFromConsent({uid,subject:approved.subject,clientId:mcpClientId,
           scopes:[...scopes],expiresAt:now+7*86400000},session);
         return {linked:true,grantId:grant.id,scopes:[...scopes],expiresAt:grant.expiresAt};
