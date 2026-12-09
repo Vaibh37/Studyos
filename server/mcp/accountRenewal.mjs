@@ -10,7 +10,7 @@ const refreshPattern = /^sos-refresh_([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})\.(
 const validValue = (value,max) => typeof value === "string" && value.length > 0 && value.length <= max && !/\s/.test(value);
 const exact = (a,b) => typeof a === "string" && typeof b === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a),Buffer.from(b));
 
-export function createAccountRenewal({collection,issuer,resource,clientId,callback,owner,secret,clock=Date.now,fetchImpl=fetch}) {
+export function createAccountRenewal({collection,issuer,resource,clientId,callback,owner,secret,withGrant,clock=Date.now,fetchImpl=fetch}) {
   if(!/^[a-f0-9]{64}$/.test(secret)||!owner?.uid||!owner?.subject||!/^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[a-zA-Z0-9_-]+)$/.test(callback))throw Error("Invalid StudyOS renewal configuration");
   const endpoint=new URL("oauth/token",issuer);
   const key=Buffer.from(secret,"hex");
@@ -53,8 +53,9 @@ export function createAccountRenewal({collection,issuer,resource,clientId,callba
           const id=random(), issued=credentials(id,random());
           // Only hashes survive issuance. The existing signed access and ID
           // tokens remain the first response so the client sees the Auth0 issuer.
-          await collection.replaceOne({uid:principal.uid,grantId:principal.grantId},{id,uid:principal.uid,grantId:principal.grantId,subject:principal.subject,
-            clientId,clientHash,scopes:principal.scopes,authorizedAt:principal.authorizedAt,refreshHash:issued.refreshHash},{upsert:true});
+          const saved=await withGrant(principal,session=>collection.replaceOne({uid:principal.uid},{id,uid:principal.uid,grantId:principal.grantId,subject:principal.subject,
+            clientId,clientHash,scopes:principal.scopes,authorizedAt:principal.authorizedAt,refreshHash:issued.refreshHash},{upsert:true,session}));
+          if(!saved)return invalidGrant(res);
           return response(res,200,{access_token:payload.access_token,token_type:"Bearer",expires_in:Math.max(0,Math.floor((principal.expiresAt-clock())/1000)),
             scope:principal.scopes.join(" "),refresh_token:issued.refresh,...(typeof payload.id_token==="string"?{id_token:payload.id_token}:{})});
         }
@@ -86,7 +87,7 @@ export function createAccountRenewal({collection,issuer,resource,clientId,callba
     return routes;
   }
   return Object.freeze({
-    async ensureIndexes(){await collection.createIndex({id:1},{unique:true});await collection.createIndex({accessHash:1},{unique:true,sparse:true});await collection.createIndex({uid:1,grantId:1},{unique:true});},
+    async ensureIndexes(){await collection.createIndex({id:1},{unique:true});await collection.createIndex({accessHash:1},{unique:true,sparse:true});await collection.createIndex({uid:1},{unique:true});},
     async findAccess(token){
       if(!token.startsWith(accessPrefix)||!digestPattern.test(token.slice(accessPrefix.length)))return null;
       return collection.findOne({accessHash:hmac("stored-access",token),accessExpiresAt:{$gt:clock()}});

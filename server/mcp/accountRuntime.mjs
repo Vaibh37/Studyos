@@ -130,8 +130,12 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const consentStore=createLinkConsentStore(db.collection(linkConsentCollection));
   await grantStore.ensureIndexes();await consentStore.ensureIndexes();
   if(persistentOwner)await grantStore.retainActiveOwnerLink();
+  const withTransaction=operation=>mongoClient.withSession(session=>
+    session.withTransaction(()=>operation(session),{writeConcern:{w:"majority"}}));
   const renewal=keepOAuthSession?createAccountRenewal({collection:db.collection(renewalCollection),issuer,resource,
-    clientId:mcpClientId,callback:env.STUDYOS_MCP_CHATGPT_CALLBACK,owner:persistentOwner,secret:env.STUDYOS_MCP_RENEWAL_SECRET,clock}):undefined;
+    clientId:mcpClientId,callback:env.STUDYOS_MCP_CHATGPT_CALLBACK,owner:persistentOwner,secret:env.STUDYOS_MCP_RENEWAL_SECRET,clock,
+    withGrant:(principal,operation)=>withTransaction(async session=>
+      await grantStore.lockRenewal(principal,session)?operation(session):false)}):undefined;
   if(renewal)await renewal.ensureIndexes();
   const authorization=createAccountAuthorization({
     issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
@@ -140,8 +144,6 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
     getFirebaseUser:uid=>allowsUser(uid)?firebaseAuth.getUser(uid):null,clock
   });
   const account=data??accountData.loadAccountData(),budget=createAccountBudget(clock,20);
-  const withTransaction=operation=>mongoClient.withSession(session=>
-    session.withTransaction(()=>operation(session),{writeConcern:{w:"majority"}}));
   let executeMutation,mutationApprovalForSession;
   if(taskWrites){
     const approvalStore=approvals.createMongoApprovalStore(db.collection(approvals.mutationApprovalCollection));

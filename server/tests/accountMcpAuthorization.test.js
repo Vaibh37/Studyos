@@ -298,7 +298,7 @@ test("OAuth renewal preserves the owner grant, rotates credentials and rejects r
   const grant={...f.getGrant(),issuer,keepLinked:true};
   f.setGrant(grant);
   const providerToken=await signed({iss:issuer});
-  renewal=createAccountRenewal({collection,issuer,resource,clientId,callback,owner,secret:"f".repeat(64),clock:()=>clock,
+  renewal=createAccountRenewal({collection,issuer,resource,clientId,callback,owner,secret:"f".repeat(64),withGrant:async (_,save)=>{await save();return true;},clock:()=>clock,
     fetchImpl:async(url,request)=>{
       assert.equal(url.href,issuer+"oauth/token");
       assert.equal(request.body.get("code_verifier"),"fixture-pkce");
