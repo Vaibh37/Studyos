@@ -517,12 +517,22 @@ const startServer =
 
       if(accountMcpEnabled){
         try{
-          const {createAccountMcpRuntime}=await import("./mcp/accountRuntime.mjs");
+          const {createAccountMcpRuntime,readAccountMcpConfig,mcpSyntheticDatabaseName}=await import("./mcp/accountRuntime.mjs");
           const {getAppCheck}=require("firebase-admin/app-check");
+          let testOptions;
+          if (readAccountMcpConfig(process.env).testUids) {
+            if (mongoose.connection.name === mcpSyntheticDatabaseName) throw Error("MCP test database must be separate");
+            const isolated = mongoose.connection.useDb(mcpSyntheticDatabaseName, { useCache: true });
+            testOptions = {
+              testDatabase: isolated.db,
+              data: require("./mcp/accountData").loadAccountTestData(isolated),
+            };
+          }
           accountMcpRuntime=await createAccountMcpRuntime({
             env:process.env,db:mongoose.connection.db,mongoClient:mongoose.connection.getClient(),
             firebaseAuth:require("./config/firebaseAdmin"),
-            verifyAppCheckToken:token=>getAppCheck().verifyToken(token)
+            verifyAppCheckToken:token=>getAppCheck().verifyToken(token),
+            ...testOptions
           });
         }catch{
           // Existing application startup is independent of optional MCP.

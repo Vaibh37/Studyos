@@ -141,3 +141,52 @@ test("registration discovery publishes schemas but cannot link or read accounts"
     await discovery.close();
   }
 });
+
+test("synthetic account verification requires a separate database and an exact two-account allowlist", async () => {
+  const { createAccountMcpRuntime, readAccountMcpConfig, mcpSyntheticDatabaseName } =
+    await import("../accountRuntime.mjs");
+  const base = {
+    STUDYOS_MCP_READ_ONLY_ENABLED: "true",
+    STUDYOS_MCP_ISSUER: issuer,
+    STUDYOS_MCP_RESOURCE: resource,
+    STUDYOS_MCP_CHATGPT_CLIENT_ID: "fixture-mcp",
+    STUDYOS_MCP_LINK_CLIENT_ID: "fixture-link",
+    STUDYOS_MCP_LINK_REDIRECT_URI: "https://studyos.example.test/mcp-link",
+    STUDYOS_MCP_WEB_APP_ID: "fixture-app",
+    FRONTEND_URL: "https://studyos.example.test",
+  };
+  const env = { ...base, STUDYOS_MCP_TEST_FIREBASE_UIDS: "fixture-a,fixture-b" };
+  assert.deepEqual(readAccountMcpConfig(env).testUids, ["fixture-a", "fixture-b"]);
+  for (const invalid of ["", "fixture-a", "fixture-a,fixture-a", "fixture-a/other,fixture-b"]) {
+    assert.throws(() => readAccountMcpConfig({ ...base, STUDYOS_MCP_TEST_FIREBASE_UIDS: invalid }), /distinct Firebase/);
+  }
+  const mongoClient = { withSession() {} };
+  const calls = [];
+  const db = {
+    databaseName: "production",
+    async command() { return { setName: "fixture", logicalSessionTimeoutMinutes: 30 }; },
+    collection() { assert.fail("Synthetic mode cannot create collections in the normal database"); },
+  };
+  const testDatabase = {
+    client: mongoClient,
+    databaseName: mcpSyntheticDatabaseName,
+    collection(name) {
+      calls.push(name);
+      return { async createIndex() {} };
+    },
+  };
+  const setup = {
+    env, db, mongoClient, testDatabase, data: {},
+    firebaseAuth: { verifyIdToken() {}, getUser() {} },
+    verifyAppCheckToken() {},
+  };
+  await assert.rejects(() => createAccountMcpRuntime({ ...setup, data: undefined }), /isolated database/);
+  await assert.rejects(() => createAccountMcpRuntime({ ...setup, testDatabase: db }), /isolated database/);
+  await assert.rejects(() => createAccountMcpRuntime({ ...setup, env: base }), /explicit test accounts/);
+  const runtime = await createAccountMcpRuntime(setup);
+  try {
+    assert.deepEqual(calls.sort(), ["mcpAccountGrants", "mcpLinkConsent"]);
+  } finally {
+    await runtime.close();
+  }
+});
