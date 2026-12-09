@@ -279,6 +279,65 @@ test("task-write scope requires an enabled rollout and explicit account-link con
   ]);
 });
 
+test("OAuth renewal preserves the owner grant, rotates credentials and rejects reuse",async()=>{
+  const {createAccountRenewal}=await import("../mcp/accountRenewal.mjs");
+  const express=require("express");
+  const callback="https://chatgpt.com/connector_platform_oauth_redirect";
+  const issuer="https://fixture-renewal.auth0.com/";
+  const owner={uid:"firebase-alice",subject:"external-subject"};
+  let clock=now,stored,renewal;
+  const matches=q=>stored&&Object.entries(q).every(([k,v])=>v?.$gt!==undefined?stored[k]>v.$gt:stored[k]===v);
+  const collection={
+    async findOne(q){return matches(q)?{...stored}:null;},
+    async replaceOne(_q,row){stored={...row};},
+    async findOneAndUpdate(q,update){if(!matches(q))return null;Object.assign(stored,update.$set);return {...stored};},
+    async deleteOne(q){if(matches(q))stored=null;},
+  };
+  const f=fixture({clock:()=>clock,persistentOwner:owner,findRenewedAccess:token=>renewal.findAccess(token),
+    issuer,resource,revocationPolicy:"auth0-read-only-grant",checkTokenActive:undefined,jwksUrl:issuer+".well-known/jwks.json"});
+  const grant={...f.getGrant(),issuer,keepLinked:true};
+  f.setGrant(grant);
+  const providerToken=await signed({iss:issuer});
+  renewal=createAccountRenewal({collection,issuer,resource,clientId,callback,owner,secret:"f".repeat(64),withGrant:async (_,save)=>{await save();return true;},clock:()=>clock,
+    fetchImpl:async(url,request)=>{
+      assert.equal(url.href,issuer+"oauth/token");
+      assert.equal(request.body.get("code_verifier"),"fixture-pkce");
+      return Response.json({access_token:providerToken,id_token:"fixture-id-token"});
+    }});
+  const app=express();app.use(renewal.router(f.auth));
+  const server=app.listen(0,"127.0.0.1");
+  await new Promise(resolve=>server.once("listening",resolve));
+  const submit=async fields=>{
+    const res=await fetch(`http://127.0.0.1:${server.address().port}`,{method:"POST",body:new URLSearchParams({client_id:clientId,client_secret:"fixture-client-secret",resource,...fields})});
+    assert.equal(res.headers.get("cache-control"),"no-store");
+    return {status:res.status,...await res.json()};
+  };
+  const start=()=>submit({grant_type:"authorization_code",redirect_uri:callback,code:"fixture-code",code_verifier:"fixture-pkce"});
+  const refresh=(token,fields={})=>submit({grant_type:"refresh_token",refresh_token:token,...fields});
+  try{
+    const initial=await start();
+    assert.equal(initial.access_token,providerToken);
+    assert.ok(!JSON.stringify(stored).includes(initial.refresh_token));
+    assert.ok(!JSON.stringify(stored).includes("fixture-client-secret"));
+    clock+=800000;
+    assert.equal(await f.auth.verifyAccessToken(providerToken),null);
+    assert.equal((await refresh(initial.refresh_token,{client_secret:"wrong"})).error,"invalid_grant");
+    const next=await refresh(initial.refresh_token);
+    assert.equal(next.status,200);
+    assert.equal((await f.auth.verifyAccessToken(next.access_token)).uid,owner.uid);
+    assert.equal((await refresh(initial.refresh_token)).refresh_token,next.refresh_token);
+    clock+=11000;
+    assert.equal((await refresh(initial.refresh_token)).error,"invalid_grant");
+    assert.equal(await f.auth.verifyAccessToken(next.access_token),null);
+    clock=now;
+    const current=await start();
+    const renewed=await refresh(current.refresh_token);
+    f.setGrant({...grant,id:"different-grant",authorizedAt:clock-20000});
+    assert.equal((await refresh(renewed.refresh_token)).error,"invalid_grant");
+    assert.equal(await f.auth.verifyAccessToken(renewed.access_token),null);
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
 test("browser account-link routes require exact origin, enrolled App Check, recent verified Firebase identity and strict arguments",async()=>{
   const express=require("express"),http=require("node:http");
   const {createAccountLinkRouter}=await import("../mcp/accountLinkRouter.mjs");

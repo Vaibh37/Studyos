@@ -101,3 +101,13 @@ Before enabling production writes, require green CI and verify the full provider
 For the pinned owner who requests standing task-write permission, set `STUDYOS_MCP_DIRECT_OWNER_TASK_WRITES=true` with the task-write flag enabled. The existing consent and `studyos:tasks:write` scope are still required. The owner can create and edit tasks without an individual approval in StudyOS. An identical retry on the same grant reuses a five-minute receipt saved in the same transaction as the task. Unset the direct-write flag to restore the per-change approval workflow.
 
 `STUDYOS_MCP_OWNER_WORKSPACE_ACCESS=true` expands the pinned, direct-write owner's catalog to subjects, notes, standalone calendar events, flashcards, study history, progress and exam plans. Declare `studyos:workspace:read` and `studyos:workspace:write` in Auth0 and grant those scopes only to the configured ChatGPT client. The owner must opt into each scope in StudyOS and authorize them in ChatGPT. Existing task-only grants are unaffected. Workspace mutations and their retry receipts commit in the same transaction as the grant lock. Backup, account settings, deletion, social and fabricated study activity remain outside this catalog.
+
+## Continuous ChatGPT authorization
+
+Set `STUDYOS_MCP_KEEP_OAUTH_SESSION=true` only for the persistent owner rollout. Set `STUDYOS_MCP_CHATGPT_CALLBACK` to the dedicated client's exact ChatGPT callback and store a 32-byte hex `STUDYOS_MCP_RENEWAL_SECRET` in Render.
+
+In the existing ChatGPT connector's Advanced OAuth settings, set the token URL to `https://studyos-iego.onrender.com/mcp/oauth/token` and keep the Auth0 authorization URL, dedicated client and `client_secret_post` settings. Authorize the connector once after that change. If the StudyOS grant lacks any desired workspace scopes, select them on the linking page first.
+
+The token exchange forwards the original PKCE code to Auth0. StudyOS then rotates its own refresh credentials and issues ten-minute access tokens. Refresh credentials have no time-based expiry. Every exchange and tool call checks the original grant and Firebase identity. Disconnecting, replacing the grant or deleting the account invalidates the old credentials. Confirm an authenticated tool call again after ten minutes to verify real ChatGPT renewal.
+
+To restore direct Auth0 token exchange, disable the renewal flag, restore the Auth0 token URL in ChatGPT and authorize again.

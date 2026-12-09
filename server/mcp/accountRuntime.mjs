@@ -6,6 +6,7 @@ import {createAccountAuthorization} from "./accountAuthorization.mjs";
 import {createLinkConsentStore,linkConsentCollection} from "./accountLinkConsent.mjs";
 import {createAccountLinkRouter} from "./accountLinkRouter.mjs";
 import {createAccountTransport} from "./sdk-package/accountTransport.mjs";
+import {createAccountRenewal,renewalCollection} from "./accountRenewal.mjs";
 
 export const mcpSyntheticDatabaseName = "studyos_mcp_synthetic";
 
@@ -47,6 +48,8 @@ export function readAccountMcpConfig(env){
   const keepOwnerLinked=env.STUDYOS_MCP_KEEP_OWNER_LINKED==="true";
   const directOwnerTaskWrites=env.STUDYOS_MCP_DIRECT_OWNER_TASK_WRITES==="true";
   const workspaceAccess=env.STUDYOS_MCP_OWNER_WORKSPACE_ACCESS==="true";
+  const keepOAuthSession=env.STUDYOS_MCP_KEEP_OAUTH_SESSION==="true";
+  if(keepOAuthSession&&!keepOwnerLinked)throw Error("Renewable OAuth requires a persistent owner grant");
   if(keepOwnerLinked&&!ownerUid)throw Error("Persistent MCP access requires an owner rollout");
   if(directOwnerTaskWrites&&(!ownerUid||!taskWrites))throw Error("Direct task writes require an enabled owner rollout");
   if(workspaceAccess&&!directOwnerTaskWrites)throw Error("Workspace access requires the pinned direct-write owner rollout");
@@ -58,7 +61,7 @@ export function readAccountMcpConfig(env){
     }
     // Retain synthetic settings across deployments so older releases remain
     // restricted to the isolated database if Render rolls back this version.
-    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject,taskWrites,keepOwnerLinked,directOwnerTaskWrites,workspaceAccess});
+    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,ownerUid,ownerSubject,taskWrites,keepOwnerLinked,directOwnerTaskWrites,workspaceAccess,keepOAuthSession});
   }
   return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,connection,taskWrites,
     testUids: testUids ? Object.freeze(testUids) : undefined});
@@ -110,7 +113,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
       !(topology.setName || topology.msg === "isdbgrid")) {
     throw Error("Account MCP requires MongoDB transactions");
   }
-  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject,taskWrites,keepOwnerLinked,directOwnerTaskWrites,workspaceAccess}=config;
+  const {issuer,resource,mcpClientId,linkClientId,redirectUri,appId,connection,testUids,ownerUid,ownerSubject,taskWrites,keepOwnerLinked,directOwnerTaskWrites,workspaceAccess,keepOAuthSession}=config;
   const allowed = new Set(testUids);
   const allowsUser = uid => ownerUid ? uid === ownerUid : !testUids || allowed.has(uid);
   if (testUids) {
@@ -127,15 +130,20 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
   const consentStore=createLinkConsentStore(db.collection(linkConsentCollection));
   await grantStore.ensureIndexes();await consentStore.ensureIndexes();
   if(persistentOwner)await grantStore.retainActiveOwnerLink();
+  const withTransaction=operation=>mongoClient.withSession(session=>
+    session.withTransaction(()=>operation(session),{writeConcern:{w:"majority"}}));
+  const renewal=keepOAuthSession?createAccountRenewal({collection:db.collection(renewalCollection),issuer,resource,
+    clientId:mcpClientId,callback:env.STUDYOS_MCP_CHATGPT_CALLBACK,owner:persistentOwner,secret:env.STUDYOS_MCP_RENEWAL_SECRET,clock,
+    withGrant:(principal,operation)=>withTransaction(async session=>
+      await grantStore.lockRenewal(principal,session)?operation(session):false)}):undefined;
+  if(renewal)await renewal.ensureIndexes();
   const authorization=createAccountAuthorization({
     issuer,resource,jwksUrl:issuer+".well-known/jwks.json",clientIds:[mcpClientId],
     revocationPolicy:"auth0-read-only-grant",lookupGrant:q=>grantStore.lookupGrant(q),
-    allowedSubject:ownerSubject,taskWrites,keyResolver,persistentOwner,workspaceAccess,
+    allowedSubject:ownerSubject,taskWrites,keyResolver,persistentOwner,workspaceAccess,findRenewedAccess:renewal?.findAccess,
     getFirebaseUser:uid=>allowsUser(uid)?firebaseAuth.getUser(uid):null,clock
   });
   const account=data??accountData.loadAccountData(),budget=createAccountBudget(clock,20);
-  const withTransaction=operation=>mongoClient.withSession(session=>
-    session.withTransaction(()=>operation(session),{writeConcern:{w:"majority"}}));
   let executeMutation,mutationApprovalForSession;
   if(taskWrites){
     const approvalStore=approvals.createMongoApprovalStore(db.collection(approvals.mutationApprovalCollection));
@@ -200,7 +208,7 @@ export async function createAccountMcpRuntime({env,db,mongoClient,firebaseAuth,v
     },
     verifyAppCheckToken
   });
-  return Object.freeze({transport,linkRouter,resource,close:()=>transport.close()});
+  return Object.freeze({transport,linkRouter,tokenRouter:renewal?.router(authorization),resource,close:()=>transport.close()});
 }
 
 // Adapt the existing Express JSON parser to the official Web Request
