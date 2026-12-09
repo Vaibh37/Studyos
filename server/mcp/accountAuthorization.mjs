@@ -91,7 +91,7 @@ export function createAccountAuthorization({
     const revokedAt = Date.parse(user.tokensValidAfterTime);
     return Number.isFinite(revokedAt) && Math.floor(p.authorizedAt / 1000) > Math.floor(revokedAt / 1000);
   }
-  async function verifyAccessToken(token){
+  async function resolveAccessToken(token, missingGrantResult = null){
     try{
       if(!nonempty(token,4096)||/\s/.test(token))return null;
       const at=clock();
@@ -116,6 +116,7 @@ export function createAccountAuthorization({
       // privileges, fake introspection result, or fallback on provider failure.
       if(!auth0ReadOnly&&await checkTokenActive(token,payload)!==true)return null;
       const g=await lookupGrant({issuer,subject:payload.sub,clientId:payload.client_id,resource});
+      if (!g) return missingGrantResult;
       if(!matchingGrant(g,payload,permissions,config,at))return null;
       if(auth0ReadOnly&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return null;
       const principal=Object.freeze({
@@ -128,7 +129,11 @@ export function createAccountAuthorization({
     }catch{return null;}
   }
   async function verifyActiveAccount(principal){try{return await active(principal);}catch{return false;}}
-  return Object.freeze({verifyAccessToken,verifyActiveAccount});
+  return Object.freeze({
+    verifyAccessToken: token => resolveAccessToken(token),
+    resolveAccessToken,
+    verifyActiveAccount,
+  });
 }
 export function protectedResourceMetadata({issuer,resource,allowedScopes=knownScopes}){
   issuerOrigin(issuer);
