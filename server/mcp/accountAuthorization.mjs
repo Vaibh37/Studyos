@@ -66,13 +66,14 @@ function matchingGrant(g,claims,permissions,config,at,persistentOwner){
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
-  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject,taskWrites=false,persistentOwner
+  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject,taskWrites=false,persistentOwner,workspaceAccess=false
 }){
   const config={issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy};
   requireConfig(config);
   const clients=new Set(clientIds);
   const auth0Scopes=revocationPolicy==="auth0-read-only-grant"
-    ? new Set([...initialAuth0ReadScopes,...(taskWrites?["studyos:tasks:write"]:[])]) : null;
+    ? new Set([...initialAuth0ReadScopes,...(taskWrites?["studyos:tasks:write"]:[]),
+      ...(workspaceAccess?[accountTools.workspaceReadScope,accountTools.workspaceWriteScope]:[])]) : null;
   // The production resolver is pinned to the configured HTTPS location. JWT
   // headers cannot choose a JWKS URL. Injection is for offline signed tests.
   const keys=keyResolver??createRemoteJWKSet(new URL(jwksUrl),{timeoutDuration:3000,cooldownDuration:30000,cacheMaxAge:600000});

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import accountTools from "./accountTools.js";
 
 // Private StudyOS consent flow. Auth0 remains the identity provider; this
 // module neither issues access tokens nor changes the existing login system.
@@ -59,7 +60,7 @@ export function createLinkConsentStore(collection){
 }
 export function createAuth0LinkConsent({
   issuer,redirectUri,linkClientId,mcpClientId,store,grantStore,
-  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject,connection,taskWrites=false,persistentOwner,directOwnerTaskWrites=false
+  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject,connection,taskWrites=false,persistentOwner,directOwnerTaskWrites=false,workspaceAccess=false
 }){
   const origin=https(issuer);
   https(redirectUri);
@@ -123,17 +124,20 @@ export function createAuth0LinkConsent({
       const approval={uid,attemptId:pending.attemptId,phase:"confirm",subject:payload.sub,email:payload.email,
         expiresAt:new Date(Math.min(pending.expiresAt.getTime(),verifiedAt+lifetime))};
       if(!await store.finish(uid,pending.attemptId,approval,new Date(verifiedAt)))throw Error("Authorization expired or superseded");
-      return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime(),...(taskWrites?{taskWritesAvailable:true,directTaskWrites:directOwnerTaskWrites}:{}),...(persistentOwner?{keepLinked:true}:{})};
+      return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime(),...(taskWrites?{taskWritesAvailable:true,directTaskWrites:directOwnerTaskWrites}:{}),...(persistentOwner?{keepLinked:true}:{}),...(workspaceAccess?{workspaceAccessAvailable:true}:{})};
     },
-    async approve(request,{approvalId,confirmed,allowTaskWrites=false}={}){
+    async approve(request,{approvalId,confirmed,allowTaskWrites=false,allowWorkspaceReads=false,allowWorkspaceWrites=false}={}){
       const uid=await browser(request);
       if(confirmed!==true||typeof approvalId!=="string"||!/^[a-f0-9-]{36}$/.test(approvalId))throw Error("Explicit account-link approval required");
       if(typeof allowTaskWrites!=="boolean"||(allowTaskWrites&&!taskWrites))throw Error("Task write permission is unavailable");
+      if(typeof allowWorkspaceReads!=="boolean"||typeof allowWorkspaceWrites!=="boolean"||
+        (!workspaceAccess&&(allowWorkspaceReads||allowWorkspaceWrites)))throw Error("Workspace permission is unavailable");
       return withLinkTransaction(async session=>{
         const now=at();
         const approved=await store.approve(uid,approvalId,new Date(now),session);
         if(!approved||(allowedSubject!==undefined&&approved.subject!==allowedSubject))throw Error("Account-link approval expired or already used");
-        const grantedScopes=allowTaskWrites?[...scopes,"studyos:tasks:write"]:[...scopes];
+        const grantedScopes=[...scopes,...(allowTaskWrites?["studyos:tasks:write"]:[]),
+          ...(allowWorkspaceReads?[accountTools.workspaceReadScope]:[]),...(allowWorkspaceWrites?[accountTools.workspaceWriteScope]:[])];
         const grant=await grantStore.linkFromConsent({uid,subject:approved.subject,clientId:mcpClientId,
           scopes:grantedScopes,expiresAt:now+7*86400000},session);
         return {linked:true,grantId:grant.id,scopes:grantedScopes,expiresAt:grant.keepLinked?null:grant.expiresAt};

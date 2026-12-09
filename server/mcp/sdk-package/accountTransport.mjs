@@ -10,11 +10,12 @@ const taskWriteNames=new Set(["create_task","update_task"]);
 // owner-scoped runner. This module never issues tokens.
 // Discovery advertises only tool definitions; every call goes through the
 // runner and its persisted grant and Firebase account checks.
-export function createAccountTransport({issuer,resource,run,taskWrites=false}){
+export function createAccountTransport({issuer,resource,run,taskWrites=false,workspaceAccess=false}){
   const endpoint=new URL(resource);
   if(endpoint.protocol!=="https:"||endpoint.username||endpoint.password||endpoint.hash||endpoint.search||endpoint.href!==resource||typeof run!=="function")throw Error("Invalid MCP transport configuration");
-  const tools=accountTools.toolDefinitions.filter(tool=>readOnlyNames.has(tool.name)||(taskWrites&&taskWriteNames.has(tool.name)));
-  const allowedScopes=taskWrites?[...readOnlyScopes,"studyos:tasks:write"]:readOnlyScopes;
+  const tools=accountTools.toolDefinitions.filter(tool=>readOnlyNames.has(tool.name)||(taskWrites&&taskWriteNames.has(tool.name))||(workspaceAccess&&accountTools.workspaceToolScope(tool.name)));
+  const allowedScopes=[...readOnlyScopes,...(taskWrites?["studyos:tasks:write"]:[]),
+    ...(workspaceAccess?[accountTools.workspaceReadScope,accountTools.workspaceWriteScope]:[])];
   const metadata=protectedResourceMetadata({issuer,resource,allowedScopes});
   const metadataUrl=endpoint.origin+"/.well-known/oauth-protected-resource"+endpoint.pathname;
   const handler=createMcpHandler(({requestInfo})=>{
@@ -22,9 +23,10 @@ export function createAccountTransport({issuer,resource,run,taskWrites=false}){
     const header=requestInfo?.headers.get("authorization");
     const bearer=typeof header==="string"&&header.startsWith("Bearer ")?header.slice(7):undefined;
     for(const tool of tools){
+      const scope=workspaceAccess&&accountTools.workspaceToolScope(tool.name);
       server.registerTool(tool.name,{
         title:tool.title,description:tool.description,inputSchema:fromJsonSchema(tool.inputSchema),
-        annotations:tool.annotations,_meta:tool._meta
+        annotations:tool.annotations,_meta:scope?{securitySchemes:[{type:"oauth2",scopes:[scope]}]}:tool._meta
       },async args=>run(tool.name,args,bearer));
     }
     return server;

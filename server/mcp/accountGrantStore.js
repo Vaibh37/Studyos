@@ -58,12 +58,13 @@ function createAccountGrantStore(collection,{issuer,resource,clientIds,clock=Dat
       const rows=await collection.find({issuer,resource,uid,revokedAt:null,...activeExpiry(safeTime())},{projection:{_id:0,id:1,uid:1,subject:1,authorizedAt:1,expiresAt:1,scopes:1,keepLinked:1}}).sort({authorizedAt:-1}).limit(20).toArray();
       return rows.map(({id,authorizedAt,expiresAt,scopes,...grant})=>({id,authorizedAt,scopes,expiresAt:isPersistentGrant(grant,persistentOwner)?null:expiresAt}));
     },
-    async lockTaskWrite(principal,session){
+    async lockWrite(principal,session,scope){
       const {uid,grantId,subject,clientId,authorizedAt,expiresAt}=principal;
-      if(!session||!validIdentity(subject,clientId)||safeTime()>=expiresAt)return false;
+      if(!session||!supported.has(scope)||!scope.endsWith(":write")||!principal.scopes.includes(scope)||
+        !validIdentity(subject,clientId)||safeTime()>=expiresAt)return false;
       // Force a write conflict against disconnect, grant rotation and deletion.
       const r=await collection.updateOne({ ...identity(subject,clientId),uid,id:grantId,authorizedAt,
-        revokedAt:null,...activeExpiry(safeTime()),scopes:"studyos:tasks:write" },{$inc:{taskWriteSequence:1}},{session});
+        revokedAt:null,...activeExpiry(safeTime()),scopes:scope },{$inc:{taskWriteSequence:1}},{session});
       return r.matchedCount===1;
     },
     async disconnect(uid,id,session){

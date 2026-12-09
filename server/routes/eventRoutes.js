@@ -137,7 +137,7 @@ const createEvent = async (req, res) => {
       }
 
       const event =
-        await Event.create({
+        await new Event({
           userId:
             req.user.uid,
 
@@ -150,12 +150,13 @@ const createEvent = async (req, res) => {
             normalizeEventType(
               type
             ),
-        });
+        }).save({ session: req.mcpSession ?? null });
 
       res.status(201).json(
         event
       );
     } catch (error) {
+      if (req.mcpSession) throw error;
       logError("CREATE EVENT ERROR:", error);
 
       res.status(500).json({
@@ -221,11 +222,11 @@ const updateEvent = async (req, res) => {
       const event = await Event.findOneAndUpdate(
         filter,
         { $set: changes, $inc: { __v: 1 } },
-        { returnDocument: "after", runValidators: true }
+        { returnDocument: "after", runValidators: true, session: req.mcpSession }
       );
       if (!event) {
         // Do not reveal the existence/revision of another user's event.
-        if (expectedRevision !== undefined && await Event.exists(owner)) {
+        if (expectedRevision !== undefined && await Event.exists(owner).session(req.mcpSession ?? null)) {
           return res.status(409).json({
             message: "This event changed in another tab or device. Review the latest version before saving.",
           });
@@ -234,6 +235,7 @@ const updateEvent = async (req, res) => {
       }
       return res.status(200).json(event);
     } catch (error) {
+      if (req.mcpSession) throw error;
       logError("UPDATE EVENT ERROR:", error);
 
       res.status(500).json({
