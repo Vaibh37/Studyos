@@ -3,23 +3,25 @@ import accountTools from "../accountTools.js";
 import { protectedResourceMetadata } from "../accountAuthorization.mjs";
 
 const readOnlyNames=new Set(["get_workspace_overview","list_tasks","get_task"]);
-const readOnlyTools=accountTools.toolDefinitions.filter(tool=>readOnlyNames.has(tool.name));
 const readOnlyScopes=["studyos:overview:read","studyos:tasks:read"];
+const taskWriteNames=new Set(["create_task","update_task"]);
 
 // The caller supplies the existing real account authorization and bounded
-// owner-scoped runner. This module never issues tokens or exposes writes.
+// owner-scoped runner. This module never issues tokens.
 // Discovery advertises only tool definitions; every call goes through the
 // runner and its persisted grant and Firebase account checks.
-export function createReadOnlyAccountTransport({issuer,resource,run}){
+export function createAccountTransport({issuer,resource,run,taskWrites=false}){
   const endpoint=new URL(resource);
   if(endpoint.protocol!=="https:"||endpoint.username||endpoint.password||endpoint.hash||endpoint.search||endpoint.href!==resource||typeof run!=="function")throw Error("Invalid MCP transport configuration");
-  const metadata=protectedResourceMetadata({issuer,resource,allowedScopes:readOnlyScopes});
+  const tools=accountTools.toolDefinitions.filter(tool=>readOnlyNames.has(tool.name)||(taskWrites&&taskWriteNames.has(tool.name)));
+  const allowedScopes=taskWrites?[...readOnlyScopes,"studyos:tasks:write"]:readOnlyScopes;
+  const metadata=protectedResourceMetadata({issuer,resource,allowedScopes});
   const metadataUrl=endpoint.origin+"/.well-known/oauth-protected-resource"+endpoint.pathname;
   const handler=createMcpHandler(({requestInfo})=>{
     const server=new McpServer({name:"StudyOS Account",version:"0.1.0"});
     const header=requestInfo?.headers.get("authorization");
     const bearer=typeof header==="string"&&header.startsWith("Bearer ")?header.slice(7):undefined;
-    for(const tool of readOnlyTools){
+    for(const tool of tools){
       server.registerTool(tool.name,{
         title:tool.title,description:tool.description,inputSchema:fromJsonSchema(tool.inputSchema),
         annotations:tool.annotations,_meta:tool._meta

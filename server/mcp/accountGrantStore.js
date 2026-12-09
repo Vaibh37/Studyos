@@ -47,6 +47,14 @@ function createAccountGrantStore(collection,{issuer,resource,clientIds,clock=Dat
       if(!text(uid,128))return [];
       return collection.find({issuer,resource,uid,revokedAt:null,expiresAt:{$gt:safeTime()}},{projection:{_id:0,id:1,authorizedAt:1,expiresAt:1,scopes:1}}).sort({authorizedAt:-1}).limit(20).toArray();
     },
+    async lockTaskWrite(principal,session){
+      const {uid,grantId,subject,clientId,authorizedAt,expiresAt}=principal;
+      if(!session||!validIdentity(subject,clientId)||safeTime()>=expiresAt)return false;
+      // Force a write conflict against disconnect, grant rotation and deletion.
+      const r=await collection.updateOne({ ...identity(subject,clientId),uid,id:grantId,authorizedAt,
+        revokedAt:null,expiresAt:{$gt:safeTime()},scopes:"studyos:tasks:write" },{$inc:{taskWriteSequence:1}},{session});
+      return r.matchedCount===1;
+    },
     async disconnect(uid,id,session){
       if(!text(uid,128)||!text(id,128))return false;
       const r=await collection.updateOne({issuer,resource,uid,id,revokedAt:null},{$set:{revokedAt:safeTime()}},{session});

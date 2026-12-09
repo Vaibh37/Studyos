@@ -284,7 +284,7 @@ router.patch("/exam-plan/:planId", examPlanWriteLimiter, async (req, res) => {
 // CREATE TASK
 // =========================================================
 
-const createTask = async (req, res) => {
+const createTaskHandler = (Task, Subject) => async (req, res) => {
     try {
       const {
         title,
@@ -409,7 +409,7 @@ const createTask = async (req, res) => {
               userId:
                 req.user.uid,
             }
-          );
+          ).session(req.mcpSession ?? null);
 
         if (
           !selectedSubject
@@ -432,7 +432,7 @@ const createTask = async (req, res) => {
         return res.status(400).json({ message: "Invalid exam plan metadata." });
       }
       const task =
-        await Task.create({
+        await new Task({
           ...(examPlan ? { examPlan } : {}),
           userId:
             req.user.uid,
@@ -465,12 +465,13 @@ const createTask = async (req, res) => {
 
           completedAt:
             null,
-        });
+        }).save({ session: req.mcpSession ?? null });
 
       res.status(201).json(
         task
       );
     } catch (error) {
+      if (req.mcpSession) throw error;
       logError("CREATE TASK ERROR:", error);
 
       res.status(500).json({
@@ -479,13 +480,14 @@ const createTask = async (req, res) => {
       });
     }
 };
+const createTask = createTaskHandler(Task, Subject);
 router.post("/", createTask);
 
 // =========================================================
 // UPDATE TASK
 // =========================================================
 
-const updateTask = async (req, res) => {
+const updateTaskHandler = (Task, Subject) => async (req, res) => {
     try {
       const { id } =
         req.params;
@@ -513,7 +515,7 @@ const updateTask = async (req, res) => {
 
           userId:
             req.user.uid,
-        });
+        }).session(req.mcpSession ?? null);
 
       if (!task) {
         return res
@@ -631,7 +633,7 @@ const updateTask = async (req, res) => {
                 userId:
                   req.user.uid,
               }
-            );
+            ).session(req.mcpSession ?? null);
 
           if (!subject) {
             return res
@@ -762,7 +764,7 @@ const updateTask = async (req, res) => {
       } catch (saveError) {
         if (!(saveError instanceof mongoose.Error.VersionError) &&
             !(saveError instanceof mongoose.Error.DocumentNotFoundError)) throw saveError;
-        if (!await Task.exists(ownerFilter)) {
+        if (!await Task.exists(ownerFilter).session(req.mcpSession ?? null)) {
           return res.status(404).json({ message: "Task not found" });
         }
         return res.status(409).json({
@@ -774,6 +776,7 @@ const updateTask = async (req, res) => {
         task
       );
     } catch (error) {
+      if (req.mcpSession) throw error;
       logError("UPDATE TASK ERROR:", error);
 
       res.status(500).json({
@@ -782,6 +785,7 @@ const updateTask = async (req, res) => {
       });
     }
 };
+const updateTask = updateTaskHandler(Task, Subject);
 router.patch("/:id", updateTask);
 
 // =========================================================
@@ -852,3 +856,6 @@ module.exports =
 
 // Internal domain handlers. The public router retains Firebase authentication.
 module.exports.accountMcpHandlers = Object.freeze({ createTask, updateTask, saveExamPlan });
+module.exports.createScopedTaskHandlers = (Task, Subject) => ({
+  createTask: createTaskHandler(Task, Subject), updateTask: updateTaskHandler(Task, Subject),
+});

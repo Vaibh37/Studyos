@@ -236,6 +236,28 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   assert.equal(grants,1);
 });
 
+test("task-write scope requires an enabled rollout and explicit account-link consent", async () => {
+  const {createAuth0LinkConsent}=await import("../mcp/accountLinkConsent.mjs");
+  const issued=[];
+  const config={issuer:"https://studyos-fixture.us.auth0.com/",redirectUri:"https://studyos.example.test/mcp-link",
+    linkClientId:"fixture-link",mcpClientId:clientId,clock:()=>now,
+    store:{start(){},claim(){},finish(){},erase(){},async approve(){return {subject:"auth0|fixture-alice"};}},
+    grantStore:{disconnect(){},listForUser(){},async linkFromConsent(grant){issued.push(grant);return {...grant,id:"fixture-grant"};}},
+    verifyFirebaseSession:async()=>({uid:"firebase-alice",auth_time:t}),withLinkTransaction:async operation=>operation({}),
+  };
+  const approvalId="11111111-1111-1111-1111-111111111111";
+  const consent={approvalId,confirmed:true};
+  await assert.rejects(()=>createAuth0LinkConsent(config).approve({}, {...consent,allowTaskWrites:true}),/unavailable/);
+  const enabled=createAuth0LinkConsent({...config,taskWrites:true,allowedSubject:"auth0|fixture-alice"});
+  await assert.rejects(()=>enabled.approve({}, {...consent,allowTaskWrites:"true"}),/unavailable/);
+  await enabled.approve({},consent);
+  await enabled.approve({}, {...consent,allowTaskWrites:true});
+  assert.deepEqual(issued.map(grant=>grant.scopes),[
+    ["studyos:overview:read","studyos:tasks:read"],
+    ["studyos:overview:read","studyos:tasks:read","studyos:tasks:write"],
+  ]);
+});
+
 test("browser account-link routes require exact origin, enrolled App Check, recent verified Firebase identity and strict arguments",async()=>{
   const express=require("express"),http=require("node:http");
   const {createAccountLinkRouter}=await import("../mcp/accountLinkRouter.mjs");
