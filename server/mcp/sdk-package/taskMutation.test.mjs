@@ -110,10 +110,35 @@ test("signed task writes require exact browser approval and commit once on isola
     assert.equal((await create("Revoked fixture")).structuredContent.status,403);
     assert.equal(await count(),1);
     assert.deepEqual((await browser("pending-writes")).pending,[]);
+
+    await runtime.close();
+    runtime=undefined;
+    const ownerEnv={...env,STUDYOS_MCP_OWNER_FIREBASE_UID:alice,STUDYOS_MCP_OWNER_AUTH0_SUBJECT:"auth0|fixture-alice",
+      STUDYOS_MCP_DIRECT_OWNER_TASK_WRITES:"true"};
+    const ownerGrantStore=grants.createAccountGrantStore(connection.db.collection(grants.accountGrantCollection),
+      {issuer,resource,clientIds:[clientId],clock:()=>nowSeconds*1000-5000});
+    await ownerGrantStore.ensureIndexes();
+    const ownerGrant=await ownerGrantStore.linkFromConsent({uid:alice,subject:"auth0|fixture-alice",clientId,
+      scopes:[writeScope],expiresAt:now+600000});
+    runtime=await createAccountMcpRuntime({env:ownerEnv,db:connection.db,mongoClient,clock,keyResolver:async()=>keyPair.publicKey,
+      data:data.loadAccountTestData(connection),firebaseAuth:{getUser:async uid=>({uid,disabled:false}),verifyIdToken:async()=>null},
+      verifyAppCheckToken:async()=>null,
+    });
+    const direct=await Promise.all([create("Direct task fixture"),create("Direct task fixture")]);
+    assert.equal(direct.filter(result=>result.structuredContent.saved).length,2);
+    assert.equal(direct.filter(result=>result.structuredContent.replayed).length,1);
+    const created=direct.find(result=>result.structuredContent.item).structuredContent.item;
+    assert.equal(direct.find(result=>result.structuredContent.replayed).structuredContent.taskId,created._id);
+    assert.equal(await connection.db.collection("tasks").countDocuments(),1);
+    const edit=await update(created._id,created.revision,"Direct edit fixture");
+    assert.equal(edit.structuredContent.item.title,"Direct edit fixture");
+    assert.equal(await ownerGrantStore.disconnect(alice,ownerGrant.id),true);
+    assert.equal((await create("Direct revoked fixture")).structuredContent.status,403);
   }finally{
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     await runtime?.close();
     await synthetic.dropDatabase();
+    await connection.dropDatabase();
     await connection.close();
     await deleteApp(fixtureFirebaseApp);
   }
