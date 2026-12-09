@@ -171,6 +171,7 @@ const app =
 app.disable("x-powered-by");
 let accountMcpRuntime=null;
 const accountMcpEnabled=process.env.STUDYOS_MCP_READ_ONLY_ENABLED==="true";
+const accountMcpDiscoveryEnabled = process.env.STUDYOS_MCP_DISCOVERY_ENABLED === "true";
 
 // =========================================
 // TRUST RENDER REVERSE PROXY
@@ -343,6 +344,8 @@ if(accountMcpEnabled){
   app.use("/api/mcp-link",(req,res,next)=>accountMcpRuntime
     ? accountMcpRuntime.linkRouter(req,res,next)
     : res.status(503).json({message:"Account linking unavailable."}));
+}
+if (accountMcpEnabled || accountMcpDiscoveryEnabled) {
   app.all(["/mcp/account","/.well-known/oauth-protected-resource/mcp/account"],
     globalApiLimiter,blockBannedApiIp,validateApiRequest,
     async(req,res)=>{
@@ -525,6 +528,13 @@ const startServer =
           // Existing application startup is independent of optional MCP.
           // Never log provider tokens or consent details.
           console.warn("StudyOS account MCP disabled: initialization failed");
+        }
+      } else if (accountMcpDiscoveryEnabled) {
+        try {
+          const { createAccountMcpDiscoveryRuntime } = await import("./mcp/accountRuntime.mjs");
+          accountMcpRuntime = createAccountMcpDiscoveryRuntime(process.env);
+        } catch {
+          console.warn("StudyOS account MCP discovery disabled: initialization failed");
         }
       }
 

@@ -5,6 +5,13 @@ import accountTools from "../accountTools.js";
 const resource="https://studyos-fixture.example.test/mcp/account";
 const issuer="https://studyos-fixture.us.auth0.com/";
 const metadataUrl="https://studyos-fixture.example.test/.well-known/oauth-protected-resource/mcp/account";
+async function rpcPayload(response) {
+  const body = await response.text();
+  const json = response.headers.get("content-type")?.includes("text/event-stream")
+    ? body.split("\n").find(line => line.startsWith("data: ")).slice(6)
+    : body;
+  return JSON.parse(json);
+}
 test("official SDK transport exposes only scoped reads and preserves live runner authorization",async()=>{
   const hits=[],active={value:true},token="synthetic-account-token";
   const run=accountTools.createAccountToolRunner({issuer,resource,metadataUrl,
@@ -15,8 +22,7 @@ test("official SDK transport exposes only scoped reads and preserves live runner
   const transport=createReadOnlyAccountTransport({issuer,resource,run});
   const call=async(method,params={},bearer,extra={})=>{
     const response=await transport.fetch(new Request(resource,{method:"POST",headers:{"content-type":"application/json","accept":"application/json, text/event-stream","mcp-protocol-version":"2025-11-25",...(bearer?{authorization:"Bearer "+bearer}:{}),...extra},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}));
-    const raw=await response.text();
-    const payload=response.headers.get("content-type")?.includes("text/event-stream")?JSON.parse(raw.split("\n").find(x=>x.startsWith("data: ")).slice(6)):JSON.parse(raw);
+    const payload=await rpcPayload(response);
     return {status:response.status,payload};
   };
   try{
@@ -83,4 +89,47 @@ test("read-only runtime is explicitly configured and serves only the selected HT
   const denied=response();await serveAccountMcp(runtime,{...req,headers:{...req.headers,host:"wrong.example.test"}},denied);
   assert.equal(denied.code,403);
   const disabled=response();await serveAccountMcp(null,req,disabled);assert.equal(disabled.code,503);
+});
+
+test("registration discovery publishes schemas but cannot link or read accounts", async () => {
+  const { createAccountMcpDiscoveryRuntime } = await import("../accountRuntime.mjs");
+  const env = {
+    STUDYOS_MCP_DISCOVERY_ENABLED: "true",
+    STUDYOS_MCP_ISSUER: issuer,
+    STUDYOS_MCP_RESOURCE: resource,
+  };
+  assert.equal(createAccountMcpDiscoveryRuntime({}), null);
+  assert.equal(createAccountMcpDiscoveryRuntime({ ...env, STUDYOS_MCP_READ_ONLY_ENABLED: "true" }), null);
+  assert.throws(() => createAccountMcpDiscoveryRuntime({ ...env, STUDYOS_MCP_ISSUER: issuer + "path" }));
+  const discovery = createAccountMcpDiscoveryRuntime(env);
+  const call = async (method, params, authorization) => {
+    const response = await discovery.transport.fetch(new Request(resource, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-11-25",
+        ...(authorization ? { authorization } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    }));
+    assert.equal(response.status, 200);
+    return (await rpcPayload(response)).result;
+  };
+  try {
+    assert.equal(discovery.linkRouter, undefined);
+    const metadata = await discovery.transport.fetch(new Request(metadataUrl));
+    assert.equal(metadata.status, 200);
+    assert.deepEqual((await metadata.json()).authorization_servers, [issuer]);
+    const { tools } = await call("tools/list");
+    assert.deepEqual(tools.map(tool => tool.name).sort(), ["get_task", "get_workspace_overview", "list_tasks"]);
+    assert.ok(tools.every(tool => tool._meta.securitySchemes[0].type === "oauth2"));
+    for (const authorization of [undefined, "Bearer synthetic-registration-test"]) {
+      const denied = await call("tools/call", { name: "list_tasks", arguments: {} }, authorization);
+      assert.equal(denied.isError, true);
+      assert.deepEqual(denied.structuredContent, { status: 503 });
+    }
+  } finally {
+    await discovery.close();
+  }
 });
