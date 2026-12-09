@@ -39,13 +39,16 @@ export function readAccountMcpConfig(env){
   const ownerUid = env.STUDYOS_MCP_OWNER_FIREBASE_UID;
   const ownerSubject = env.STUDYOS_MCP_OWNER_AUTH0_SUBJECT;
   if (ownerUid !== undefined || ownerSubject !== undefined) {
-    if (testUids || !/^[a-zA-Z0-9_-]{1,128}$/.test(ownerUid ?? "") ||
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerUid ?? "") ||
         !/^[A-Za-z0-9_-]+\|[^\s\x00-\x1f\x7f]+$/.test(ownerSubject ?? "") || ownerSubject.length > 256) {
-      throw Error("StudyOS MCP owner rollout requires one Firebase UID and one Auth0 subject, with synthetic mode off");
+      throw Error("StudyOS MCP owner rollout requires one Firebase UID and one Auth0 subject");
     }
+    // Retain synthetic settings across deployments so older releases remain
+    // restricted to the isolated database if Render rolls back this version.
+    return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,ownerUid,ownerSubject});
   }
   return Object.freeze({issuer,resource,linkClientId,mcpClientId,redirectUri,appId,
-    testUids: testUids ? Object.freeze(testUids) : undefined, ownerUid, ownerSubject});
+    testUids: testUids ? Object.freeze(testUids) : undefined});
 }
 
 export function createAccountMcpDiscoveryRuntime(env) {

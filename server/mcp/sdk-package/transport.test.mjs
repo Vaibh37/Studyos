@@ -165,11 +165,11 @@ test("synthetic account verification requires a separate database and an exact t
   assert.equal(owner.ownerUid, "fixture-owner");
   assert.equal(owner.ownerSubject, "auth0|fixture-owner");
   assert.equal(owner.testUids, undefined);
+  assert.deepEqual(readAccountMcpConfig({ ...env, ...ownerEnv }), owner);
   for (const invalid of [
     { STUDYOS_MCP_OWNER_FIREBASE_UID: "fixture-owner" },
     { STUDYOS_MCP_OWNER_AUTH0_SUBJECT: "auth0|fixture-owner" },
     { ...ownerEnv, STUDYOS_MCP_OWNER_AUTH0_SUBJECT: "fixture@example.test" },
-    { ...ownerEnv, STUDYOS_MCP_TEST_FIREBASE_UIDS: "fixture-a,fixture-b" },
   ]) {
     assert.throws(() => readAccountMcpConfig({ ...base, ...invalid }), /owner rollout/);
   }
