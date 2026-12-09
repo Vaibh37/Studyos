@@ -26,6 +26,7 @@ const { revokeMemberGroupAccess, disconnectAccountSockets } = require("../utils/
 const { accountGrantCollection } = require("../mcp/accountGrantStore");
 const { createLinkConsentStore, linkConsentCollection } = require("../mcp/accountLinkConsent.mjs");
 const { mutationApprovalCollection } = require("../mcp/mutationApproval");
+const { renewalCollection } = require("../mcp/accountRenewal.mjs");
 
 const router = express.Router();
 
@@ -194,6 +195,7 @@ router.delete("/", firebaseAuth, async (req, res) => {
     await consent.blockForAccountDeletion(uid);
     await db.collection(accountGrantCollection).deleteMany({ uid });
     await db.collection(mutationApprovalCollection).deleteMany({ uid });
+    await db.collection(renewalCollection).deleteMany({ uid });
 
     const models = [
       Task, Subject, Note, FlashcardDeck, Event,

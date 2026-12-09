@@ -344,6 +344,9 @@ if(accountMcpEnabled){
   app.use("/api/mcp-link",(req,res,next)=>accountMcpRuntime
     ? accountMcpRuntime.linkRouter(req,res,next)
     : res.status(503).json({message:"Account linking unavailable."}));
+  app.use("/mcp/oauth/token",globalApiLimiter,blockBannedApiIp,(req,res,next)=>accountMcpRuntime?.tokenRouter
+    ? accountMcpRuntime.tokenRouter(req,res,next)
+    : res.status(404).json({error:"unavailable"}));
 }
 if (accountMcpEnabled || accountMcpDiscoveryEnabled) {
   app.all(["/mcp/account","/.well-known/oauth-protected-resource/mcp/account"],

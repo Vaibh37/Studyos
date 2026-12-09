@@ -66,7 +66,7 @@ function matchingGrant(g,claims,permissions,config,at,persistentOwner){
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
-  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject,taskWrites=false,persistentOwner,workspaceAccess=false
+  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject,taskWrites=false,persistentOwner,workspaceAccess=false,findRenewedAccess
 }){
   const config={issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy};
   requireConfig(config);
@@ -78,6 +78,13 @@ export function createAccountAuthorization({
   // headers cannot choose a JWKS URL. Injection is for offline signed tests.
   const keys=keyResolver??createRemoteJWKSet(new URL(jwksUrl),{timeoutDuration:3000,cooldownDuration:30000,cacheMaxAge:600000});
   const verified=new WeakSet();
+  function principalForGrant(g,permissions,expiresAt){
+    const principal=Object.freeze({uid:g.uid,issuer,audience:resource,subject:g.subject,clientId:g.clientId,
+      grantId:g.id,authorizedAt:g.authorizedAt,grantScopes:Object.freeze([...g.scopes]),
+      scopes:Object.freeze([...permissions]),expiresAt:Math.min(expiresAt,grantExpiresAt(g,persistentOwner))});
+    verified.add(principal);
+    return principal;
+  }
   async function active(p){
     if(!p||!verified.has(p)||p.expiresAt<=clock())return false;
     // An explicit link record must still exist and match on EVERY call.
@@ -96,10 +103,24 @@ export function createAccountAuthorization({
     const revokedAt = Date.parse(user.tokensValidAfterTime);
     return Number.isFinite(revokedAt) && Math.floor(p.authorizedAt / 1000) > Math.floor(revokedAt / 1000);
   }
+  async function renewablePrincipal(row,expiresAt){
+    if(!findRenewedAccess||!persistentOwner||row?.uid!==persistentOwner.uid||row.subject!==persistentOwner.subject||
+      !clients.has(row.clientId)||!safeScopes(row.scopes)||!row.scopes.every(s=>auth0Scopes?.has(s)))return null;
+    const g=await lookupGrant({issuer,resource,subject:row.subject,clientId:row.clientId});
+    if(!g||g.id!==row.grantId||g.uid!==row.uid||g.authorizedAt!==row.authorizedAt||!safeScopes(g.scopes)||
+      !row.scopes.every(s=>g.scopes.includes(s)))return null;
+    const principal=principalForGrant(g,row.scopes,expiresAt);
+    return await active(principal)?principal:null;
+  }
   async function resolveAccessToken(token, missingGrantResult = null){
     try{
       if(!nonempty(token,4096)||/\s/.test(token))return null;
       const at=clock();
+      if(findRenewedAccess&&token.startsWith("sos-access_")){
+        const row=await findRenewedAccess(token);
+        if(!Number.isSafeInteger(row?.accessExpiresAt)||row.accessExpiresAt<=at||row.accessExpiresAt-at>600000)return null;
+        return await renewablePrincipal(row,row.accessExpiresAt);
+      }
       const {payload,protectedHeader}=await jwtVerify(token,keys,{
         issuer,audience:resource,algorithms:["RS256"],requiredClaims:["iss","sub","aud","exp","iat","jti","client_id","scope"],
         currentDate:new Date(at),clockTolerance:0,maxTokenAge:"10m"
@@ -125,12 +146,7 @@ export function createAccountAuthorization({
       if (!g) return missingGrantResult;
       if(!matchingGrant(g,payload,permissions,config,at,persistentOwner))return null;
       if(auth0Scopes&&g.scopes.some(s=>!auth0Scopes.has(s)))return null;
-      const principal=Object.freeze({
-        uid:g.uid,issuer,audience:resource,subject:payload.sub,clientId:payload.client_id,
-        grantId:g.id,authorizedAt:g.authorizedAt,grantScopes:Object.freeze([...g.scopes]),
-        scopes:Object.freeze(permissions),expiresAt:Math.min(payload.exp*1000,grantExpiresAt(g,persistentOwner))
-      });
-      verified.add(principal);
+      const principal=principalForGrant(g,permissions,payload.exp*1000);
       return await active(principal)?principal:null;
     }catch{return null;}
   }
@@ -139,6 +155,7 @@ export function createAccountAuthorization({
     verifyAccessToken: token => resolveAccessToken(token),
     resolveAccessToken,
     verifyActiveAccount,
+    async verifyRenewalGrant(record){return !!await renewablePrincipal(record,clock()+600000);},
   });
 }
 export function protectedResourceMetadata({issuer,resource,allowedScopes=knownScopes}){
