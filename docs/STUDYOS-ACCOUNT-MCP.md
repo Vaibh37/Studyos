@@ -90,6 +90,8 @@ For an owner-only rollout, set `STUDYOS_MCP_OWNER_FIREBASE_UID` and `STUDYOS_MCP
 
 ## Task write rollout
 
+For a pinned owner who wants to stay linked, set `STUDYOS_MCP_KEEP_OWNER_LINKED=true`. At startup the service preserves the currently active owner grant with its existing scopes, ID and authorization time. It never renews an expired or revoked link. The connection remains revocable and still requires valid, short-lived OAuth access tokens. Unset the flag to restore the grant's original expiry policy.
+
 `STUDYOS_MCP_TASK_WRITES_ENABLED=true` is available only for the pinned-owner or isolated two-account deployment. It advertises `create_task` and revision-checked `update_task` with the new `studyos:tasks:write` scope. The operator must add that permission to the dedicated Auth0 API and grant it to the ChatGPT client, then refresh tool discovery. The existing read-only grant does not gain write access. A user must explicitly select task writes during linking and authorize a new OAuth token with the write scope.
 
 A write first proposes the exact fields. Review it under **Check connections** and **Check pending changes** on `/mcp-link`. The browser requires Firebase authentication, enrolled App Check, and a fresh session to approve. Retry the exact operation once after approval. The grant check, single-use approval and task mutation share a MongoDB transaction. An unconfirmed result warrants reading the current task before retrying. Approval expires after five minutes. Disconnect and account deletion invalidate outstanding requests, and account deletion clears their stored payloads.
