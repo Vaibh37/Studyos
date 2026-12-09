@@ -15,6 +15,7 @@ const present = doc => ({
 });
 // Keep identifier equality explicit so request values cannot become selectors.
 const owned = req => ({ userId: req.user.uid, deckId: { $eq: validateId(req.params.id) } });
+const withSession = (query, session) => session ? query.session(session) : query;
 const wrap = fn => async (req, res) => {
   try { await fn(req, res); }
   catch (err) {
@@ -35,14 +36,15 @@ const createDeck = wrap(async (req, res) => {
   const query = { userId: req.user.uid, deckId: { $eq: deck._id } };
   // Idempotent creation keeps retries and starter packs from duplicating decks.
   const session = req.mcpSession ?? null;
-  const existing = await FlashcardDeck.findOne(query).session(session).lean();
+  const existing = await withSession(FlashcardDeck.findOne(query),session).lean();
   if (existing) return res.json(present(existing));
-  if (await FlashcardDeck.countDocuments({ userId: req.user.uid }).session(session) >= MAX_DECKS) {
+  if (await withSession(FlashcardDeck.countDocuments({ userId: req.user.uid }),session) >= MAX_DECKS) {
     return res.status(409).json({ message: "You can create up to 50 decks." });
   }
   const { _id, createdAt, updatedAt, ...values } = deck;
   try {
-    const doc = await new FlashcardDeck({ userId: req.user.uid, deckId: _id, ...values }).save({ session });
+    const fields = { userId: req.user.uid, deckId: _id, ...values };
+    const doc = session ? await new FlashcardDeck(fields).save({ session }) : await FlashcardDeck.create(fields);
     res.status(201).json(present(doc.toObject()));
   } catch (err) {
     if (session || err.code !== 11000) throw err;
@@ -71,19 +73,19 @@ async function reviewOneCard(query, payload, res, compact, session) {
     // The original full-response API checked existence and revision before
     // validating the card ID. Preserve that precedence on malformed requests
     // without allowing an unvalidated value into a MongoDB selector.
-    const metadata = await FlashcardDeck.findOne(query).session(session).select({ _id: 0, revision: 1 }).lean();
+    const metadata = await withSession(FlashcardDeck.findOne(query),session).select({ _id: 0, revision: 1 }).lean();
     if (!metadata) return res.status(404).json({ message: "Deck not found." });
     applyDeckAction({ revision: metadata.revision, cards: [] }, payload);
     throw error;
   }
   const projection = { _id: 0, deckId: 1, revision: 1, updatedAt: 1, cards: { $elemMatch: { id: { $eq: cardId } } } };
-  const doc = await FlashcardDeck.findOne(query).session(session).select(projection).lean();
+  const doc = await withSession(FlashcardDeck.findOne(query),session).select(projection).lean();
   if (!doc) return res.status(404).json({ message: "Deck not found." });
   const next = applyDeckAction({ revision: doc.revision, cards: doc.cards || [] }, payload);
   const updated = await FlashcardDeck.findOneAndUpdate(
     { ...query, revision: doc.revision, "cards.id": { $eq: cardId } },
     { $set: { "cards.$": next.cards[0], revision: next.revision } },
-    { returnDocument: "after", runValidators: true, session, ...(compact ? { projection } : {}) }
+    { returnDocument: "after", runValidators: true, ...(session ? { session } : {}), ...(compact ? { projection } : {}) }
   ).lean();
   if (!updated) return res.status(409).json({ message: "This deck changed on another device. Refresh and try again." });
   if (!compact) return res.json(present(updated));
@@ -99,13 +101,13 @@ async function reviewOneCard(query, payload, res, compact, session) {
 // Renaming never changes cards. Read only the revision and keep the
 // legacy full-deck response from the atomic update, not a second read.
 async function renameDeck(query, payload, res, session) {
-  const doc = await FlashcardDeck.findOne(query).session(session).select({ _id: 0, revision: 1 }).lean();
+  const doc = await withSession(FlashcardDeck.findOne(query),session).select({ _id: 0, revision: 1 }).lean();
   if (!doc) return res.status(404).json({ message: "Deck not found." });
   const next = applyDeckAction({ revision: doc.revision, cards: [] }, payload);
   const updated = await FlashcardDeck.findOneAndUpdate(
     { ...query, revision: doc.revision },
     { $set: { name: next.name, revision: next.revision } },
-    { returnDocument: "after", runValidators: true, session }
+    { returnDocument: "after", runValidators: true, ...(session ? { session } : {}) }
   ).lean();
   if (!updated) return res.status(409).json({ message: "This deck changed on another device. Refresh and try again." });
   return res.json(present(updated));
@@ -119,13 +121,13 @@ const changeDeck = wrap(async (req, res) => {
   }
   if (req.body?.action === "rename") return renameDeck(query, req.body, res, session);
 
-  const doc = await FlashcardDeck.findOne(query).session(session).lean();
+  const doc = await withSession(FlashcardDeck.findOne(query),session).lean();
   if (!doc) return res.status(404).json({ message: "Deck not found." });
   const next = applyDeckAction(present(doc), req.body);
   const updated = await FlashcardDeck.findOneAndUpdate(
     { ...query, revision: doc.revision },
     { $set: { name: next.name, cards: next.cards, revision: next.revision } },
-    { returnDocument: "after", runValidators: true, session }
+    { returnDocument: "after", runValidators: true, ...(session ? { session } : {}) }
   ).lean();
   if (!updated) return res.status(409).json({ message: "This deck changed on another device. Refresh and try again." });
   res.json(present(updated));
