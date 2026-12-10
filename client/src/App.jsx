@@ -21,7 +21,7 @@ import {
 } from "./context/AuthContext";
 import { apiRequest } from "./services/api";
 import { WorkspaceRouteLoading } from "./components/WorkspaceStates";
-import { getStartupPage, loadWorkspacePage } from "./services/routePreload";
+import { getStartupPage, loadWorkspacePage, getLoadedWorkspacePage, loadWorkspaceShell, getLoadedWorkspaceShell, mobileStartupDestination } from "./services/routePreload";
 import { parseRoomId, roomDestination } from "./services/studyRoomLinks";
 
 // =========================================================
@@ -78,37 +78,45 @@ const Contact = lazyPage(
 // APPLICATION SHELL
 // =========================================================
 
-const StudyApp = lazyPage(
-  () =>
-    import(
-      "./pages/StudyApp"
-    )
-);
+const preloadedComponent = (load, peek) => {
+  const LazyPage = lazy(load);
+  return function PreloadedPage(props) {
+    // Keep the chosen type stable for the entire mount.
+    const [Page] = useState(() => peek()?.default || LazyPage);
+    return <Page {...props} />;
+  };
+};
+const StudyApp = mobileStartupDestination
+  ? preloadedComponent(loadWorkspaceShell, getLoadedWorkspaceShell)
+  : lazyPage(loadWorkspaceShell);
+const workspacePage = page => page === mobileStartupDestination
+  ? preloadedComponent(() => loadWorkspacePage(page), () => getLoadedWorkspacePage(page))
+  : lazy(() => loadWorkspacePage(page));
 
 // =========================================================
 // APPLICATION PAGES
 // =========================================================
 
-const Dashboard = lazy(() => loadWorkspacePage("dashboard"));
+const Dashboard = workspacePage("dashboard");
 
-const Tasks = lazy(() => loadWorkspacePage("tasks"));
+const Tasks = workspacePage("tasks");
 
-const Subjects = lazy(() => loadWorkspacePage("subjects"));
+const Subjects = workspacePage("subjects");
 
-const Notes = lazy(() => loadWorkspacePage("notes"));
-const Flashcards = lazy(() => loadWorkspacePage("flashcards"));
+const Notes = workspacePage("notes");
+const Flashcards = workspacePage("flashcards");
 
-const Calendar = lazy(() => loadWorkspacePage("calendar"));
+const Calendar = workspacePage("calendar");
 
-const Progress = lazy(() => loadWorkspacePage("progress"));
+const Progress = workspacePage("progress");
 
-const Leaderboard = lazy(() => loadWorkspacePage("leaderboard"));
+const Leaderboard = workspacePage("leaderboard");
 
-const Groups = lazy(() => loadWorkspacePage("groups"));
+const Groups = workspacePage("groups");
 
-const Chats = lazy(() => loadWorkspacePage("chats"));
+const Chats = workspacePage("chats");
 
-const Settings = lazy(() => loadWorkspacePage("settings"));
+const Settings = workspacePage("settings");
 
 // Unlisted route; permissions are enforced by the backend, not the UI.
 const SecurityAdmin = lazyPage(() => import("./pages/SecurityAdmin"));
