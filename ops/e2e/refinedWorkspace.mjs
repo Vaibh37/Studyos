@@ -55,6 +55,38 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
       assert.equal(await page.getByLabel("Focus statistics", {exact:true}).count(), 0);
       assert.equal(await page.getByLabel("Study history", {exact:true}).count(), 0);
       assert.equal(await button("Reset timer").count(), 0);
+      // Test the usable viewport, not merely whether a control exists in the
+      // DOM. A fixed footer can be clipped even when Playwright says visible.
+      const originalFocusViewport = page.viewportSize();
+      const assertFocusViewport = async viewport => {
+        await page.setViewportSize(viewport);
+        await page.clock.runFor(100);
+        await page.waitForFunction(() => {
+          const box = selector => document.querySelector(selector)?.getBoundingClientRect();
+          const nav = box(".mobile-bottom-nav"), timer = box(".v2f-time");
+          const subject = box(".v2f-config"), presets = box(".v2f-duration-row");
+          const start = box(".v2f-controls .v2f-primary-action");
+          const content = document.querySelector(".app-shell-v2-content");
+          const height = window.visualViewport?.height ?? innerHeight;
+          if (!nav || !timer || !subject || !presets || !start || !content) return false;
+          return Math.abs(nav.bottom - height) <= 2 &&
+            nav.top >= start.bottom - 1 &&
+            [...document.querySelectorAll(".mobile-bottom-nav-label")].every(label => {
+              const bounds = label.getBoundingClientRect();
+              return bounds.height > 0 && bounds.bottom <= height + 1 && bounds.left >= -1 && bounds.right <= innerWidth + 1;
+            }) &&
+            subject.bottom <= timer.top && timer.top - subject.bottom <= 80 &&
+            timer.bottom <= presets.top && presets.top - timer.bottom <= 110 &&
+            start.left >= 12 && start.right <= innerWidth - 12 &&
+            document.documentElement.scrollWidth <= innerWidth + 1 &&
+            document.documentElement.scrollHeight <= innerHeight + 2 &&
+            content.scrollHeight <= content.clientHeight + 2;
+        }, null, { polling: 100, timeout: 5000 });
+      };
+      for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 650 }, { width: 430, height: 900 }, originalFocusViewport]) {
+        await assertFocusViewport(viewport);
+      }
+      if (screenshots) await page.screenshot({path: resolve(screenshots, "refined-focus-mobile.png")});
       await button("Custom").click();
       await page.getByRole("dialog", {name:"Custom duration", exact:true}).waitFor();
     }
