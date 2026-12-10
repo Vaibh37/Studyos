@@ -35,7 +35,9 @@ const routes = [
   ["study-rooms", "Study Rooms"], ["groups", "Study Groups"], ["chats", "Chats"],
   ["settings", "Settings"]
 ];
-const measuredRoutes = suite === "startup"
+const historyRoute = process.env.STUDYOS_HISTORY_ROUTE || "all";
+assert(historyRoute === "all" || (suite === "history" && historyRoute === "tasks"));
+const measuredRoutes = historyRoute === "tasks" ? routes.filter(([route]) => route === "tasks") : suite === "startup"
   ? routes.filter(([route]) => ["dashboard", "subjects", "progress"].includes(route))
   : suite === "history" ? routes.filter(([route]) => ["dashboard","tasks","subjects","notes","progress","settings"].includes(route))
   : routes;
@@ -246,6 +248,8 @@ async function probe(mode, route, heading, trial, state) {
           if(route==="dashboard") complete=number(main.querySelector("#ds-task-heading .ds-count"))===counts.tasks-Math.ceil(counts.tasks/3) &&
             visible(main.querySelector(".ds-task-row"));
           if(route==="tasks") complete=[...main.querySelectorAll(".td-group-count")].reduce((n,el)=>n+number(el),0)===counts.tasks &&
+            main.querySelectorAll(".task-v2").length + [...main.querySelectorAll("[data-task-remaining]")]
+              .reduce((n,el)=>n+Number(el.dataset.taskRemaining),0)===counts.tasks &&
             visible(main.querySelector(".task-v2"));
           if(route==="notes") complete=number(main.querySelector(".n3-library-heading span"))===counts.notes &&
             visible(main.querySelector(".n3-tile"));
@@ -333,6 +337,9 @@ async function probe(mode, route, heading, trial, state) {
         firstContentfulPaintMs: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
         jsRequests: js.length, jsEncodedBytes: js.reduce((n,r) => n+r.encodedBodySize, 0),
         resourceEntries: resources.length, domElements: document.getElementsByTagName("*").length,
+        taskRowsRendered: document.querySelectorAll("#workspace-main .task-v2").length,
+        taskRowsRemaining: [...document.querySelectorAll("#workspace-main [data-task-remaining]")]
+          .reduce((sum,el)=>sum+Number(el.dataset.taskRemaining),0),
         longTaskCount: window.__studyosProfileLongTasks?.count ?? null,
         longTaskMs: window.__studyosProfileLongTasks?.totalMs ?? null
       };
@@ -385,6 +392,7 @@ try {
   browser = await chromium.launch({ headless: true });
   emit({ event:"metadata", schema:2, profile, suite, trials, node:process.version, chromium:browser.version(),
     architecture:arch(), logicalCpus:cpus().length, cpuThrottle:profile === "mobile" ? 4 : 1,
+    historyRoute,
     fixture:suite === "history" ? "synthetic-history_"+historySize : suite === "startup" ? "account_1-subject_12-tasks_4-notes_2-events_no-history" : "empty-guest_12-tasks_4-notes_2-events_no-history",
     transport:"local-emulators_no-http-cache_no-service-worker",
     commit:process.env.STUDYOS_PROFILE_REVISION || process.env.GITHUB_SHA || null });

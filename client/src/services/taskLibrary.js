@@ -140,3 +140,14 @@ export function groupTasksByDeadline(tasks, todayKey) {
   }
   return groups.filter(group => group.tasks.length);
 }
+
+
+// Render a prefix of each already-filtered, ordered group. Explicitly retained
+// rows keep their original identity and sorted position even if a mutation
+// moves them outside the prefix. Never truncate the underlying task library.
+export const TASK_RENDER_BATCH = 100;
+export function visibleTaskRows(tasks, limit = TASK_RENDER_BATCH, retained = new Set()) {
+  if (tasks.length <= limit) return tasks;
+  if (!retained.size) return tasks.slice(0, limit);
+  return tasks.filter((task, index) => index < limit || retained.has(String(task._id)));
+}

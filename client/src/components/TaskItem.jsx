@@ -290,6 +290,7 @@ function TaskItem({
   togglePending: toggling = false,
   onUpdate,
   onDelete,
+  onRetain,
 }) {
   // =======================================================
   // STATE
@@ -406,6 +407,7 @@ function TaskItem({
 
   const startEditing =
     () => {
+      onRetain?.(task._id);
       setEditForm({
         title:
           task.title ||
@@ -550,6 +552,7 @@ function TaskItem({
 
       setError("");
 
+      onRetain?.(task._id);
       setDeleteModalOpen(
         true
       );
@@ -617,7 +620,7 @@ function TaskItem({
     isEditing
   ) {
     return (
-      <article className="task task-v2 task-editing-v2">
+      <article id={"studyos-task-row-" + task._id} className="task task-v2 task-editing-v2">
 
         <div className="task-edit-layout">
 
@@ -892,6 +895,7 @@ function TaskItem({
   return (
     <>
       <article
+        id={"studyos-task-row-" + task._id}
         className={[
           "task",
           "task-v2",
