@@ -42,3 +42,14 @@ checks passed. Evidence:
 https://github.com/Vaibh37/Studyos/actions/runs/48606193199
 
 Revalidate on the synchronized main base before release.
+
+## Repeat on synchronized main
+
+Security run 48606845392 used Node 24.23.0 and Mongoose 9.13.1.
+All 130 individual legacy combinations and the mixed 10,000-task fixture
+passed exact count parity. Seven alternating samples per variant produced
+median 74.580 ms before and 21.738 ms after (70.9% lower, 3.43x faster).
+Every candidate sample was faster than every baseline sample in that run.
+This reproduces the earlier 92.657 -> 26.333 ms isolated result on a
+separate CI run; neither is a whole-page production latency claim.
+https://github.com/Vaibh37/Studyos/actions/runs/48606845392
