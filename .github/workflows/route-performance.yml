@@ -1,0 +1,64 @@
+name: StudyOS isolated route performance baseline
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "ops/performance/**"
+      - ".github/workflows/route-performance.yml"
+permissions:
+  contents: read
+jobs:
+  route-profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, mobile]
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    env:
+      STUDYOS_E2E: isolated-local-only
+      STUDYOS_PROFILE_DEVICE: ${{ matrix.device }}
+      STUDYOS_PROFILE_TRIALS: "3"
+      CI: "true"
+      FIREBASE_CLI_DISABLE_USAGE: "true"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+            ops/ci-tools/package-lock.json
+      - name: Install locked dependencies
+        run: |
+          npm ci --prefix client
+          npm ci --prefix server
+          npm ci --prefix ops/ci-tools --no-audit --no-fund
+      - name: Prepare isolated browser
+        run: |
+          ops/ci-tools/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          npm run prebuild --prefix client
+          node --check ops/performance/route-probe.mjs
+      - name: Profile actual local application
+        run: |
+          set -o pipefail
+          ops/ci-tools/node_modules/.bin/firebase emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/performance/route-probe.mjs" | tee "$RUNNER_TEMP/route-profile.log"
+      - name: Preserve numeric-only measurements
+        if: always()
+        run: |
+          grep '^STUDYOS_PROFILE ' "$RUNNER_TEMP/route-profile.log" > "$RUNNER_TEMP/route-profile.jsonl" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: route-profile-${{ matrix.device }}
+          path: ${{ runner.temp }}/route-profile.jsonl
+          retention-days: 14
