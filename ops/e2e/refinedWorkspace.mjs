@@ -51,7 +51,90 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
     }
     await link("Focus").click();
     await button("Start focus").waitFor();
+    if (mobile) {
+      assert.equal(await page.getByLabel("Focus statistics", {exact:true}).count(), 0);
+      assert.equal(await page.getByLabel("Study history", {exact:true}).count(), 0);
+      assert.equal(await button("Reset timer").count(), 0);
+      // Test the usable viewport, not merely whether a control exists in the
+      // DOM. A fixed footer can be clipped even when Playwright says visible.
+      const originalFocusViewport = page.viewportSize();
+      const assertFocusViewport = async viewport => {
+        await page.setViewportSize(viewport);
+        await page.clock.runFor(100);
+        await page.waitForFunction(() => {
+          const box = selector => document.querySelector(selector)?.getBoundingClientRect();
+          const nav = box(".mobile-bottom-nav"), timer = box(".v2f-time");
+          const subject = box(".v2f-config"), presets = box(".v2f-duration-row");
+          const start = box(".v2f-controls .v2f-primary-action");
+          const content = document.querySelector(".app-shell-v2-content");
+          const height = window.visualViewport?.height ?? innerHeight;
+          if (!nav || !timer || !subject || !presets || !start || !content) return false;
+          return Math.abs(nav.bottom - height) <= 2 &&
+            nav.top >= start.bottom - 1 &&
+            [...document.querySelectorAll(".mobile-bottom-nav-label")].every(label => {
+              const bounds = label.getBoundingClientRect();
+              return bounds.height > 0 && bounds.bottom <= height + 1 && bounds.left >= -1 && bounds.right <= innerWidth + 1;
+            }) &&
+            subject.bottom <= timer.top && timer.top - subject.bottom <= 80 &&
+            timer.bottom <= presets.top && presets.top - timer.bottom <= 110 &&
+            start.left >= 12 && start.right <= innerWidth - 12 &&
+            document.documentElement.scrollWidth <= innerWidth + 1 &&
+            document.documentElement.scrollHeight <= innerHeight + 2 &&
+            content.scrollHeight <= content.clientHeight + 2;
+        }, null, { polling: 100, timeout: 5000 });
+      };
+      for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 650 }, { width: 430, height: 900 }, originalFocusViewport]) {
+        await assertFocusViewport(viewport);
+      }
+      // Real browser gestures must not move the timer, footer or page.
+      // CDP delivers touch input to the Chromium mobile fixture rather than
+      // dispatching synthetic DOM events that cannot cause default scrolling.
+      const measureFocus = () => page.evaluate(() => {
+        const content = document.querySelector(".app-shell-v2-content");
+        const bounds = selector => {
+          const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+          return [x, y, width, height].map(n => Math.round(n));
+        };
+        return {
+          window: [scrollX, scrollY], document: [document.scrollingElement.scrollLeft, document.scrollingElement.scrollTop],
+          content: [content.scrollLeft, content.scrollTop],
+          header: bounds(".v2f-header"), timer: bounds(".v2f-time"), nav: bounds(".mobile-bottom-nav"),
+        };
+      });
+      const initialFocusPosition = await measureFocus();
+      assert.deepEqual(initialFocusPosition.window, [0, 0]);
+      assert.deepEqual(initialFocusPosition.document, [0, 0]);
+      assert.deepEqual(initialFocusPosition.content, [0, 0]);
+      await page.evaluate(() => {
+        window.scrollTo(100, 100);
+        document.scrollingElement.scrollTo(100, 100);
+        document.querySelector(".app-shell-v2-content").scrollTo(100, 100);
+      });
+      const touch = await context.newCDPSession(page);
+      try {
+        const { width, height } = originalFocusViewport;
+        const x = Math.round(width / 2), y = Math.round(height / 2);
+        for (const [dx, dy] of [[0, -100], [0, 100], [80, 0], [-80, 0]]) {
+          await touch.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x,y}]});
+          for (let i = 1; i <= 4; i++) {
+            await touch.send("Input.dispatchTouchEvent", {
+              type:"touchMove", touchPoints:[{x:x+dx*i/4,y:y+dy*i/4}],
+            });
+          }
+          await touch.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+          await page.clock.runFor(100);
+          assert.deepEqual(await measureFocus(), initialFocusPosition, "Focus must remain stationary after each swipe");
+        }
+      } finally { await touch.detach(); }
+      await page.mouse.wheel(100, 200);
+      await page.clock.runFor(100);
+      assert.deepEqual(await measureFocus(), initialFocusPosition, "Focus must not move after wheel or programmatic scrolling");
+      if (screenshots) await page.screenshot({path: resolve(screenshots, "refined-focus-mobile.png")});
+      await button("Custom").click();
+      await page.getByRole("dialog", {name:"Custom duration", exact:true}).waitFor();
+    }
     await page.getByRole("spinbutton", {name:"Custom duration in minutes"}).fill("1");
+    if (mobile) await button("Done").click();
     await button("Start focus").click();
     await button("Pause").waitFor();
     await focusIndicator.waitFor();
@@ -61,6 +144,10 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
     const paused = await focusIndicator.textContent();
     await link("Notes").click();
     await page.getByRole("button", { name: "New note", exact: true }).waitFor();
+    if (mobile) {
+      assert.equal(await page.locator(".is-focus-route").count(), 0, "Focus lock must not leak to Notes");
+      assert.notEqual(await page.locator(".app-shell-v2").evaluate(el => getComputedStyle(el).position), "fixed");
+    }
     await page.clock.runFor(3000);
     assert.equal(await focusIndicator.textContent(), paused, "paused time changed outside Focus");
     await link("Focus").click();
@@ -179,7 +266,21 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
     }
     await link("Focus").click();
     await button("Start focus").waitFor();
+    if (mobile) {
+      await button("Focus history").click();
+      await page.getByRole("dialog", {name:"Focus history", exact:true}).waitFor();
+      await page.locator(".v2f-history-item").first().waitFor();
+    }
     assert.equal(await page.locator(".v2f-history-item").count(),1,"session should already be saved on the Notes route, exactly once");
+    if (mobile) {
+      await button("Close Focus panel").click();
+      await button("Focus settings").click();
+      const settings = page.getByRole("dialog", {name:"Focus settings", exact:true});
+      await settings.waitFor();
+      assert.equal(await settings.getByRole("combobox", {name:"Choose live sharing group"}).isDisabled(), true);
+      await settings.getByRole("button", {name:"Reset timer", exact:true}).click();
+      await settings.waitFor({state:"hidden"});
+    }
     console.log("PASS deadline groups, draft isolation, accessible navigation and background Focus save ·",mobile?"mobile":"desktop");
   } finally { await context.close(); }
 }

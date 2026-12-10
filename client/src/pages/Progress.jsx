@@ -36,7 +36,7 @@ import {
   useAuth,
 } from "../context/AuthContext";
 
-import { readStudyData, readNoteSummaries } from "../services/api";
+import { readOverviewData } from "../services/api";
 
 import {
   localDb,
@@ -317,42 +317,13 @@ function Progress() {
 
         setError("");
 
-        const tasksPromise =
-          isGuest
-            ? localDb.getAll(
-                "tasks"
-              )
-            : readStudyData("/api/tasks", { fresh: manual });
-
-        const subjectsPromise =
-          isGuest
-            ? localDb.getAll(
-                "subjects"
-              )
-            : readStudyData("/api/subjects", { fresh: manual });
-
-        const notesPromise =
-          isGuest
-            ? localDb.getAll(
-                "notes"
-              )
-            : readNoteSummaries({ fresh: manual });
-
-        const [
-          taskData,
-          sessionData,
-          subjectData,
-          noteData,
-        ] =
-          await Promise.all([
-            tasksPromise,
-
-            getStudySessions(isGuest, { cache: true, fresh: manual }),
-
-            subjectsPromise,
-
-            notesPromise,
-          ]);
+        const [taskData, sessionData, subjectData, noteData] = isGuest
+          ? await Promise.all([
+              localDb.getAll("tasks"), getStudySessions(true),
+              localDb.getAll("subjects"), localDb.getAll("notes"),
+            ])
+          : await readOverviewData({ fresh: manual }).then(({ tasks, sessions, subjects, notes }) =>
+              [tasks, sessions, subjects, notes]);
 
         setTasks(
           Array.isArray(

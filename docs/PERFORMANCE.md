@@ -54,36 +54,52 @@ If a marketing screenshot changes, use
 `python client/scripts/optimize-marketing-screenshots.py` (Pillow installed)
 to regenerate the matching lossless variants before running the normal build.
 
-## Authenticated workspace timing probe
 
-The existing private-browser journey emits a single `STUDYOS_PERF` JSON line
-for authenticated Dashboard navigation. It measures HTML response start, first
-contentful paint, same-origin JS resource count and encoded bytes, time before
-the dashboard API starts, full request duration, and observed content readiness
-after the request. The pre-API phase includes route loading, auth restoration and
-credential preparation; it is not an isolated Firebase measurement. The content
-boundary is a Playwright observation (not an exact paint timestamp). This is an
-isolated fixture baseline, not a production real-user trace or a latency gate.
-No URL, account, credential, request payload or note data is logged.
+## Cold Subjects / Progress request count
 
-## Startup waterfall optimization
+The desktop route probe on application revision e587b55 observed five API
+requests for both authenticated routes (four private study lists plus streak).
+That profiling run collected all planned samples but failed fixture teardown;
+the counts are investigative evidence, not a validated latency baseline.
 
-The pre-change isolated Dashboard trace at 68d4cbf recorded content ready at
-411 ms, the first data request beginning at 378 ms, and the request taking 10 ms.
-These are individual emulator measurements, not production real-user timings.
+The fixed overview endpoint reuses the existing owner-scoped queries and
+metadata-only note projection. It uses the existing auth and bundle rate
+limiters, no-store responses, and the existing per-resource in-memory cache.
+Cold private-data reads change from four HTTP requests to one; partially warm
+loads only request missing lists. The older-backend fallback is 404-only.
+Guest/local data and opt-in offline behavior retain the old paths.
 
-Explicit workspace code starts loading while Firebase restores the session.
-After Firebase confirms identity, the actual route primes the normal private
-read cache; mounted pages reuse those authenticated requests. No speculative
-private reads occur for public, unknown, guest or offline routes. Priming
-avoids copying data into a throwaway consumer. The authoritative 20-second
-cache TTL, invalidation, account scoping, App Check and mutation behavior remain
-unchanged. Dashboard may display a clearly labelled, non-editable preview from
-an account-scoped in-memory snapshot at most 120 seconds old, or from existing
-explicitly enabled offline storage, while the normal read is pending. API
-errors remove that preview from view rather than replacing rejected data with
-cached results. No private persistent cache is enabled automatically.
+Reproduce exact request-count and output-parity checks with
+`node --test client/tests/study-api-perf.test.mjs`, the existing isolated
+private-data authorization test, and authenticated-private browser journeys.
+No elapsed-time or database-query reduction is claimed by this change; the
+same four queries remain. Whole-route controlled A/B measurement is still
+required before treating this as a user-visible latency gain.
 
-Full-history Dashboard aggregates and full-note content reads are retained to
-preserve existing behavior; separate endpoint redesign and production timing
-are needed before changing these contracts.
+
+## Narrow startup waterfall candidate
+
+The original startup candidate at 96dd15d moved the Dashboard data request
+earlier in an isolated trace (378 ms to 112 ms), but the total observed
+content-ready duration did not improve in those separate runs (411 ms vs
+446 ms), and the Notes route exceeded its JavaScript budget. Neither
+observation is a controlled A/B benchmark.
+
+The revised candidate removes the experimental stale Dashboard preview
+entirely. It starts public code for an explicitly requested workspace route
+during Firebase session restoration, subject to the existing save-data and
+connection policy. After the authenticated observer establishes account
+scope, only Dashboard and the combined Subjects/Progress overview are warmed.
+Mounted pages share their existing requests and cache; priming does not clone
+unused data, run during a write, or fetch when offline or signed out.
+The authoritative cache lifetime, private rendering gates, authentication,
+App Check, revision rules and offline behavior remain unchanged. No budget
+is relaxed, no additional persistent cache is introduced, and no stale
+preview is shown.
+
+The authenticated Dashboard journey reports a privacy-safe STUDYOS_PERF
+trace and asserts one combined request. New client tests verify deduplication,
+clone counts, write/offline behavior, and route selection. The earlier
+desktop/mobile baseline workflow and identical controlled candidate runs are
+required to quantify actual route latency. No speedup is claimed until
+comparable measurements establish it.

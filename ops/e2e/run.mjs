@@ -1667,19 +1667,29 @@ async function journeys(part = "all") {
     }
 
 
-    // Both analytics pages need note counts/links, never the rich note content.
+    // Cold documents use one combined read, preserving note metadata only.
     for (const [path, heading] of [["/app/progress", "Progress"], ["/app/subjects", "Subjects"]]) {
-      const summary = await responseFor(a, "GET", /^\/api\/notes$/, () => go(a, path, heading));
-      assert.equal(new URL(summary.url()).searchParams.get("view"), "summary");
-      const rows = await summary.json();
-      assert.equal(rows.length, 1);
-      assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
-      if (heading === "Progress") {
-        const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
-        await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
-      }
+      const reads = [];
+      const record = request => {
+        const url = new URL(request.url());
+        if (url.origin === API && request.method() === "GET" &&
+          ["/api/dashboard/overview", "/api/tasks", "/api/subjects", "/api/study-sessions", "/api/notes"].includes(url.pathname)) reads.push(url.pathname);
+      };
+      a.on("request", record);
+      try {
+        const summary = await responseFor(a, "GET", /^\/api\/dashboard\/overview$/, () => go(a, path, heading));
+        const rows = (await summary.json()).notes;
+        assert.equal(rows.length, 1);
+        assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
+        await a.locator("#workspace-main .ws-skeleton").first().waitFor({state:"hidden"});
+        if (heading === "Progress") {
+          const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
+          await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
+        }
+        assert.deepEqual(reads, ["/api/dashboard/overview"]);
+      } finally { a.off("request", record); }
     }
-    console.log("PASS Progress and Subjects request only note metadata");
+    console.log("PASS cold Progress and Subjects use one private-data request and only note metadata");
 
     const settingsReads = [];
     const recordSettings = request => {
@@ -2399,16 +2409,24 @@ async function journeys(part = "all") {
   await assertNoOverflow(m);
   await exact(nav, "link", "Focus").click();
   await visible(exact(m, "heading", "Focus"));
+  await button(m, "Custom").click();
+  await visible(m.getByRole("dialog", { name: "Custom duration", exact: true }));
   const mobileUnit = m.getByRole("group", { name: "Custom duration unit" });
   await visible(button(mobileUnit, "Minutes"));
   await visible(button(mobileUnit, "Hours"));
   await button(mobileUnit, "Hours").click();
   assert.equal(await button(mobileUnit, "Hours").getAttribute("aria-pressed"), "true");
   await m.getByRole("spinbutton", { name: "Custom duration in hours" }).fill("2");
+  await button(m, "Done").click();
   await visible(m.getByText("2:00:00", { exact: true }));
-  await visible(m.getByText("2 hr session", { exact: true }));
   await assertNoOverflow(m);
-  await button(m, "Reset timer").click();
+  assert.equal(await m.getByLabel("Focus statistics", { exact: true }).count(), 0);
+  await button(m, "Focus settings").click();
+  const focusSettings = m.getByRole("dialog", { name: "Focus settings", exact: true });
+  await visible(focusSettings);
+  await visible(focusSettings.getByRole("combobox", { name: "Choose live sharing group" }));
+  await button(focusSettings, "Reset timer").click();
+  await absent(focusSettings);
   console.log("PASS mobile task flow, native settings navigation, custom Focus hours and viewport checks");
 
   // Synthetic mobile account only: ensure the confirmed Settings reset uses

@@ -406,71 +406,157 @@ test("Settings discards counts and does not fall back across an account change",
   }
 });
 
-test("explicit workspace warmup shares normal authenticated reads and never primes unknown pages", async () => {
-  const expected = bundle("warm");
-  const f = fixture({ fetcher: url => response(url.endsWith("/api/dashboard") ? expected : [{ id: url.split(".invalid")[1] }]) });
-  await f.primeWorkspaceData("settings");
-  await f.primeWorkspaceData("__proto__");
-  assert.equal(f.calls.length, 0);
-  const prime = f.primeWorkspaceData("dashboard");
-  const actual = await f.readDashboardData();
-  await prime;
-  assert.deepEqual(actual, expected);
-  assert.equal(f.calls.length, 1);
-  await f.primeWorkspaceData("notes");
-  assert.deepEqual(f.calls.map(c => c.path), ["/api/dashboard", "/api/notes", "/api/subjects"]);
-  await f.readStudyData("/api/notes");
+const overviewPaths = { tasks: "/api/tasks", subjects: "/api/subjects",
+  sessions: "/api/study-sessions", notes: "/api/notes?view=summary" };
+const overviewPath = "/api/dashboard/overview";
+const overview = marker => ({
+  tasks: [{ id: marker + "-task" }], subjects: [{ id: marker + "-subject" }],
+  sessions: [{ id: marker + "-session" }], notes: [{
+    _id: marker + "-note", subjectId: null, subjectName: "", pinned: false,
+    createdAt: "2026-12-01", updatedAt: "2026-12-01"
+  }]
+});
+test("cold analytics pages make one authenticated request instead of four, with identical results", async t => {
+  const data = overview("alice");
+  const get = path => path === overviewPath ? data :
+    data[Object.keys(overviewPaths).find(key => overviewPaths[key] === path)];
+  const make = () => fixture({ fetcher: url => response(get(url.split(".invalid")[1])) });
+  const baseline = make(), candidate = make();
+  const old = Object.fromEntries(await Promise.all(Object.entries(overviewPaths).map(async ([key,path]) =>
+    [key, await baseline.readStudyData(path)])));
+  const next = await candidate.readOverviewData();
+  assert.deepEqual(next, old);
+  assert.deepEqual(next, data);
+  assert.equal(baseline.calls.length, 4);
+  assert.deepEqual(candidate.calls.map(call => call.path), [overviewPath]);
+  assert.equal(candidate.calls[0].headers.Authorization, "Bearer alice");
+  assert.equal(candidate.calls[0].headers["X-Firebase-AppCheck"], "app-check");
+  assert.equal(candidate.calls[0].cache, "no-store");
+  next.tasks[0].id = "changed";
+  assert.deepEqual(await candidate.readOverviewData(), data);
+  assert.equal(candidate.calls.length, 1);
+  await candidate.readOverviewData({ fresh: true });
+  assert.equal(candidate.calls.length, 2);
+  t.diagnostic("Cold analytics private-data HTTP requests: 4 -> 1 (75% reduction; mocked transport, not elapsed time)");
+});
+test("partial overview reads only missing resources, not the complete bundle", async () => {
+  const data = overview("alice");
+  const f = fixture({ fetcher: url => response(data[Object.keys(overviewPaths).find(key => overviewPaths[key] === url.split(".invalid")[1])]) });
+  await f.readStudyData(tasks);
   await f.readStudyData("/api/subjects");
-  assert.equal(f.calls.length, 3);
-  assert(f.calls.every(c => c.headers.Authorization === "Bearer alice" && c.headers["X-Firebase-AppCheck"] === "app-check"));
-  f.changeUser(null);
-  await f.primeWorkspaceData("notes");
-  assert.equal(f.calls.length, 3);
+  assert.deepEqual(await f.readOverviewData(), data);
+  assert.deepEqual(f.calls.map(call => call.path).sort(), Object.values(overviewPaths).sort());
 });
-
-test("dashboard preview is read-only, bounded, isolated and does not extend fresh-read TTL", async () => {
-  let now = 0;
-  const f = fixture({ now: () => now, fetcher: (_u, _o, n) => response(bundle(String(n))) });
-  assert.equal(await f.readDashboardPreview(), null);
-  await f.readDashboardData();
-  now = 21_000;
-  const snapshot = await f.readDashboardPreview();
-  assert.deepEqual(snapshot, bundle("1"));
-  snapshot.tasks[0].id = "changed";
-  assert.deepEqual(await f.readDashboardPreview(), bundle("1"));
-  assert.equal(f.calls.length, 1);
-  assert.deepEqual(await f.readDashboardData(), bundle("2"));
-  assert.equal(f.calls.length, 2, "Preview never bypasses the expired authoritative cache");
-  now = 142_001;
-  assert.equal(await f.readDashboardPreview(), null);
-  now = 21_001;
-  f.invalidateStudyData();
-  assert.equal(await f.readDashboardPreview(), null);
-  await f.readDashboardData();
-  f.changeUser(account("bob"));
-  assert.equal(await f.readDashboardPreview(), null);
+test("overview fallback on 404 only; malformed and denied results never enter the cache", async () => {
+  const data = overview("alice");
+  const fallback = fixture({ fetcher: url => {
+    const path = url.split(".invalid")[1];
+    return path === overviewPath ? response({},404) :
+      response(data[Object.keys(overviewPaths).find(key => overviewPaths[key] === path)]);
+  } });
+  assert.deepEqual(await fallback.readOverviewData(), data);
+  assert.equal(fallback.calls.length, 5);
+  for (const status of [401, 403, 429, 500]) {
+    const f = fixture({ fetcher: () => response({message:"Denied"},status) });
+    await assert.rejects(f.readOverviewData(), /Denied/);
+    assert.equal(f.calls.length, 1);
+  }
+  const f = fixture({ fetcher: () => response({tasks:[]}) });
+  await assert.rejects(f.readOverviewData(), /incomplete study overview data/);
+  await assert.rejects(f.readOverviewData(), /incomplete study overview data/);
+  assert.equal(f.calls.length, 2);
 });
-
-test("an opted-in offline Dashboard snapshot never replaces a rejected authoritative read", async () => {
+test("overview excludes note bodies and isolates editor caches and account changes", async () => {
+  const data = overview("alice");
+  const fullNote = {...data.notes[0], title:"private title", content:"private body"};
+  const f = fixture({ fetcher: url => response(url.endsWith(overviewPath) ? {...data, notes:[fullNote]} : [fullNote]) });
+  assert.deepEqual(await f.readOverviewData(), data);
+  assert.deepEqual(await f.readStudyData("/api/notes"), [fullNote]);
+  assert.equal(f.calls.length, 2);
+  const old = deferred(), started = deferred();
+  const switcher = fixture({fetcher: (_url,_opts,n) => {
+    if (n === 1) { started.resolve(); return old.promise; }
+    return response(overview("bob"));
+  }});
+  const first = switcher.readOverviewData(), rejected = assert.rejects(first, /sign-in changed/);
+  await started.promise;
+  switcher.changeUser(account("bob"));
+  assert.deepEqual(await switcher.readOverviewData(), overview("bob"));
+  old.resolve(response(data)); await rejected;
+  assert.deepEqual(await switcher.readOverviewData(), overview("bob"));
+});
+test("overview reads invalidate on mutation and respect opt-in offline snapshots", async () => {
+  const data = overview("alice");
+  const f = fixture({ fetcher: (_url,opts,n) => opts.method === "PATCH" ? response({id:"saved"}) : response(overview(n === 1 ? "old" : "new")) });
+  await f.readOverviewData();
+  await f.apiRequest(tasks + "/1", {method:"PATCH",body:"{}"});
+  assert.deepEqual(await f.readOverviewData(), overview("new"));
+  assert.equal(f.calls.length, 3);
+  let requests = 0;
   const user = account("alice");
-  const pending = deferred();
-  let optedIn = true, current = user, calls = 0;
-  const client = createStudyApiClient({
-    apiUrl: "https://example.invalid", getUser: () => current, getAppCheckToken: async () => "app-check",
-    fetcher: async () => { calls++; return response({}, 403); },
-    offline: { enabled: () => optedIn, readDashboardSnapshot: async () => pending.promise },
+  const local = createStudyApiClient({
+    apiUrl:"https://example.invalid", getUser:()=>user, getAppCheckToken:async()=>null,
+    isOnline:()=>false, fetcher:async()=>{requests++;throw Error("unexpected network")},
+    offline:{ enabled:()=>true, read:async(_user,path)=>data[Object.keys(overviewPaths).find(key=>overviewPaths[key]===path)] }
   });
-  const preview = client.readDashboardPreview();
-  pending.resolve(bundle("local"));
-  assert.deepEqual(await preview, bundle("local"));
-  assert.equal(calls, 0);
-  await assert.rejects(client.readDashboardData(), error => error.status === 403);
-  assert.equal(calls, 1);
-  optedIn = false;
-  assert.equal(await client.readDashboardPreview(), null);
-  optedIn = true;
-  const switched = client.readDashboardPreview();
-  current = account("bob");
-  client.setStudyDataScope(current);
-  await assert.rejects(switched, error => error.code === "ACCOUNT_CHANGED");
+  assert.deepEqual(await local.readOverviewData(), data);
+  assert.equal(requests, 0);
+});
+
+test("authenticated bundle warmup coalesces with page reads without cloning unused data", async () => {
+  const expected = bundle("warm");
+  const f = fixture({ fetcher: () => response(expected) });
+  const clone = globalThis.structuredClone;
+  let clones = 0;
+  globalThis.structuredClone = value => { clones++; return clone(value); };
+  try {
+    await f.primeWorkspaceData("settings");
+    await f.primeWorkspaceData("__proto__");
+    assert.equal(f.calls.length, 0);
+    const prime = f.primeWorkspaceData("dashboard");
+    const actual = await f.readDashboardData();
+    assert.equal(await prime, undefined);
+    assert.deepEqual(actual, expected);
+    assert.equal(clones, 3, "Only the actual page's three lists are copied");
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls[0].path, "/api/dashboard");
+    await f.primeWorkspaceData("dashboard");
+    assert.equal(clones, 3);
+    assert.equal(f.calls.length, 1);
+    f.changeUser(null);
+    await f.primeWorkspaceData("dashboard");
+    assert.equal(f.calls.length, 1);
+  } finally { globalThis.structuredClone = clone; }
+});
+
+test("Subjects and Progress warmup shares a single normal overview bundle", async () => {
+  const data = overview("warm");
+  const f = fixture({ fetcher: () => response(data) });
+  const prime = f.primeWorkspaceData("subjects");
+  assert.deepEqual(await f.readOverviewData(), data);
+  await prime;
+  await f.primeWorkspaceData("progress");
+  assert.deepEqual(f.calls.map(call => call.path), [overviewPath]);
+  assert.equal(f.calls[0].headers.Authorization, "Bearer alice");
+  assert.equal(f.calls[0].headers["X-Firebase-AppCheck"], "app-check");
+});
+
+test("startup warmup does not fetch during an active write or while offline", async () => {
+  const pending = deferred(), started = deferred();
+  const f = fixture({ fetcher: (_u, opts) => {
+    if (opts.method === "PATCH") { started.resolve(); return pending.promise; }
+    return response(bundle("warm"));
+  } });
+  const write = f.apiRequest(tasks + "/1", {method:"PATCH",body:"{}"});
+  await started.promise;
+  await f.primeWorkspaceData("dashboard");
+  assert.equal(f.calls.length, 1);
+  pending.resolve(response({id:"saved"}));
+  await write;
+  await f.primeWorkspaceData("dashboard");
+  assert.equal(f.calls.length, 2);
+  const offline = fixture({ isOnline: () => false });
+  await offline.primeWorkspaceData("dashboard");
+  await offline.primeWorkspaceData("progress");
+  assert.equal(offline.calls.length, 0);
 });

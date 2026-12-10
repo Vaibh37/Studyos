@@ -58,10 +58,9 @@ function rememberGuestMode(enabled) {
 // =========================================================
 
 const preloadStudyApp = () => {
+  if (!canSpeculate()) return Promise.resolve();
   const pathname = window.location.pathname;
-  const requested = requestedWorkspacePage(pathname);
-  if (!requested && !canSpeculate()) return Promise.resolve();
-  const page = requested || getStartupPage();
+  const page = requestedWorkspacePage(pathname) || getStartupPage();
   // Start shell and the actual destination together, rather than always
   // requesting Dashboard even if the user's startup page is different.
   return Promise.allSettled([
@@ -132,8 +131,8 @@ export function AuthProvider({
 
   useEffect(
     () => {
-      // Download explicitly requested public code while Firebase restores the
-      // session. Rendering and private reads still require the auth observer.
+      // Public route assets can load concurrently with session restoration.
+      // Keep the existing bandwidth/save-data policy for speculative work.
       if (requestedWorkspacePage(window.location.pathname)) void preloadStudyApp();
       const timer = window.setTimeout(() => setAuthError(true), 25_000);
       const unsubscribe =
@@ -154,11 +153,11 @@ export function AuthProvider({
 
               const pathname = window.location.pathname;
               const requested = requestedWorkspacePage(pathname);
-              if (pathname === "/" || /^\/app(?:\/|$)/.test(pathname)) {
+              if (pathname === "/" || requested) {
                 void preloadStudyApp();
-                // Use the exact route's normal account-scoped cache/flight.
-                // No private data is requested until Firebase confirms the user.
-                if (requested || pathname === "/") void primeWorkspaceData(requested || getStartupPage()).catch(() => {});
+                // The observer has confirmed the account and established its
+                // cache scope; no guest or public-page data is prefetched.
+                if (canSpeculate()) void primeWorkspaceData(requested || getStartupPage()).catch(() => {});
               }
             } else {
               const guest = readGuestMode();

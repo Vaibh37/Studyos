@@ -14,14 +14,6 @@ export class StudyApiError extends Error {
 }
 
 const NOTE_SUMMARY_PATH = "/api/notes?view=summary";
-const DASHBOARD_PATHS = Object.freeze({ tasks: "/api/tasks", sessions: "/api/study-sessions", events: "/api/events" });
-const ROUTE_LISTS = Object.freeze({
-  tasks: ["/api/tasks", "/api/subjects"],
-  notes: ["/api/notes", "/api/subjects"],
-  subjects: ["/api/subjects", "/api/tasks", "/api/study-sessions", NOTE_SUMMARY_PATH],
-  progress: ["/api/tasks", "/api/subjects", "/api/study-sessions", NOTE_SUMMARY_PATH],
-  calendar: ["/api/events", "/api/tasks", "/api/study-sessions"],
-});
 const safeMethod = method => ["GET", "HEAD", "OPTIONS"].includes(method);
 const uncertainMessage = message => `${message} The change may have been saved; check the latest data before submitting again.`;
 
@@ -193,7 +185,7 @@ export function createStudyApiClient({
     }
   }
 
-  function readStudyData(path, { fresh = false, prime = false } = {}) {
+  function readStudyData(path, { fresh = false } = {}) {
     if (!studyPaths.has(path)) throw new Error("Unexpected study data path");
     const user = getUser();
     setStudyDataScope(user);
@@ -210,7 +202,7 @@ export function createStudyApiClient({
       if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
         ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
       return rows;
-    }, { fresh, prime });
+    }, { fresh });
   }
 
   function readNoteSummaries(options) { return readStudyData(NOTE_SUMMARY_PATH, options); }
@@ -218,10 +210,25 @@ export function createStudyApiClient({
   // Cache individual resources, not an additional copy of the entire
   // dashboard. Cache hits and existing in-flight list reads are still reused.
   // On a cold dashboard, all three loaders join a single authenticated GET.
-  async function readDashboardData({ fresh = false, prime = false } = {}) {
+  function readDashboardData(options) {
+    return readBundleData({
+      tasks: "/api/tasks", sessions: "/api/study-sessions", events: "/api/events",
+    }, "/api/dashboard", "dashboard", options);
+  }
+
+  // Only a fully cold overview uses the bundle. Partial cache hits do not
+  // force the server to retrieve warm or already in-flight resources again.
+  function readOverviewData(options) {
+    return readBundleData({
+      tasks: "/api/tasks", subjects: "/api/subjects",
+      sessions: "/api/study-sessions", notes: NOTE_SUMMARY_PATH,
+    }, "/api/dashboard/overview", "study overview", options, true);
+  }
+
+  async function readBundleData(paths, endpoint, label, { fresh = false, prime = false } = {}, fullOnly = false) {
     const user = getUser();
     setStudyDataScope(user);
-    const paths = DASHBOARD_PATHS;
+    if (prime && (!user || !isOnline())) return;
     if (offline?.enabled(user) && !isOnline()) {
       return Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([key,path]) =>
         [key,await readStudyData(path,{fresh})])));
@@ -232,19 +239,20 @@ export function createStudyApiClient({
       missing.add(key);
       if (!flight) {
         flight = Promise.resolve().then(async () => {
-          if (missing.size === 1) return { [key]: await requestRead(paths[key], user) };
+          const readMissing = async () => Object.fromEntries(await Promise.all([...missing].map(async name =>
+            [name, await requestRead(paths[name], user)])));
+          if (missing.size === 1 || (fullOnly && missing.size !== Object.keys(paths).length)) return readMissing();
           try {
-            const result = await requestRead("/api/dashboard", user);
+            const result = await requestRead(endpoint, user);
             if (!Object.keys(paths).every(name => Array.isArray(result?.[name]))) {
-              throw new StudyApiError("StudyOS returned incomplete dashboard data. Please refresh and try again.", { code: "INVALID_RESPONSE" });
+              throw new StudyApiError("StudyOS returned incomplete " + label + " data. Please refresh and try again.", { code: "INVALID_RESPONSE" });
             }
             return result;
           } catch (error) {
             // Git-based deployment may publish the frontend first. Never
             // fall back on forbidden, revoked, rate-limited or malformed reads.
             if (error.status !== 404) throw error;
-            return Object.fromEntries(await Promise.all([...missing].map(async name =>
-              [name, await requestRead(paths[name], user)])));
+            return readMissing();
           }
         });
       }
@@ -253,46 +261,24 @@ export function createStudyApiClient({
     const entries = await Promise.all(Object.entries(paths).map(async ([key, path]) =>
       [key, await reads.read(user,path,async () => {
         const requestedGeneration=generation;
-        const rows=await load(key);
-        if (offline?.enabled(user) && requestedGeneration===generation) {
-          return offline.remember(user,path,rows).catch(()=>rows);
+        let rows = await load(key);
+        if (offline?.enabled(user) && requestedGeneration === generation) {
+          rows = await offline.remember(user,path,rows).catch(()=>rows);
+          assertSameAccount(user);
         }
+        if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
+          ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
         return rows;
       },{fresh,prime})]));
     assertSameAccount(user);
-    return Object.fromEntries(entries);
+    return prime ? undefined : Object.fromEntries(entries);
   }
 
-  // Only explicitly selected, authenticated destinations use this warmup.
-  // The route's actual reads join the same flights; priming does not clone
-  // the private lists or return them to the preloader.
+  // Only warm destinations with an existing combined read, after auth.
+  // Every real page read still uses the normal account-scoped cache.
   async function primeWorkspaceData(page) {
-    const user = getUser();
-    if (!user || !isOnline()) return;
-    setStudyDataScope(user);
-    if (!reads.canPreview(user)) return;
-    if (page === "dashboard") { await readDashboardData({ prime: true }); return; }
-    if (Object.hasOwn(ROUTE_LISTS, page)) {
-      await Promise.all(ROUTE_LISTS[page].map(path => readStudyData(path, { prime: true })));
-      assertSameAccount(user);
-    }
-  }
-
-  // Non-authoritative Dashboard preview. Never turn an offline snapshot
-  // into the ordinary API cache or fall back to it after an API rejection.
-  async function readDashboardPreview() {
-    const user = getUser();
-    if (!user || !isOnline()) return null;
-    setStudyDataScope(user);
-    if (!reads.canPreview(user)) return null;
-    const currentGeneration = generation;
-    const cached = Object.fromEntries(Object.entries(DASHBOARD_PATHS).map(([key, path]) => [key, reads.peek(user, path)]));
-    if (Object.values(cached).every(Array.isArray)) return cached;
-    if (!offline?.enabled(user) || !offline.readDashboardSnapshot) return null;
-    const snapshot = await offline.readDashboardSnapshot(user);
-    assertSameAccount(user);
-    if (currentGeneration !== generation || !reads.canPreview(user) || !offline.enabled(user)) return null;
-    return Object.keys(DASHBOARD_PATHS).every(key => Array.isArray(snapshot?.[key])) ? snapshot : null;
+    if (page === "dashboard") await readDashboardData({ prime: true });
+    else if (page === "subjects" || page === "progress") await readOverviewData({ prime: true });
   }
 
   // Settings is a fresh count-only read. Use the old lists only during a
@@ -334,5 +320,5 @@ export function createStudyApiClient({
     return result;
   }
 
-  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readDashboardPreview, primeWorkspaceData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
+  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readOverviewData, primeWorkspaceData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
 }

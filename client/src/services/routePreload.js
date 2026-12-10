@@ -19,8 +19,8 @@ export function getStartupPage() {
   try { saved = localStorage.getItem("studyos_startup_page"); } catch { /* Storage disabled. */ }
   return Object.hasOwn(loaders, saved) ? saved : "dashboard";
 }
-// Explicit workspace URLs need their destination even on slower networks.
-// Do not preload unknown paths, private admin screens or public pages.
+// Explicit valid workspace destinations only. Unknown and private admin
+// paths do not trigger an early asset or data load.
 export function requestedWorkspacePage(pathname) {
   const match = /^\/app(?:\/([^/]+))?\/?$/.exec(pathname);
   if (!match) return null;

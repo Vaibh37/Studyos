@@ -28,7 +28,7 @@ import {
   X,
 } from "../components/icons";
 
-import apiRequest, { readStudyData, readNoteSummaries } from "../services/api";
+import apiRequest, { readOverviewData } from "../services/api";
 
 import {
   createLocalId,
@@ -340,39 +340,13 @@ function Subjects() {
 
         setError("");
 
-        const subjectsPromise =
-          isGuest
-            ? localDb.getAll(
-                "subjects"
-              )
-            : readStudyData("/api/subjects", { fresh: manual });
-
-        const tasksPromise =
-          isGuest
-            ? localDb.getAll(
-                "tasks"
-              )
-            : readStudyData("/api/tasks", { fresh: manual });
-
-        const notesPromise =
-          isGuest
-            ? localDb.getAll(
-                "notes"
-              )
-            : readNoteSummaries({ fresh: manual });
-
-        const [
-          subjectData,
-          taskData,
-          sessionData,
-          noteData,
-        ] =
-          await Promise.all([
-            subjectsPromise,
-            tasksPromise,
-            getStudySessions(isGuest, { cache: true, fresh: manual }),
-            notesPromise,
-          ]);
+        const [subjectData, taskData, sessionData, noteData] = isGuest
+          ? await Promise.all([
+              localDb.getAll("subjects"), localDb.getAll("tasks"),
+              getStudySessions(true), localDb.getAll("notes"),
+            ])
+          : await readOverviewData({ fresh: manual }).then(({ subjects, tasks, sessions, notes }) =>
+              [subjects, tasks, sessions, notes]);
 
         setSubjects(
           Array.isArray(

@@ -13,14 +13,13 @@ const client = createStudyApiClient({
   offline: {
     enabled: offlineEnabled,
     read: async (...args) => (await workspace()).readOfflineList(...args),
-    readDashboardSnapshot: async user => (await workspace()).readOfflineDashboardSnapshot(user),
     remember: async (...args) => (await workspace()).rememberOfflineList(...args),
     mutation: async (...args) => (await workspace()).rememberMutation(...args),
   },
   isOnline: () => typeof navigator === "undefined" || navigator.onLine !== false,
 });
 
-export const { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readDashboardPreview, primeWorkspaceData, readStudyDataCounts, clearAccountStudyData, invalidateStudyData } = client;
+export const { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readOverviewData, primeWorkspaceData, readStudyDataCounts, clearAccountStudyData, invalidateStudyData } = client;
 export function runOfflineSync(user = auth.currentUser) {
   if (!offlineEnabled(user) || !navigator.onLine) return Promise.resolve();
   return workspace().then(module => module.syncOfflineNotes(user, apiRequest));
