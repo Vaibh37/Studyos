@@ -51,7 +51,15 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
     }
     await link("Focus").click();
     await button("Start focus").waitFor();
+    if (mobile) {
+      assert.equal(await page.getByLabel("Focus statistics", {exact:true}).count(), 0);
+      assert.equal(await page.getByLabel("Study history", {exact:true}).count(), 0);
+      assert.equal(await button("Reset timer").count(), 0);
+      await button("Custom").click();
+      await page.getByRole("dialog", {name:"Custom duration", exact:true}).waitFor();
+    }
     await page.getByRole("spinbutton", {name:"Custom duration in minutes"}).fill("1");
+    if (mobile) await button("Done").click();
     await button("Start focus").click();
     await button("Pause").waitFor();
     await focusIndicator.waitFor();
@@ -179,7 +187,21 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
     }
     await link("Focus").click();
     await button("Start focus").waitFor();
+    if (mobile) {
+      await button("Focus history").click();
+      await page.getByRole("dialog", {name:"Focus history", exact:true}).waitFor();
+      await page.locator(".v2f-history-item").first().waitFor();
+    }
     assert.equal(await page.locator(".v2f-history-item").count(),1,"session should already be saved on the Notes route, exactly once");
+    if (mobile) {
+      await button("Close Focus panel").click();
+      await button("Focus settings").click();
+      const settings = page.getByRole("dialog", {name:"Focus settings", exact:true});
+      await settings.waitFor();
+      assert.equal(await settings.getByRole("combobox", {name:"Choose live sharing group"}).isDisabled(), true);
+      await settings.getByRole("button", {name:"Reset timer", exact:true}).click();
+      await settings.waitFor({state:"hidden"});
+    }
     console.log("PASS deadline groups, draft isolation, accessible navigation and background Focus save ·",mobile?"mobile":"desktop");
   } finally { await context.close(); }
 }
