@@ -793,3 +793,99 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     }
   }
 });
+
+
+test("Settings task counts preserve legacy casting and compare selective hydration against the exact former read", async () => {
+  if (process.env.STUDYOS_TEST_MONGO_URI !== "mongodb://127.0.0.1:27017/studyos_security_ci") {
+    throw new Error("Refusing task count benchmark outside isolated CI MongoDB");
+  }
+  const { randomUUID } = require("node:crypto");
+  const { performance } = require("node:perf_hooks");
+  const { readTaskCounts } = require("../utils/taskCounts");
+  const dbName = "studyos_task_counts_" + randomUUID().replaceAll("-", "");
+  const uri = "mongodb://127.0.0.1:27017/" + dbName;
+  let opened = false;
+
+  async function baseline(userId) {
+    const tasks = await Task.find({ userId }).select({ _id: 0, dueDate: 1, completed: 1 });
+    let pendingDeadlines = 0;
+    for (const task of tasks) {
+      if (!task.completed && task.dueDate instanceof Date && Number.isFinite(task.dueDate.getTime())) pendingDeadlines++;
+    }
+    return { tasks: tasks.length, pendingDeadlines };
+  }
+
+  try {
+    await mongoose.connect(uri, { autoIndex: false, autoCreate: false });
+    opened = true;
+    assert.equal(mongoose.connection.name, dbName);
+    await Task.createCollection();
+    await Task.createIndexes();
+
+    const day = new Date("2026-12-03T00:00:00Z");
+    const dates = [undefined, null, day, "2026-12-03", "invalid", "", 1796256000000, 0, true, { unexpected: 1 }];
+    const flags = [undefined, null, false, true, "false", "true", "no", "yes", 0, 1, 2, "invalid", { unexpected: 1 }];
+    const edgeRows = [];
+    for (const dueDate of dates) {
+      for (const completed of flags) {
+        edgeRows.push({ userId: "legacy-owner", title: "Synthetic legacy task",
+          ...(dueDate !== undefined && { dueDate }),
+          ...(completed !== undefined && { completed }) });
+      }
+    }
+    await Task.collection.insertMany(edgeRows.map(row => ({ ...row })));
+    const legacyRows = await Task.find({ userId: "legacy-owner" }).select({ _id: 0, dueDate: 1, completed: 1 });
+    const legacyRaw = await Task.find({ userId: "legacy-owner" }).select({ _id: 0, dueDate: 1, completed: 1 }).lean();
+    assert.equal(legacyRows.length, edgeRows.length);
+    assert.equal(legacyRaw.length, edgeRows.length);
+    assert.deepEqual(await readTaskCounts("legacy-owner"), await baseline("legacy-owner"));
+
+    // Check each scalar combination individually so offsetting classification
+    // mistakes cannot accidentally preserve only the aggregate count.
+    for (const [i, row] of edgeRows.entries()) {
+      await Task.collection.insertOne({ ...row, userId: "edge-" + i });
+      assert.deepEqual(await readTaskCounts("edge-" + i), await baseline("edge-" + i),
+        "Legacy scalar combination " + i);
+    }
+
+    assert.deepEqual(await readTaskCounts("no-such-owner"), { tasks: 0, pendingDeadlines: 0 });
+    const owner = "large-history-owner";
+    const records = Array.from({ length: 10000 }, (_, i) => ({
+      userId: owner, title: "Synthetic task",
+      dueDate: i % 100 === 0 ? "2026-12-03" : i % 5 === 0 ? null : day,
+      completed: i % 100 === 0 ? "false" : i % 3 === 0,
+    }));
+    await Task.collection.insertMany(records);
+    await Task.collection.insertOne({ userId: "other-owner", title: "Other owner's deadline", dueDate: day, completed: false });
+    const expected = await baseline(owner);
+    assert.equal(expected.tasks, 10000);
+    assert.deepEqual(await readTaskCounts(owner), expected);
+    const results = { before: [], after: [] };
+    for (let i = 0; i < 7; i++) {
+      const variants = i % 2 ? [["after", readTaskCounts], ["before", baseline]] : [["before", baseline], ["after", readTaskCounts]];
+      for (const [label, run] of variants) {
+        const start = performance.now();
+        const output = await run(owner);
+        const elapsed = performance.now() - start;
+        assert.deepEqual(output, expected);
+        results[label].push(elapsed);
+      }
+    }
+    const median = values => [...values].sort((a,b) => a-b)[3];
+    console.info("STUDYOS_TASK_COUNTS_AB " + JSON.stringify({
+      rows: 10000, legacyCombinations: edgeRows.length, node: process.version,
+      mongoose: mongoose.version, before: results.before, after: results.after,
+      medianBeforeMs: median(results.before), medianAfterMs: median(results.after),
+    }));
+    // No flaky elapsed-time assertion: inspect all actual samples before merge.
+    // Existing route-level owner isolation, no-store and legacy tests remain.
+  } finally {
+    if (opened) {
+      try {
+        assert.equal(mongoose.connection.name, dbName);
+        assert.match(dbName, /^studyos_task_counts_[a-f0-9]{32}$/);
+        await mongoose.connection.dropDatabase();
+      } finally { await mongoose.disconnect(); }
+    }
+  }
+});

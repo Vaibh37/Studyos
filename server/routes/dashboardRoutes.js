@@ -7,6 +7,7 @@ const Event = require("../models/Event");
 const StudySession = require("../models/StudySession");
 const Subject = require("../models/Subject");
 const Note = require("../models/Note");
+const { readTaskCounts } = require("../utils/taskCounts");
 
 const router = express.Router();
 
@@ -56,22 +57,14 @@ router.get("/counts", firebaseAuth, dashboardReadLimiter, async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
     const filter = { userId: req.user.uid };
-    const [tasks, subjects, notes, events, sessions] = await Promise.all([
-      // Hydrate only the two fields needed to preserve the existing task
-      // endpoint's schema casting/defaults for legacy due dates/completion.
-      Task.find(filter).select({ _id: 0, dueDate: 1, completed: 1 }),
+    const [taskCounts, subjects, notes, events, sessions] = await Promise.all([
+      readTaskCounts(req.user.uid),
       Subject.countDocuments(filter),
       Note.countDocuments(filter),
       Event.countDocuments(filter),
       StudySession.countDocuments(filter),
     ]);
-    let pendingDeadlines = 0;
-    for (const task of tasks) {
-      if (!task.completed && task.dueDate instanceof Date && Number.isFinite(task.dueDate.getTime())) {
-        pendingDeadlines++;
-      }
-    }
-    res.json({ tasks: tasks.length, subjects, notes, events: events + pendingDeadlines, sessions });
+    res.json({ tasks: taskCounts.tasks, subjects, notes, events: events + taskCounts.pendingDeadlines, sessions });
   } catch (error) {
     logError("Study data counts failed:", error);
     res.status(500).json({ message: "Failed to fetch study data counts" });
