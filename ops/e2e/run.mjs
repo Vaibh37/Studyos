@@ -2365,16 +2365,24 @@ async function journeys(part = "all") {
   await assertNoOverflow(m);
   await exact(nav, "link", "Focus").click();
   await visible(exact(m, "heading", "Focus"));
+  await button(m, "Custom").click();
+  await visible(m.getByRole("dialog", { name: "Custom duration", exact: true }));
   const mobileUnit = m.getByRole("group", { name: "Custom duration unit" });
   await visible(button(mobileUnit, "Minutes"));
   await visible(button(mobileUnit, "Hours"));
   await button(mobileUnit, "Hours").click();
   assert.equal(await button(mobileUnit, "Hours").getAttribute("aria-pressed"), "true");
   await m.getByRole("spinbutton", { name: "Custom duration in hours" }).fill("2");
+  await button(m, "Done").click();
   await visible(m.getByText("2:00:00", { exact: true }));
-  await visible(m.getByText("2 hr session", { exact: true }));
   await assertNoOverflow(m);
-  await button(m, "Reset timer").click();
+  assert.equal(await m.getByLabel("Focus statistics", { exact: true }).count(), 0);
+  await button(m, "Focus settings").click();
+  const focusSettings = m.getByRole("dialog", { name: "Focus settings", exact: true });
+  await visible(focusSettings);
+  await visible(focusSettings.getByRole("combobox", { name: "Choose live sharing group" }));
+  await button(focusSettings, "Reset timer").click();
+  await absent(focusSettings);
   console.log("PASS mobile task flow, native settings navigation, custom Focus hours and viewport checks");
 
   // Synthetic mobile account only: ensure the confirmed Settings reset uses
