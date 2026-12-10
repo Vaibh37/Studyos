@@ -21,7 +21,7 @@ import {
 } from "./context/AuthContext";
 import { apiRequest } from "./services/api";
 import { WorkspaceRouteLoading } from "./components/WorkspaceStates";
-import { getStartupPage, loadWorkspacePage, getLoadedWorkspacePage, loadWorkspaceShell, getLoadedWorkspaceShell } from "./services/routePreload";
+import { getStartupPage, loadWorkspacePage, getLoadedWorkspacePage, loadWorkspaceShell, getLoadedWorkspaceShell, mobileStartupDestination } from "./services/routePreload";
 import { parseRoomId, roomDestination } from "./services/studyRoomLinks";
 
 // =========================================================
@@ -78,22 +78,20 @@ const Contact = lazyPage(
 // APPLICATION SHELL
 // =========================================================
 
-// A fulfilled preload can render immediately instead of introducing a
-// second lazy suspension for an already available module. Use the public
-// React lazy fallback for unresolved assets. Keep the child component type
-// stable for its entire mount, even if a preload finishes in the meantime.
 const preloadedComponent = (load, peek) => {
   const LazyPage = lazy(load);
   return function PreloadedPage(props) {
+    // Keep the chosen type stable for the entire mount.
     const [Page] = useState(() => peek()?.default || LazyPage);
     return <Page {...props} />;
   };
 };
-const StudyApp = preloadedComponent(loadWorkspaceShell, getLoadedWorkspaceShell);
-const workspacePage = page => preloadedComponent(
-  () => loadWorkspacePage(page),
-  () => getLoadedWorkspacePage(page)
-);
+const StudyApp = mobileStartupDestination
+  ? preloadedComponent(loadWorkspaceShell, getLoadedWorkspaceShell)
+  : lazyPage(() => import("./pages/StudyApp"));
+const workspacePage = page => page === mobileStartupDestination
+  ? preloadedComponent(() => loadWorkspacePage(page), () => getLoadedWorkspacePage(page))
+  : lazy(() => loadWorkspacePage(page));
 
 // =========================================================
 // APPLICATION PAGES
@@ -101,24 +99,24 @@ const workspacePage = page => preloadedComponent(
 
 const Dashboard = workspacePage("dashboard");
 
-const Tasks = workspacePage("tasks");
+const Tasks = lazy(() => loadWorkspacePage("tasks"));
 
 const Subjects = workspacePage("subjects");
 
-const Notes = workspacePage("notes");
-const Flashcards = workspacePage("flashcards");
+const Notes = lazy(() => loadWorkspacePage("notes"));
+const Flashcards = lazy(() => loadWorkspacePage("flashcards"));
 
-const Calendar = workspacePage("calendar");
+const Calendar = lazy(() => loadWorkspacePage("calendar"));
 
 const Progress = workspacePage("progress");
 
-const Leaderboard = workspacePage("leaderboard");
+const Leaderboard = lazy(() => loadWorkspacePage("leaderboard"));
 
-const Groups = workspacePage("groups");
+const Groups = lazy(() => loadWorkspacePage("groups"));
 
-const Chats = workspacePage("chats");
+const Chats = lazy(() => loadWorkspacePage("chats"));
 
-const Settings = workspacePage("settings");
+const Settings = lazy(() => loadWorkspacePage("settings"));
 
 // Unlisted route; permissions are enforced by the backend, not the UI.
 const SecurityAdmin = lazyPage(() => import("./pages/SecurityAdmin"));

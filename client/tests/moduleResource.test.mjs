@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createModuleResource } from "../src/services/moduleResource.js";
 import { loadModuleWithDeadline } from "../src/services/deadline.js";
-import { requestedWorkspacePage, getLoadedWorkspacePage, loadWorkspacePage } from "../src/services/routePreload.js";
+import { getMobileStartupDestination, getLoadedWorkspacePage, loadWorkspacePage } from "../src/services/routePreload.js";
 
 test("preload and lazy consumer share one flight and can read its fulfilled module", async () => {
   const module = { default: () => null };
@@ -45,15 +45,19 @@ test("failed or timed-out asset loads never become synchronously renderable", as
   assert.equal(attempts, 2);
 });
 
-test("explicit destination selection never resolves public, unknown or admin routes", async () => {
-  for (const page of ["dashboard", "notes", "study-rooms", "subjects", "progress"]) {
-    assert.equal(requestedWorkspacePage("/app/" + page), page);
-    assert.equal(requestedWorkspacePage("/app/" + page + "/"), page);
+test("only measured direct-entry touch routes on eligible connections use the startup resource", async () => {
+  const mobile = { coarsePointer: true, allowPreload: true };
+  for (const page of ["dashboard", "subjects", "progress"]) {
+    assert.equal(getMobileStartupDestination("/app/" + page, mobile), page);
+    assert.equal(getMobileStartupDestination("/app/" + page + "/", mobile), page);
+    assert.equal(getMobileStartupDestination("/app/" + page, { ...mobile, coarsePointer: false }), null);
+    assert.equal(getMobileStartupDestination("/app/" + page, { ...mobile, allowPreload: false }), null);
+    assert.equal(getMobileStartupDestination("/app/" + page), null);
   }
-  assert.equal(requestedWorkspacePage("/app"), "dashboard");
-  for (const path of ["/", "/get-started", "/app/security", "/app/unknown",
-    "/app/notes/private", "/application", "/app/__proto__"]) {
-    assert.equal(requestedWorkspacePage(path), null, path);
+  for (const path of ["/", "/app", "/get-started", "/app/security", "/app/unknown",
+    "/app/notes", "/app/tasks", "/app/focus", "/app/study-rooms", "/app/settings",
+    "/app/dashboard/private", "/application", "/app/__proto__"]) {
+    assert.equal(getMobileStartupDestination(path, mobile), null, path);
   }
   assert.equal(getLoadedWorkspacePage("unknown"), undefined);
   await assert.rejects(loadWorkspacePage("unknown"), /Unknown workspace route/);

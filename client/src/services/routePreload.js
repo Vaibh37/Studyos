@@ -1,3 +1,4 @@
+import { loadModuleWithDeadline } from "./deadline.js";
 import { createModuleResource } from "./moduleResource.js";
 const loaders = {
   dashboard: () => import("../pages/Dashboard"),
@@ -19,26 +20,37 @@ export function getStartupPage() {
   try { saved = localStorage.getItem("studyos_startup_page"); } catch { /* Storage disabled. */ }
   return Object.hasOwn(loaders, saved) ? saved : "dashboard";
 }
-export function requestedWorkspacePage(pathname) {
-  const match = /^\/app(?:\/([^/]+))?\/?$/.exec(pathname);
-  if (!match) return null;
-  const page = match[1] || getStartupPage();
-  return Object.hasOwn(loaders, page) ? page : null;
+// Limit the experiment to the three routes with measured mobile gains.
+// Resolve once per document: viewport or network changes cannot swap a
+// mounted component type. Non-eligible routes retain the existing loader.
+export function getMobileStartupDestination(pathname, { coarsePointer = false, allowPreload = false } = {}) {
+  if (!coarsePointer || !allowPreload) return null;
+  return /^\/app\/(dashboard|subjects|progress)\/?$/.exec(pathname)?.[1] || null;
 }
-const resources = new Map();
-const shell = createModuleResource(() => import("../pages/StudyApp"));
-export const loadWorkspaceShell = shell.load;
-export const getLoadedWorkspaceShell = shell.peek;
-
-const canonicalPage = page => page === "focus" ? "study-rooms" : page;
+export const mobileStartupDestination = getMobileStartupDestination(
+  typeof window === "undefined" ? "" : window.location.pathname,
+  {
+    coarsePointer: typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches,
+    allowPreload: canSpeculate(),
+  }
+);
+const startupRoute = mobileStartupDestination ? createModuleResource(loaders[mobileStartupDestination]) : null;
+const startupShell = mobileStartupDestination ? createModuleResource(() => import("../pages/StudyApp")) : null;
+export const loadWorkspaceShell = () => startupShell ? startupShell.load() : import("../pages/StudyApp");
+export const getLoadedWorkspaceShell = () => startupShell?.peek();
+export const getLoadedWorkspacePage = page => page === mobileStartupDestination ? startupRoute?.peek() : undefined;
+const flights = new Map();
 export function loadWorkspacePage(page) {
   if (!Object.hasOwn(loaders, page)) return Promise.reject(new Error("Unknown workspace route"));
-  page = canonicalPage(page);
-  if (!resources.has(page)) resources.set(page, createModuleResource(loaders[page]));
-  return resources.get(page).load();
-}
-export function getLoadedWorkspacePage(page) {
-  return resources.get(canonicalPage(page))?.peek();
+  if (page === mobileStartupDestination) return startupRoute.load();
+  if (page === "focus") page = "study-rooms";
+  if (!flights.has(page)) {
+    flights.set(page, loadModuleWithDeadline(loaders[page]).catch(error => {
+      flights.delete(page);
+      throw error;
+    }));
+  }
+  return flights.get(page);
 }
 export function canSpeculate() {
   if (typeof navigator === "undefined" || navigator.onLine === false) return false;
@@ -59,7 +71,8 @@ export function scheduleWorkspaceWarmup(pathname) {
   // Warm at most one lightweight destination. Focus includes the room
   // controller and should only load on navigation intent or restored presence.
   const candidate = ["/app/dashboard", "/app/tasks"].find(path =>
-    path !== pathname && !resources.get(path.split("/")[2])?.started());
+    path !== pathname && !flights.has(path.split("/")[2]) &&
+    !(path.split("/")[2] === mobileStartupDestination && startupRoute?.started()));
   if (!candidate) return () => {};
   const run = () => {
     if (document.visibilityState === "visible" && canSpeculate()) preloadWorkspacePath(candidate);

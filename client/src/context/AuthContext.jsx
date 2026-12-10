@@ -29,7 +29,7 @@ import { writeRoomSelection } from "../services/roomAmbience";
 import { getAppCheckToken } from "../services/appCheck";
 import { setStudyDataScope } from "../services/api";
 import { offlineEnabled } from "../services/offlinePreference";
-import { canSpeculate, getStartupPage, loadWorkspacePage, loadWorkspaceShell, requestedWorkspacePage } from "../services/routePreload";
+import { canSpeculate, getStartupPage, loadWorkspacePage, loadWorkspaceShell, mobileStartupDestination } from "../services/routePreload";
 
 import {
   requestGoogleAccessToken,
@@ -60,7 +60,8 @@ function rememberGuestMode(enabled) {
 const preloadStudyApp = () => {
   if (!canSpeculate()) return Promise.resolve();
   const pathname = window.location.pathname;
-  const page = requestedWorkspacePage(pathname) || getStartupPage();
+  const requested = pathname.split("/").filter(Boolean);
+  const page = requested[0] === "app" && requested[1] ? requested[1] : getStartupPage();
   // Start shell and the actual destination together, rather than always
   // requesting Dashboard even if the user's startup page is different.
   return Promise.allSettled([
@@ -131,9 +132,9 @@ export function AuthProvider({
 
   useEffect(
     () => {
-      // Explicit destinations can load public assets while auth restores.
-      // Private rendering and all data requests still wait for the normal gate.
-      if (requestedWorkspacePage(window.location.pathname)) void preloadStudyApp();
+      // Start only measured touch-device routes early. All rendering and
+      // private requests continue through the existing authentication gate.
+      if (mobileStartupDestination) void preloadStudyApp();
       const timer = window.setTimeout(() => setAuthError(true), 25_000);
       const unsubscribe =
         onAuthStateChanged(

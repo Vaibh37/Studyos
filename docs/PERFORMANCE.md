@@ -108,3 +108,32 @@ offline persistence, errors and route recovery remain unchanged.
 The near-300-ms gap motivates a lazy/Suspense hypothesis; it does not prove
 the cause. Re-run the identical paired benchmark and mandatory full
 security/browser/bundle checks before deciding to release.
+
+
+## Second controlled startup A/B: public module reuse
+
+Run 48599751993 compared a01f9b3 to tested merge b50a9d1 using the same
+paired protocol. Six observations per cell.
+
+| Route | Desktop base | Desktop candidate | Mobile base | Mobile candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Dashboard | 486.25 | 516.25 | 803.20 | 590.75 |
+| Subjects | 470.35 | 390.65 | 729.65 | 528.80 |
+| Progress | 464.55 | 480.15 | 721.25 | 575.15 |
+
+Mobile content readiness improved by 20.3–27.5%; all candidate mobile
+observations were faster than their corresponding baseline range.
+Desktop Dashboard/Progress medians regressed 6.2%/3.4% and desktop results
+had wide spread. No desktop improvement is established and the unrestricted
+candidate is not approved for release.
+https://github.com/Vaibh37/Studyos/actions/runs/48599751993
+
+The third candidate limits early shell/route import reuse to initial
+explicit Dashboard, Subjects and Progress URLs on coarse-primary-pointer
+devices, respecting the existing connection policy at document startup.
+All other routes, including desktop and root/login entry, retain their
+normal lazy-loading path. No private data is prefetched. Eligibility is
+fixed for the document, preventing type changes during navigation or
+viewport updates. Repeat the same paired benchmark before release; the
+previous mobile measurements do not establish the third candidate's
+performance.
