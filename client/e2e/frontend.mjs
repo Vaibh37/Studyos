@@ -47,12 +47,25 @@ try {
   if (!transformed) throw Error("Auth emulator was not wired into the test bundle");
   const server = await preview({ root, configFile: false, envDir: false, plugins: [featurePages()], build: { outDir },
     preview: { host: "127.0.0.1", port: 5174, strictPort: true } });
+  let stopping = false;
   const stop = async () => {
-    server.httpServer.closeAllConnections();
-    await new Promise(resolve => server.httpServer.close(resolve));
-    await rm(outDir, { recursive: true, force: true });
-    process.exit(0);
+    if (stopping) return;
+    stopping = true;
+    try {
+      server.httpServer.closeAllConnections();
+      await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));
+      await rm(outDir, { recursive: true, force: true });
+      process.exit(0);
+    } catch {
+      console.error("Isolated frontend cleanup failed");
+      process.exit(1);
+    }
   };
+  // Vite can terminate on SIGTERM before its asynchronous cleanup finishes.
+  // A parent-owned IPC stop runs our cleanup without competing signal handlers.
+  if (process.send) process.on("message", message => {
+    if (message?.action === "shutdown-isolated-frontend") void stop();
+  });
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
   console.log("Isolated frontend ready");

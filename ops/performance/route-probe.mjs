@@ -43,7 +43,8 @@ async function portFree(port) {
 }
 function start(file) {
   const child = spawn(process.execPath, [file], {
-    cwd: root, env: { ...safeEnv, STUDYOS_E2E: "isolated-local-only" }, stdio: "inherit"
+    cwd: root, env: { ...safeEnv, STUDYOS_E2E: "isolated-local-only" },
+    stdio: file === "client/e2e/frontend.mjs" ? ["ignore","inherit","inherit","ipc"] : "inherit"
   });
   children.push(child);
   return child;
@@ -67,7 +68,11 @@ async function stop(child) {
     return;
   }
   const done = once(child, "exit");
-  child.kill("SIGTERM");
+  if (fixture === "client/e2e/frontend.mjs" && child.connected) {
+    child.send({action:"shutdown-isolated-frontend"}, error => {
+      if (error) console.error("Frontend IPC shutdown request failed");
+    });
+  } else child.kill("SIGTERM");
   const result = await Promise.race([done, delay(8000, null, { ref: false })]);
   if (!result) {
     child.kill("SIGKILL");
