@@ -17,11 +17,16 @@ const NOTE_SUMMARY_PATH = "/api/notes?view=summary";
 const safeMethod = method => ["GET", "HEAD", "OPTIONS"].includes(method);
 const uncertainMessage = message => `${message} The change may have been saved; check the latest data before submitting again.`;
 
+// Only this adapter's native fetch contract guarantees a parsed JSON tree.
+// Injected transports retain general clone semantics unless explicitly opted in.
+const nativeFetch = (...args) => fetch(...args);
+
 export function createStudyApiClient({
   apiUrl,
   getUser,
   getAppCheckToken,
-  fetcher = (...args) => fetch(...args),
+  fetcher = nativeFetch,
+  nativeJson = fetcher === nativeFetch,
   isOnline = () => true,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   cacheOptions,
@@ -36,7 +41,6 @@ export function createStudyApiClient({
   // Cache loaders below own their freshly parsed JSON; only the cache's
   // independent reader copies leave this client.
   const reads = createStudyReadCache(cacheOptions);
-  const nativeJson = new WeakSet();
   let tokenFlight = null, generation = 0;
 
   // A hung credential operation must release the coalesced flight so a later
@@ -115,13 +119,7 @@ export function createStudyApiClient({
       const noBody = method === "HEAD" || [204, 205].includes(response.status);
       let data = null;
       if (!noBody) {
-        try {
-          data = await response.json();
-          // A custom/injected fetcher may return arbitrary object graphs.
-          // Only actual native JSON responses qualify for the faster copy.
-          if (data && typeof data === "object" && typeof Response === "function" &&
-              response instanceof Response && response.json === Response.prototype.json) nativeJson.add(data);
-        }
+        try { data = await response.json(); }
         catch (cause) {
           if (signal.aborted) throw signal.reason;
           assertSameAccount(user);
@@ -193,7 +191,7 @@ export function createStudyApiClient({
   }
 
   async function prepareOwnedRows(user, path, rows, requestedGeneration) {
-    let parsedJson = nativeJson.has(rows);
+    let parsedJson = nativeJson;
     if (offline?.enabled(user) && requestedGeneration === generation) {
       // Even a same-identity return may have been modified by the offline
       // adapter. Never assume its overlay is a native JSON tree.
@@ -260,9 +258,6 @@ export function createStudyApiClient({
             const result = await requestRead(endpoint, user);
             if (!Object.keys(paths).every(name => Array.isArray(result?.[name]))) {
               throw new StudyApiError("StudyOS returned incomplete " + label + " data. Please refresh and try again.", { code: "INVALID_RESPONSE" });
-            }
-            if (nativeJson.has(result)) {
-              for (const name of Object.keys(paths)) nativeJson.add(result[name]);
             }
             return result;
           } catch (error) {

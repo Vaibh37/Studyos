@@ -14,7 +14,7 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic =
   // Loaders may mark only a freshly parsed, unmodified JSON tree they own.
   // Offline values and arbitrary injected loaders retain native cloning.
   function ownParsedJson(value) {
-    if (Array.isArray(value)) jsonOwned.add(value);
+    jsonOwned.add(value);
     return value;
   }
   const copy = value => typeof structuredClone === "function"

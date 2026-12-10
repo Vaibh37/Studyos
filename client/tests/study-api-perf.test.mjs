@@ -7,7 +7,7 @@ const tasks = "/api/tasks";
 const response = (value, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => value });
 const deferred = () => { let resolve, reject; const promise = new Promise((res, rej) => { resolve = res; reject = rej; }); return { resolve, reject, promise }; };
 const account = (token) => ({ uid: token, getIdToken: async () => token });
-function fixture({ fetcher, now, user = account("alice"), isOnline = () => true, cacheOptions, offline } = {}) {
+function fixture({ fetcher, now, user = account("alice"), isOnline = () => true, cacheOptions, offline, nativeJson = false } = {}) {
   let current = user, calls = [];
   const client = createStudyApiClient({
     apiUrl: "https://example.invalid", getUser: () => current, getAppCheckToken: async () => "app-check",
@@ -15,7 +15,7 @@ function fixture({ fetcher, now, user = account("alice"), isOnline = () => true,
       calls.push({ path: url.split(".invalid")[1], ...options });
       return fetcher ? fetcher(url, options, calls.length) : response([{ id: calls.length }]);
     },
-    isOnline, offline, sleep: async () => {}, cacheOptions: { ttl: 20_000, now, ...cacheOptions },
+    isOnline, offline, nativeJson, sleep: async () => {}, cacheOptions: { ttl: 20_000, now, ...cacheOptions },
   });
   return { ...client, calls, changeUser: user => { current = user; client.setStudyDataScope(user); } };
 }
@@ -36,7 +36,7 @@ test("cold and coalesced private reads clone only once per consumer, without sha
   // Use the real Response JSON parser: the cache owns each newly parsed value.
   const payload = [{ _id: "private", content: "Lecture notes", subjectId: { _id: "math", name: "Math" } }];
   let clones = 0;
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(payload)),
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(JSON.stringify(payload)),
     cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
   {
     const path = "/api/notes";
@@ -64,7 +64,7 @@ test("cold and coalesced private reads clone only once per consumer, without sha
 
 test("JSON clone fallback still isolates nested cached responses and coalesced consumers", async () => {
   const payload = [{ _id: "private", subjectId: { _id: "math" } }];
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(payload)) });
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(JSON.stringify(payload)) });
   const originalClone = globalThis.structuredClone;
   globalThis.structuredClone = undefined;
   try {
@@ -240,7 +240,7 @@ test("cold Dashboard uses one authenticated request and populates all three exis
 test("cold bundled Dashboard clones each returned list once per caller", async () => {
   const expected = bundle("cold");
   let clones = 0;
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(expected)),
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(JSON.stringify(expected)),
     cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
   {
     const first = await f.readDashboardData();
@@ -506,7 +506,7 @@ test("overview reads invalidate on mutation and respect opt-in offline snapshots
 test("native JSON cache copies preserve special keys, nested isolation and exact numeric values", async () => {
   const body = '[{"_id":"fixture","__proto__":{"owned":true},"constructor":{"x":2},"negativeZero":-0,"overflow":1e400,"nested":[null,{"name":"keep"}]}]';
   const expected = JSON.parse(body);
-  const f = fixture({ fetcher: () => new Response(body) });
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(body) });
   const [first, second] = await Promise.all([f.readStudyData(tasks), f.readStudyData(tasks)]);
   assert.deepEqual(first, structuredClone(expected));
   assert.deepEqual(second, expected);
@@ -533,7 +533,7 @@ test("offline overlays and injected non-JSON data retain full structured-clone b
   assert(a[0].date instanceof Date);
   a[0].left.x = 5;
   assert.equal((await custom.readStudyData(tasks))[0].left.x, 1);
-  const offline = fixture({ fetcher: () => new Response('[{"_id":"offline"}]'), cacheOptions: { copyJson },
+  const offline = fixture({ nativeJson: true, fetcher: () => new Response('[{"_id":"offline"}]'), cacheOptions: { copyJson },
     offline: { enabled: () => true, remember: async (_user, _path, rows) => {
       // The same object identity can acquire richer offline state.
       rows[0].date = new Date(0);
@@ -549,7 +549,7 @@ test("native overview note metadata is independently copied without leaking note
   const data = overview("alice");
   data.notes[0].content = "Never retain this on the metadata path";
   let clones = 0;
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(data)),
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(JSON.stringify(data)),
     cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
   const first = await f.readOverviewData();
   assert.equal(clones, 4);
@@ -560,4 +560,23 @@ test("native overview note metadata is independently copied without leaking note
   assert.equal(second[0].subjectName, "");
   assert.equal(second[0].content, undefined);
   assert.equal(f.calls.length, 1);
+});
+
+
+test("default fetch transport uses owned JSON copies without inspecting response provenance per row", async () => {
+  const originalFetch = globalThis.fetch;
+  let copies = 0;
+  globalThis.fetch = async () => new Response('[{"_id":"fixture","nested":{"x":1}}]');
+  try {
+    const client = createStudyApiClient({
+      apiUrl: "https://example.invalid", getUser: () => user,
+      getAppCheckToken: async () => "synthetic-app-check",
+      cacheOptions: { copyJson: rows => { copies++; return copyParsedJson(rows); } },
+    });
+    const user = account("alice");
+    const first = await client.readStudyData(tasks);
+    first[0].nested.x = 9;
+    assert.deepEqual(await client.readStudyData(tasks), [{ _id: "fixture", nested: { x: 1 } }]);
+    assert.equal(copies, 2);
+  } finally { globalThis.fetch = originalFetch; }
 });

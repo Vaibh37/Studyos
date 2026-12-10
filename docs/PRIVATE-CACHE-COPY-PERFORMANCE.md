@@ -41,3 +41,29 @@ all existing account/mutation/expiry behavior. Require the full browser
 suite, security suite, existing bundle budgets and a relevant hosted
 preview before release. Do not claim that bytes transferred or end-to-end
 latency improve solely from this microbenchmark.
+
+
+## Controlled CI results
+
+Run 48609105975 compared the exact copy helper to structuredClone on
+Node 24.22.3 and Chromium 159.0.8154.6. Seven alternating samples per
+variant, with the benchmark's small, medium and large JSON fixtures.
+Large-history medians in milliseconds:
+
+| Fixture | Node before/after | Desktop Chromium before/after | Mobile Chromium before/after |
+| --- | ---: | ---: | ---: |
+| 10,000 tasks | 19.320 / 4.771 | 16.66 / 4.32 | 47.44 / 13.14 |
+| 10,000 sessions | 14.941 / 3.360 | 13.76 / 3.02 | 38.48 / 9.16 |
+| 1,000 full notes | 2.027 / 0.285 | 7.54 / 0.26 | 24.24 / 0.96 |
+
+https://github.com/Vaibh37/Studyos/actions/runs/48609105975
+
+Security and five of six browser shards passed. The authenticated-social
+shard's mandatory bundle check reported Notes at 210.2 KiB gzip versus
+the 210 KiB limit. No budget increases or merge. The next revision
+removes the redundant response-provenance WeakSet: the default native
+fetch adapter guarantees Response.json's tree semantics. Custom transports
+default to general cloning (explicit opt-in only for known JSON fixtures).
+Offline adapter results remain excluded even for same-identity overlays.
+The cache itself retains its weak ownership marker, isolation and expiry.
+Re-run the exact benchmark and full release checks.
