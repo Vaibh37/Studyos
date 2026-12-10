@@ -1,5 +1,6 @@
 import { parseSourceLink } from "../services/documentStudyCore.mjs";
 import { memo, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
@@ -34,7 +35,7 @@ function EditorButton({
 }
 
 
-function VisualNoteEditor({ value, onChange, onOpenSource }) {
+function VisualNoteEditor({ value, onChange, onOpenSource, mobile, toolbarHost, historyHost }) {
   const lastValue = useRef(value);
 
   const changeRef = useRef(onChange);
@@ -128,12 +129,12 @@ function VisualNoteEditor({ value, onChange, onOpenSource }) {
     );
   }
 
-  return <NoteEditorSurface editor={editor} />;
+  return <NoteEditorSurface editor={editor} mobile={mobile} toolbarHost={toolbarHost} historyHost={historyHost} />;
 }
 
 // ProseMirror updates the document DOM itself. Only render the React controls
 // for changes to their visible state, not cursor movements or draft updates.
-const NoteEditorSurface = memo(function NoteEditorSurface({ editor }) {
+const NoteEditorSurface = memo(function NoteEditorSurface({ editor, mobile, toolbarHost, historyHost }) {
   const controls = useEditorState({ editor, selector: selectNoteEditorControls });
   const linkDialogRef = useRef(null);
   const linkInputRef = useRef(null);
@@ -141,6 +142,7 @@ const NoteEditorSurface = memo(function NoteEditorSurface({ editor }) {
 
   const [linkUrl, setLinkUrl] = useState("");
   const [linkError, setLinkError] = useState("");
+  const [formatExpanded, setFormatExpanded] = useState(false);
 
   const addLink = () => {
     const dialog = linkDialogRef.current;
@@ -253,14 +255,31 @@ const NoteEditorSurface = memo(function NoteEditorSurface({ editor }) {
       .run();
   };
 
-  return (
+  const historyButtons = (
     <>
-      <div
-        className="nr-toolbar"
-        role="group"
-        aria-label="Text formatting"
-      >
+        <EditorButton
+          label="Undo"
+          disabled={!controls.canUndo}
+          onClick={() =>
+            editor.chain().focus().undo().run()
+          }
+        >
+          <Undo2 size={17} />
+        </EditorButton>
 
+        <EditorButton
+          label="Redo"
+          disabled={!controls.canRedo}
+          onClick={() =>
+            editor.chain().focus().redo().run()
+          }
+        >
+          <Redo2 size={17} />
+        </EditorButton>
+    </>
+  );
+  const formatting = (
+    <div className="nr-toolbar" role="group" aria-label="Text formatting">
         <EditorButton
           label="Paragraph"
           active={controls.paragraph}
@@ -394,30 +413,32 @@ const NoteEditorSurface = memo(function NoteEditorSurface({ editor }) {
         >
           <Link2 size={17} />
         </EditorButton>
-
-        <i className="nr-tool-divider" />
-
-        <EditorButton
-          label="Undo"
-          disabled={!controls.canUndo}
-          onClick={() =>
-            editor.chain().focus().undo().run()
-          }
-        >
-          <Undo2 size={17} />
-        </EditorButton>
-
-        <EditorButton
-          label="Redo"
-          disabled={!controls.canRedo}
-          onClick={() =>
-            editor.chain().focus().redo().run()
-          }
-        >
-          <Redo2 size={17} />
-        </EditorButton>
-
+      {!mobile && <><i className="nr-tool-divider" />{historyButtons}</>}
+    </div>
+  );
+  const mobileTools = (
+    <div className="nr-mobile-format">
+      {formatExpanded && <div className="nr-mobile-expanded">{formatting}</div>}
+      <div className="nr-mobile-basic" role="group" aria-label="Quick formatting">
+        <button type="button" className={`nr-mobile-format-toggle${formatExpanded ? " is-active" : ""}`}
+          aria-label="Text formatting options" aria-expanded={formatExpanded}
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => setFormatExpanded(open => !open)}>Aa</button>
+        <EditorButton label="Bullet list" active={controls.bulletList} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={22} /></EditorButton>
+        <EditorButton label="Checklist" active={controls.taskList} onClick={() => editor.chain().focus().toggleTaskList().run()}><ListChecks size={22} /></EditorButton>
+        <EditorButton label="Insert or edit link" active={controls.link} onClick={addLink}><Link2 size={22} /></EditorButton>
       </div>
+    </div>
+  );
+
+  return (
+    <>
+      {mobile ? (
+        <>
+          {toolbarHost && createPortal(mobileTools, toolbarHost)}
+          {historyHost && createPortal(historyButtons, historyHost)}
+        </>
+      ) : formatting}
 
       <EditorContent editor={editor} />
 
@@ -556,13 +577,19 @@ const NoteEditorSurface = memo(function NoteEditorSurface({ editor }) {
 });
 
 
-export default function RichNoteEditor({ value, onChange, onOpenSource }) {
+export default function RichNoteEditor({ value, onChange, onOpenSource, mobile = false, toolbarHost, historyHost, modeHost }) {
   const [sourceMode, setSourceMode] = useState(false);
 
   return (
     <div className="nr-rich-editor">
 
-      <div className="nr-mode-switch">
+      {mobile ? modeHost && createPortal(
+        <button type="button" className="nr-mobile-mode-toggle"
+          aria-label={sourceMode ? "Switch to visual editor" : "Switch to Markdown editor"}
+          title={sourceMode ? "Visual" : "Markdown"} onClick={() => setSourceMode(mode => !mode)}>
+          {sourceMode ? "Aa" : <Code size={22} />}
+        </button>, modeHost
+      ) : <div className="nr-mode-switch">
 
         <div
           className="nr-mode-options"
@@ -588,7 +615,7 @@ export default function RichNoteEditor({ value, onChange, onOpenSource }) {
           </button>
         </div>
 
-      </div>
+      </div>}
 
       {sourceMode ? (
         <textarea
@@ -607,6 +634,9 @@ export default function RichNoteEditor({ value, onChange, onOpenSource }) {
           value={value}
           onChange={onChange}
           onOpenSource={onOpenSource}
+          mobile={mobile}
+          toolbarHost={toolbarHost}
+          historyHost={historyHost}
         />
       )}
 

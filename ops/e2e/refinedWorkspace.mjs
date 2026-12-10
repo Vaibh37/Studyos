@@ -78,13 +78,94 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
     assert.equal(await page.getByRole("button", {name:"New note",exact:true}).count(),1);
     await page.getByText("Your ideas start here", {exact:true}).waitFor();
     assert.equal(await page.getByText("No note selected", {exact:true}).count(),0);
-    assert.equal(await page.getByRole("textbox",{name:"Search notes"}).isVisible(),false);
+    const noteSearch = page.getByRole("searchbox", {name:"Search notes"});
+    assert.equal(await noteSearch.isVisible(), false);
+    if (mobile) {
+      await button("Read PDF").waitFor();
+      await button("Open note search").click();
+      await noteSearch.waitFor();
+      await noteSearch.fill("unmatched");
+      await button("Close note search").click();
+      assert.equal(await noteSearch.isVisible(), false);
+      assert.equal(await page.locator('input[aria-label="Search notes"]').inputValue(), "");
+      await button("Note filters and options").click();
+      await button("Refresh").waitFor();
+      await button("Note filters and options").click();
+      assert.equal(await button("Refresh").isVisible(), false);
+      assert.equal(await page.locator(".n3-mobile-fab").evaluate(el => getComputedStyle(el).position), "fixed");
+    }
     if (screenshots) await page.screenshot({path:resolve(screenshots,"refined-active-"+(mobile?"mobile":"desktop")+".png")});
     await button("New note").click();
     const editor = page.getByRole("textbox", {name:"Note content",exact:true});
     await editor.waitFor();
-    await editor.fill("Gradient descent updates parameters in the direction of decreasing loss.");
-    await button("Save note").click();
+    const body = "Gradient descent updates parameters in the direction of decreasing loss.";
+    await editor.fill(body);
+    if (mobile) {
+      await page.getByText(`${body.length} characters`, { exact: true }).waitFor();
+      await button("Undo").waitFor();
+      await button("Redo").waitFor();
+      await button("Text formatting options").click();
+      await button("Bold (Ctrl+B)").waitFor();
+      await button("Text formatting options").click();
+      assert.equal(await button("Bold (Ctrl+B)").isVisible(), false);
+      const original = page.viewportSize();
+      const assertDock = async viewportSize => {
+        await page.setViewportSize(viewportSize);
+        // Allow the mocked clock and resize listeners to process a frame.
+        await page.clock.runFor(100);
+        try {
+          await page.waitForFunction(() => {
+            const dock = document.querySelector(".n3-mobile-editor-dock");
+            const layer = document.querySelector(".n3-editor-layer.is-open");
+            const documentScroll = document.querySelector(".n3-editor-scroll");
+            const viewport = window.visualViewport;
+            if (!dock || !layer || !documentScroll || !viewport) return false;
+            const bounds = layer.getBoundingClientRect();
+            const toolbar = dock.getBoundingClientRect();
+            return Math.abs(bounds.height - viewport.height) <= 2 &&
+              Math.abs(bounds.top - viewport.offsetTop) <= 2 &&
+              Math.abs(toolbar.bottom - bounds.bottom) <= 2 &&
+              documentScroll.getBoundingClientRect().bottom <= toolbar.top + 2;
+          }, null, { polling: 100, timeout: 5000 });
+        } catch (error) {
+          // Synthetic geometry only; do not log note content or user data.
+          console.error("Mobile note viewport geometry", await page.evaluate(() => {
+            const box = selector => {
+              const el = document.querySelector(selector);
+              if (!el) return null;
+              const { top, bottom, height, width } = el.getBoundingClientRect();
+              const css = getComputedStyle(el);
+              return { top, bottom, height, width, scrollTop: el.scrollTop, display: css.display, overflow: css.overflow, grid: css.gridTemplateRows };
+            };
+            return { viewport: { height: visualViewport?.height, top: visualViewport?.offsetTop, width: visualViewport?.width, scale: visualViewport?.scale }, innerHeight, innerWidth,
+              layer: box(".n3-editor-layer.is-open"), editor: box(".n3-editor"), body: box(".n3-editor-scroll"), dock: box(".n3-mobile-editor-dock") };
+          }));
+          throw error;
+        }
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      };
+      // Height-only changes model a soft keyboard; also exercise a narrower
+      // device and restoring the original full viewport.
+      await assertDock({ ...original, height: 460 });
+      await assertDock({ width: 390, height: 460 });
+      await assertDock(original);
+      await button("More note actions").click();
+      await button("Save note").waitFor();
+      if (await button("Save note").isEnabled()) await button("Save note").click();
+      await page.waitForFunction(async () => {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open("studyos_guest_db");
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          return await new Promise(resolve => {
+            const request = db.transaction("notes").objectStore("notes").getAll();
+            request.onsuccess = () => resolve(request.result.some(note => note.content === "Gradient descent updates parameters in the direction of decreasing loss."));
+          });
+        } finally { db.close(); }
+      }, null, { polling: 100 });
+    } else await button("Save note").click();
     await page.clock.fastForward(65_000);
     await page.waitForFunction(async()=>{
       const db=await new Promise(res=>{const r=indexedDB.open("studyos_guest_db");r.onsuccess=()=>res(r.result);});
@@ -92,7 +173,10 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
       db.close();return result.length===1 && result[0].durationSeconds===60;
     });
     await focusIndicator.waitFor({state:"hidden"});
-    if (mobile) await button("Back to notes").click();
+    if (mobile) {
+      await button("Done, save and close note").click();
+      await page.getByRole("dialog", { name: "Note editor" }).waitFor({ state: "hidden" });
+    }
     await link("Focus").click();
     await button("Start focus").waitFor();
     assert.equal(await page.locator(".v2f-history-item").count(),1,"session should already be saved on the Notes route, exactly once");
