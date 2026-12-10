@@ -19,7 +19,7 @@ const client = createStudyApiClient({
   isOnline: () => typeof navigator === "undefined" || navigator.onLine !== false,
 });
 
-export const { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readOverviewData, primeWorkspaceData, readStudyDataCounts, clearAccountStudyData, invalidateStudyData } = client;
+export const { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readOverviewData, readStudyDataCounts, clearAccountStudyData, invalidateStudyData } = client;
 export function runOfflineSync(user = auth.currentUser) {
   if (!offlineEnabled(user) || !navigator.onLine) return Promise.resolve();
   return workspace().then(module => module.syncOfflineNotes(user, apiRequest));

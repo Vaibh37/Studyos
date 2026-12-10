@@ -29,23 +29,20 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic =
   // Loaders transfer ownership of freshly parsed API responses to this
   // private cache. Never expose the canonical value to a reader: both
   // in-flight followers and cache hits receive their own deep copy.
-  async function read(user, path, loadOwned, { fresh = false, prime = false } = {}) {
+  async function read(user, path, loadOwned, { fresh = false } = {}) {
     setScope(user);
-    if (prime && (!user || writes)) return;
     if (!user) return loadOwned();
-    // A startup warmup has no consumer, so do not clone private lists.
-    const deliver = value => prime ? undefined : copy(value);
     const cached = values.get(path);
     // Expire on either clock: wall time can jump backwards, while the
     // monotonic clock may pause during device sleep on some platforms.
     if (!fresh && !writes && cached && cached.expires > now() &&
-      cached.elapsedExpires > monotonic()) return deliver(cached.value);
+      cached.elapsedExpires > monotonic()) return copy(cached.value);
     if (cached) values.delete(path);
 
     // Requests that started before a mutation must not refill the cache.
     if (writes) return loadOwned();
     const existing = flights.get(path);
-    if (existing) return deliver(await existing);
+    if (existing) return copy(await existing);
 
     const startEpoch = epoch;
     const flight = Promise.resolve().then(loadOwned).then(value => {
@@ -57,7 +54,7 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic =
       if (flights.get(path) === flight) flights.delete(path);
     });
     flights.set(path, flight);
-    return deliver(await flight);
+    return copy(await flight);
   }
 
   function beginWrite(user) {

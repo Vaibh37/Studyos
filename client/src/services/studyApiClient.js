@@ -225,10 +225,9 @@ export function createStudyApiClient({
     }, "/api/dashboard/overview", "study overview", options, true);
   }
 
-  async function readBundleData(paths, endpoint, label, { fresh = false, prime = false } = {}, fullOnly = false) {
+  async function readBundleData(paths, endpoint, label, { fresh = false } = {}, fullOnly = false) {
     const user = getUser();
     setStudyDataScope(user);
-    if (prime && (!user || !isOnline())) return;
     if (offline?.enabled(user) && !isOnline()) {
       return Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([key,path]) =>
         [key,await readStudyData(path,{fresh})])));
@@ -269,16 +268,9 @@ export function createStudyApiClient({
         if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
           ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
         return rows;
-      },{fresh,prime})]));
+      },{fresh})]));
     assertSameAccount(user);
-    return prime ? undefined : Object.fromEntries(entries);
-  }
-
-  // Only warm destinations with an existing combined read, after auth.
-  // Every real page read still uses the normal account-scoped cache.
-  async function primeWorkspaceData(page) {
-    if (page === "dashboard") await readDashboardData({ prime: true });
-    else if (page === "subjects" || page === "progress") await readOverviewData({ prime: true });
+    return Object.fromEntries(entries);
   }
 
   // Settings is a fresh count-only read. Use the old lists only during a
@@ -320,5 +312,5 @@ export function createStudyApiClient({
     return result;
   }
 
-  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readOverviewData, primeWorkspaceData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
+  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readOverviewData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
 }

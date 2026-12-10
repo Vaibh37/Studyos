@@ -27,9 +27,9 @@ import {
 import { disconnectSocket, disconnectObsoleteSocket } from "../socket";
 import { writeRoomSelection } from "../services/roomAmbience";
 import { getAppCheckToken } from "../services/appCheck";
-import { setStudyDataScope, primeWorkspaceData } from "../services/api";
+import { setStudyDataScope } from "../services/api";
 import { offlineEnabled } from "../services/offlinePreference";
-import { canSpeculate, getStartupPage, loadWorkspacePage, requestedWorkspacePage } from "../services/routePreload";
+import { canSpeculate, getStartupPage, loadWorkspacePage, loadWorkspaceShell, requestedWorkspacePage } from "../services/routePreload";
 
 import {
   requestGoogleAccessToken,
@@ -64,7 +64,7 @@ const preloadStudyApp = () => {
   // Start shell and the actual destination together, rather than always
   // requesting Dashboard even if the user's startup page is different.
   return Promise.allSettled([
-    import("../pages/StudyApp"),
+    loadWorkspaceShell(),
     loadWorkspacePage(page),
   ]);
 };
@@ -131,8 +131,8 @@ export function AuthProvider({
 
   useEffect(
     () => {
-      // Public route assets can load concurrently with session restoration.
-      // Keep the existing bandwidth/save-data policy for speculative work.
+      // Explicit destinations can load public assets while auth restores.
+      // Private rendering and all data requests still wait for the normal gate.
       if (requestedWorkspacePage(window.location.pathname)) void preloadStudyApp();
       const timer = window.setTimeout(() => setAuthError(true), 25_000);
       const unsubscribe =
@@ -151,14 +151,7 @@ export function AuthProvider({
                 user
               );
 
-              const pathname = window.location.pathname;
-              const requested = requestedWorkspacePage(pathname);
-              if (pathname === "/" || requested) {
-                void preloadStudyApp();
-                // The observer has confirmed the account and established its
-                // cache scope; no guest or public-page data is prefetched.
-                if (canSpeculate()) void primeWorkspaceData(requested || getStartupPage()).catch(() => {});
-              }
+              if (window.location.pathname === "/" || /^\/app(?:\/|$)/.test(window.location.pathname)) preloadStudyApp();
             } else {
               const guest = readGuestMode();
               noteDrafts.activate(guest ? GUEST_DRAFT_SCOPE : null);

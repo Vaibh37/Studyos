@@ -77,29 +77,34 @@ same four queries remain. Whole-route controlled A/B measurement is still
 required before treating this as a user-visible latency gain.
 
 
-## Narrow startup waterfall candidate
+## Controlled startup A/B: rejected private-read warmup
 
-The original startup candidate at 96dd15d moved the Dashboard data request
-earlier in an isolated trace (378 ms to 112 ms), but the total observed
-content-ready duration did not improve in those separate runs (411 ms vs
-446 ms), and the Notes route exceeded its JavaScript budget. Neither
-observation is a controlled A/B benchmark.
+The paired workflow run 48598481858 compared a01f9b3 with tested merge
+4276119. Six observations per cell, same runner per device and counterbalanced
+blocks, Node 24.22.3 and Chromium 159.0.8154.6. Results below are medians in
+milliseconds of the first browser-side seeded-content observation.
 
-The revised candidate removes the experimental stale Dashboard preview
-entirely. It starts public code for an explicitly requested workspace route
-during Firebase session restoration, subject to the existing save-data and
-connection policy. After the authenticated observer establishes account
-scope, only Dashboard and the combined Subjects/Progress overview are warmed.
-Mounted pages share their existing requests and cache; priming does not clone
-unused data, run during a write, or fetch when offline or signed out.
-The authoritative cache lifetime, private rendering gates, authentication,
-App Check, revision rules and offline behavior remain unchanged. No budget
-is relaxed, no additional persistent cache is introduced, and no stale
-preview is shown.
+| Route | Desktop base | Desktop candidate | Mobile base | Mobile candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Dashboard | 450.25 | 480.60 | 789.70 | 808.45 |
+| Subjects | 438.80 | 483.60 | 726.05 | 790.90 |
+| Progress | 433.70 | 451.15 | 713.25 | 777.25 |
 
-The authenticated Dashboard journey reports a privacy-safe STUDYOS_PERF
-trace and asserts one combined request. New client tests verify deduplication,
-clone counts, write/offline behavior, and route selection. The earlier
-desktop/mobile baseline workflow and identical controlled candidate runs are
-required to quantify actual route latency. No speedup is claimed until
-comparable measurements establish it.
+The private-data warmup candidate regressed all six cells by 2.4–10.2%.
+Although its desktop bundle requests began about 270–287 ms earlier,
+the post-response-to-content interval grew to about 308–324 ms, compared
+with 13–29 ms on base. The corresponding mobile intervals grew from
+72–161 ms to 415–430 ms. API request counts did not improve. These are
+isolated local-emulator observations, not production estimates. Evidence:
+https://github.com/Vaibh37/Studyos/actions/runs/48598481858
+
+Rejected this candidate; no speculative private-data priming or longer
+cache lifetime will ship. New candidate: share the existing deadline-bound
+public module load with the shell and route consumers, and consume a
+fulfilled module synchronously. The usual React lazy fallback remains
+for unresolved imports; a mounted component never changes type when
+preloading completes. Auth/guest gating, write/read cache, API behavior,
+offline persistence, errors and route recovery remain unchanged.
+The near-300-ms gap motivates a lazy/Suspense hypothesis; it does not prove
+the cause. Re-run the identical paired benchmark and mandatory full
+security/browser/bundle checks before deciding to release.
