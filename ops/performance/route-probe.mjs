@@ -61,8 +61,9 @@ async function ready(url, validate) {
   throw Error("Isolated fixture did not become ready");
 }
 async function stop(child) {
+  const fixture = child.spawnargs[1];
   if (child.exitCode !== null || child.signalCode !== null) {
-    assert.equal(child.exitCode, 0, "Fixture exited unsuccessfully");
+    assert.equal(child.exitCode, 0, fixture + " exited unsuccessfully (" + child.signalCode + ")");
     return;
   }
   const done = once(child, "exit");
@@ -71,9 +72,9 @@ async function stop(child) {
   if (!result) {
     child.kill("SIGKILL");
     await done;
-    throw Error("Fixture cleanup timed out");
+    throw Error(fixture + " cleanup timed out");
   }
-  assert.equal(result[0], 0, "Fixture cleanup did not succeed");
+  assert.equal(result[0], 0, fixture + " cleanup failed (signal: " + result[1] + ")");
 }
 async function json(origin, path, body, token) {
   assert(origin === AUTH || origin === API);
@@ -257,9 +258,13 @@ try {
       }
     }
   }
-  emit({event:"complete",expected:trials * (1 + routes.length * 2)});
 } finally {
   await browser?.close();
-  const cleanup = await Promise.allSettled(children.map(stop));
+  // Report the actual failing child while still failing closed.
+  const cleanup = await Promise.allSettled([...children].reverse().map(stop));
+  for (const result of cleanup) {
+    if (result.status === "rejected") console.error("Fixture cleanup:", result.reason?.message || "unknown failure");
+  }
   assert(cleanup.every(result => result.status === "fulfilled"), "Isolated fixture cleanup failed");
 }
+emit({event:"complete",expected:trials * (1 + routes.length * 2)});
