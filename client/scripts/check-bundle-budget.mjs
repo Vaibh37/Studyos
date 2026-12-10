@@ -49,7 +49,9 @@ for (const [label, entries, maxKiB] of budgets) {
   assert(!result.visited.has("src/components/WorkspaceSearch.jsx"), label + " unnecessarily includes workspace search");
   assert(!result.visited.has("src/components/mobile/MobileMoreSheet.jsx"), label + " unnecessarily includes the mobile More sheet");
   assert(!result.visited.has("src/components/RichNoteEditor.jsx"), label + " unnecessarily includes the rich editor");
+  assert(!result.visited.has("src/components/OptionalAnalytics.jsx"), label + " unnecessarily includes the optional public analytics controller");
 }
+assert(manifest["src/components/OptionalAnalytics.jsx"]?.isDynamicEntry, "Public analytics controller must remain a lazy module");
 assert(manifest["src/services/guestMigration.js"]?.isDynamicEntry, "Guest uploads must remain a lazy module");
 assert(manifest["src/services/japaneseDecks.js"]?.isDynamicEntry, "Starter cards must remain a lazy module");
 assert(manifest[tour]?.isDynamicEntry, "Onboarding must remain a lazy module");

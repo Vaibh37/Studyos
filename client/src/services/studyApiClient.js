@@ -17,11 +17,16 @@ const NOTE_SUMMARY_PATH = "/api/notes?view=summary";
 const safeMethod = method => ["GET", "HEAD", "OPTIONS"].includes(method);
 const uncertainMessage = message => `${message} The change may have been saved; check the latest data before submitting again.`;
 
+// Only this adapter's native fetch contract guarantees a parsed JSON tree.
+// Injected transports retain general clone semantics unless explicitly opted in.
+const nativeFetch = (...args) => fetch(...args);
+
 export function createStudyApiClient({
   apiUrl,
   getUser,
   getAppCheckToken,
-  fetcher = (...args) => fetch(...args),
+  fetcher = nativeFetch,
+  nativeJson = fetcher === nativeFetch,
   isOnline = () => true,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   cacheOptions,
@@ -185,6 +190,22 @@ export function createStudyApiClient({
     }
   }
 
+  async function prepareOwnedRows(user, path, rows, requestedGeneration) {
+    let parsedJson = nativeJson;
+    if (offline?.enabled(user) && requestedGeneration === generation) {
+      // Even a same-identity return may have been modified by the offline
+      // adapter. Never assume its overlay is a native JSON tree.
+      parsedJson = false;
+      rows = await offline.remember(user,path,rows).catch(() => rows);
+      assertSameAccount(user);
+    }
+    // Older backends may ignore the optional view. Keep bodies out of the
+    // analytics cache without mixing the two representations.
+    if (path === NOTE_SUMMARY_PATH) rows = rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
+      ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
+    return parsedJson ? reads.ownParsedJson(rows) : rows;
+  }
+
   function readStudyData(path, { fresh = false } = {}) {
     if (!studyPaths.has(path)) throw new Error("Unexpected study data path");
     const user = getUser();
@@ -192,16 +213,8 @@ export function createStudyApiClient({
     if (offline?.enabled(user) && !isOnline()) return offline.read(user,path);
     return reads.read(user, path, async () => {
       const requestedGeneration = generation;
-      let rows = await requestRead(path, user);
-      if (offline?.enabled(user) && requestedGeneration === generation) {
-        rows = await offline.remember(user,path,rows).catch(() => rows);
-        assertSameAccount(user);
-      }
-      // Older backends ignore the optional view parameter. Strip note bodies
-      // before caching on the analytics path even during a rolling deploy.
-      if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
-        ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
-      return rows;
+      const rows = await requestRead(path, user);
+      return prepareOwnedRows(user, path, rows, requestedGeneration);
     }, { fresh });
   }
 
@@ -260,14 +273,8 @@ export function createStudyApiClient({
     const entries = await Promise.all(Object.entries(paths).map(async ([key, path]) =>
       [key, await reads.read(user,path,async () => {
         const requestedGeneration=generation;
-        let rows = await load(key);
-        if (offline?.enabled(user) && requestedGeneration === generation) {
-          rows = await offline.remember(user,path,rows).catch(()=>rows);
-          assertSameAccount(user);
-        }
-        if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
-          ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
-        return rows;
+        const rows = await load(key);
+        return prepareOwnedRows(user, path, rows, requestedGeneration);
       },{fresh})]));
     assertSameAccount(user);
     return Object.fromEntries(entries);

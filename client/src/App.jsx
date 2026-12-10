@@ -14,7 +14,7 @@ import {
   useLocation,
 } from "react-router";
 
-import OptionalAnalytics from "./components/OptionalAnalytics";
+import { allowedAnalyticsPaths } from "./services/analyticsPaths";
 
 import {
   useAuth,
@@ -29,6 +29,7 @@ import { parseRoomId, roomDestination } from "./services/studyRoomLinks";
 // =========================================================
 
 const lazyPage = loader => lazy(() => loadModuleWithDeadline(loader));
+const OptionalAnalytics = lazyPage(() => import("./components/OptionalAnalytics"));
 
 const loadLanding = () => import("./pages/Landing");
 const Landing = lazyPage(loadLanding);
@@ -423,7 +424,9 @@ function App() {
     <>
       <RouteScrollManager />
 
-      <OptionalAnalytics />
+      {allowedAnalyticsPaths.has(pathname) && (
+        <RecoveryBoundary silent><Suspense fallback={null}><OptionalAnalytics /></Suspense></RecoveryBoundary>
+      )}
 
       <RecoveryBoundary key={pathname.startsWith("/app") ? "workspace" : pathname} scope="app">
       <Suspense

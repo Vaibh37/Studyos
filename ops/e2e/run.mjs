@@ -586,7 +586,23 @@ async function privacyJourney() {
   await page.getByRole("link", { name: "Return to StudyOS" }).click();
   await page.waitForURL(WEB + "/");
   await context.close();
-  console.log("PASS mobile privacy controls, preference persistence and page-not-found recovery");
+  const privateVisit = await newPage(true);
+  try {
+    await privateVisit.context.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      localStorage.setItem("studyos_optional_analytics_v1", "allow");
+    });
+    await go(privateVisit.page, "/app/tasks", "Tasks");
+    assert.equal(await privateVisit.page.locator("script[data-sdkn]").count(), 0,
+      "Public analytics must not load on a private route even with consent");
+    const assets = await privateVisit.page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
+    assert(!assets.some(url => /\/assets\/OptionalAnalytics-[^/]+\.js(?:\?|$)/.test(url)),
+      "Workspace must not request the public analytics controller");
+    await go(privateVisit.page, "/privacy", "Privacy Policy");
+    await privateVisit.page.locator("script[data-sdkn]").waitFor({ state: "attached" });
+  } finally { await privateVisit.context.close(); }
+  console.log("PASS mobile privacy controls, preference persistence, public-only analytics loading and page-not-found recovery");
 }
 
 async function flashcardClockJourney() {
@@ -1516,15 +1532,35 @@ async function journeys(part = "all") {
     await go(a, "/app/notes", "Notes");
     await responseFor(a, "POST", /^\/api\/notes$/, () => button(a, "New note").click());
     await saveNote(a, note, body);
-    // A cold authenticated Notes read should deep-clone the parsed list once,
-    // not once for the cache and again for the editor. Observe the real browser
-    // response containing this exact private fixture, not unrelated cloning.
+    // Count independent copies of the actual freshly parsed response,
+    // not unrelated array operations on returned editor/library state.
+    // Retain the one-copy-per-reader guard for both clone implementations.
     await a.addInitScript(noteTitle => {
-      window.__noteResponseClones = 0;
+      window.__noteResponseCopies = 0;
+      window.__noteNativeClones = 0;
+      const canonical = new WeakSet();
+      const json = Response.prototype.json;
+      Response.prototype.json = async function (...args) {
+        const value = await json.apply(this, args);
+        if (Array.isArray(value) && value.some(row => row?.title === noteTitle && typeof row.content === "string")) {
+          canonical.add(value);
+        }
+        return value;
+      };
+      const map = Array.prototype.map;
+      Array.prototype.map = function (...args) {
+        const result = map.apply(this, args);
+        if (canonical.has(this) && result.length === this.length &&
+            result.every((row, i) => row !== this[i] && row?._id === this[i]?._id && row?.content === this[i]?.content)) {
+          window.__noteResponseCopies++;
+        }
+        return result;
+      };
       const clone = window.structuredClone;
       window.structuredClone = function (value, ...args) {
-        if (Array.isArray(value) && value.some(row => row?.title === noteTitle && typeof row.content === "string")) {
-          window.__noteResponseClones++;
+        if (canonical.has(value)) {
+          window.__noteResponseCopies++;
+          window.__noteNativeClones++;
         }
         return clone.call(this, value, ...args);
       };
@@ -1532,8 +1568,10 @@ async function journeys(part = "all") {
     await a.reload({ waitUntil: "domcontentloaded" });
     await a.getByRole("button", { name: new RegExp(note) }).click();
     await visible(a.locator('[contenteditable="true"][aria-label="Note content"]').getByText(body, { exact: true }));
-    assert.equal(await a.evaluate(() => window.__noteResponseClones), 1,
-      "Cold Notes should deep-clone the freshly parsed list just once");
+    assert.deepEqual(await a.evaluate(() => ({
+      copies: window.__noteResponseCopies, native: window.__noteNativeClones
+    })), { copies: 1, native: 0 },
+    "Cold native JSON Notes must make one independent response copy without a full structuredClone");
     await saveNote(a, changedNote, body + " revised");
     // A memoized library click must still see the most recent unsaved draft.
     const secondNote = label("E2E scratch note"), secondBody = label("Temporary note content");
