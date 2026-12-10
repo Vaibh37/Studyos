@@ -22,3 +22,23 @@ and log all timings. This is not a production latency estimate. Do not
 release without current security and browser checks, parity and measured
 improvement. No frontend or public API contract changes; CI-only preview
 policy applies.
+
+
+## First controlled candidate result
+
+Backend security job 149365665400, run 48606193199, Node 24.22.3 and
+Mongoose 9.13.1. All 130 individual legacy scalar combinations and the
+10,000-row mixed-history parity test passed. Seven alternating samples
+gave median task-count read/processing time 92.657 ms before and
+26.333 ms after (71.6% lower, about 3.52x speedup). The full samples were:
+
+- Before ms: 114.852, 95.501, 92.657, 91.670, 96.117, 88.964, 88.545.
+- After ms: 51.104, 28.073, 21.337, 26.333, 21.468, 31.427, 20.746.
+
+All after samples were below the before range. This is a direct database
+read and task count processing measurement, not complete Settings HTTP
+latency or browser navigation. Existing route-level isolation and no-store
+checks passed. Evidence:
+https://github.com/Vaibh37/Studyos/actions/runs/48606193199
+
+Revalidate on the synchronized main base before release.

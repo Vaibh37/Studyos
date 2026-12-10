@@ -29,7 +29,7 @@ import { writeRoomSelection } from "../services/roomAmbience";
 import { getAppCheckToken } from "../services/appCheck";
 import { setStudyDataScope } from "../services/api";
 import { offlineEnabled } from "../services/offlinePreference";
-import { canSpeculate, getStartupPage, loadWorkspacePage } from "../services/routePreload";
+import { canSpeculate, getStartupPage, loadWorkspacePage, loadWorkspaceShell, mobileStartupDestination } from "../services/routePreload";
 
 import {
   requestGoogleAccessToken,
@@ -65,7 +65,7 @@ const preloadStudyApp = () => {
   // Start shell and the actual destination together, rather than always
   // requesting Dashboard even if the user's startup page is different.
   return Promise.allSettled([
-    import("../pages/StudyApp"),
+    loadWorkspaceShell(),
     loadWorkspacePage(page),
   ]);
 };
@@ -132,6 +132,9 @@ export function AuthProvider({
 
   useEffect(
     () => {
+      // Start only measured touch-device routes early. All rendering and
+      // private requests continue through the existing authentication gate.
+      if (mobileStartupDestination) void preloadStudyApp();
       const timer = window.setTimeout(() => setAuthError(true), 25_000);
       const unsubscribe =
         onAuthStateChanged(
