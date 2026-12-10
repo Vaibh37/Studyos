@@ -116,6 +116,7 @@ const NoteLibrary = memo(function NoteLibrary({ visibleNotes, subjectsById, sele
         group.items.length > 0 ? (
           <div
             className="nr-note-group"
+            data-note-group={group.label}
             key={group.label}
           >
 
@@ -626,6 +627,13 @@ export default function Notes() {
     setEditorOpen(false);
   };
 
+  const finishEditor = async () => {
+    if (savingRef.current || deleting || refreshing) return;
+    if (dirty && !(await saveNote())) return;
+    setEditorMenuOpen(false);
+    setEditorOpen(false);
+  };
+
   const openDocument = async (intent) => {
     if(creating||savingRef.current||deleting||loading||refreshing)return;
     if(dirty&&!(await saveNote({silent:true})))return;
@@ -991,7 +999,7 @@ export default function Notes() {
     />
   );
   const noteTimestamp = selectedNote?.updatedAt || selectedNote?.createdAt;
-  const formattedTimestamp = noteTimestamp && Number.isFinite(Date.parse(noteTimestamp))
+  const formattedTimestamp = mobileLayout && noteTimestamp && Number.isFinite(Date.parse(noteTimestamp))
     ? new Date(noteTimestamp).toLocaleString("en-IN", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })
     : "Just now";
 
@@ -1029,7 +1037,10 @@ export default function Notes() {
 
       {mobileLayout && (
         <div className="n3-mobile-library-actions" role="group" aria-label="Notes actions">
-          <button type="button" aria-label="Search notes" aria-expanded={librarySearchOpen || Boolean(search)}
+          <button type="button" aria-label="Read PDF" onClick={() => void openDocument()} disabled={libraryBusy}>
+            <BookOpen size={23} />
+          </button>
+          <button type="button" aria-label={librarySearchOpen || search ? "Close note search" : "Open note search"} aria-expanded={librarySearchOpen || Boolean(search)}
             aria-controls="n3-find-notes"
             onClick={() => {
               if (librarySearchOpen || search) { setLibrarySearchOpen(false); setSearch(""); }
@@ -1148,7 +1159,6 @@ export default function Notes() {
         />
         {mobileLayout && libraryOptionsOpen && (
           <div className="n3-mobile-option-actions">
-            <button type="button" onClick={() => void openDocument()} disabled={libraryBusy}><BookOpen size={19} /> Read PDF</button>
             <button type="button" onClick={() => void loadNotes(true)} disabled={libraryBusy || dirty}><RefreshCw size={19} /> Refresh</button>
           </div>
         )}
@@ -1186,7 +1196,7 @@ export default function Notes() {
           )}
         </section>
 
-        {mobileLayout && !editorOpen && (
+        {mobileLayout && (
           <button className="n3-mobile-fab" type="button" aria-label="New note" onClick={createNote} disabled={libraryBusy}>
             {creating ? <RefreshCw size={26} className="n3-spin" /> : <Plus size={29} />}
           </button>
@@ -1260,7 +1270,7 @@ export default function Notes() {
                       <MoreHorizontal size={24} />
                     </button>
                     <button type="button" className="n3-mobile-icon n3-mobile-done" aria-label="Done, save and close note"
-                      onClick={closeEditor} disabled={saving || deleting || refreshing}>
+                      onClick={finishEditor} disabled={saving || deleting || refreshing || draftRecovery?.needsRefresh || draftRecovery?.missing}>
                       <Check size={25} />
                     </button>
                   </>
@@ -1317,7 +1327,7 @@ export default function Notes() {
                 </div>
               </div>
 
-              <div className="n3-editor-scroll">
+              <div className="n3-editor-scroll" onPointerDown={() => { if (mobileLayout && editorMenuOpen) setEditorMenuOpen(false); }}>
                 <input
                   className="n3-title-input"
                   ref={titleInputRef}
@@ -1405,7 +1415,7 @@ export default function Notes() {
                   )}
                   <div className="n3-mobile-dock-row">
                     <div className="n3-mobile-format-host" ref={setToolbarHost} />
-                    <button type="button" className="n3-mobile-icon" aria-label="Read PDF" onClick={() => void openDocument()} disabled={libraryBusy}>
+                    <button type="button" className="n3-mobile-icon" aria-label="Read PDF from note editor" onClick={() => void openDocument()} disabled={libraryBusy}>
                       <BookOpen size={22} />
                     </button>
                     <div className="n3-mobile-mode-host" ref={setModeHost} />

@@ -50,6 +50,10 @@
     gap: 10px;
     margin-bottom: 16px;
   }
+  #root .n3-workspace.is-pristine .n3-mobile-controls:is(.is-search-open, .is-options-open) {
+    display: grid !important;
+  }
+  #root .n3-workspace.is-pristine .n3-library { justify-content: flex-start; }
   #root .n3-clean .n3-mobile-controls:not(.is-search-open) .n3-search,
   #root .n3-clean .n3-mobile-controls:not(.is-options-open) .n3-select { display: none; }
   #root .n3-clean .n3-mobile-controls .n3-search,
@@ -57,7 +61,7 @@
   .n3-mobile-option-actions {
     display: grid;
     grid-column: 1 / -1;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
     gap: 8px;
   }
   .n3-mobile-option-actions button {
@@ -74,7 +78,7 @@
   }
   #root .n3-clean .nr-note-group { margin-bottom: 18px; }
   #root .n3-clean .nr-note-group:last-child { margin-bottom: 0; }
-  #root .n3-clean .nr-note-group:only-child .nr-group-label { display: none; }
+  #root .n3-clean .nr-note-group:only-child[data-note-group="All notes"] .nr-group-label { display: none; }
   #root .n3-clean .nr-group-label { padding: 4px 4px 10px; }
   #root .n3-clean .n3-tile,
   #root .n3-clean .n3-tile.is-active {
@@ -253,6 +257,7 @@
   }
   .nr-mobile-basic .nr-tool.is-active { background: var(--color-surface-hover); }
   .nr-mobile-format-toggle, .nr-mobile-mode-toggle { font-size: 19px !important; font-weight: 600; }
+  .n3-editor:has(.nr-mobile-expanded) .n3-editor-scroll { scroll-padding-bottom: 72px; padding-bottom: 76px; }
   .nr-mobile-expanded {
     position: absolute;
     bottom: 100%;
