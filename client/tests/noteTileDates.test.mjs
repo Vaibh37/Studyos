@@ -40,10 +40,14 @@ test("note tile labels preserve exact legacy date precedence and every elapsed b
 
 test("unchanged notes parse once and reuse absolute dates across selection and filtering; new records and zones refresh", () => {
   const label = createNoteTileDateLabeler();
-  let reads = 0, formats = 0;
+  let reads = 0, formats = 0, constructions = 0;
   const note = { get updatedAt() { reads++; return new Date(start).toISOString(); } };
-  const original = Date.prototype.toLocaleDateString;
-  Date.prototype.toLocaleDateString = function (...args) { formats++; return original.apply(this, args); };
+  const Original = Intl.DateTimeFormat;
+  Intl.DateTimeFormat = function (...args) {
+    constructions++;
+    const formatter = new Original(...args);
+    return { format(value) { formats++; return formatter.format(value); } };
+  };
   try {
     assert.equal(label(note, start, "UTC"), "Just now");
     assert.equal(label(note, start + 60_000, "UTC"), "1m ago");
@@ -54,5 +58,11 @@ test("unchanged notes parse once and reuse absolute dates across selection and f
     assert.deepEqual([reads, formats], [1, 2]);
     assert.equal(label({...note, updatedAt: new Date(start + 604_800_000)}, start + 604_800_000, "Asia/Kolkata"), "Just now");
     assert.equal(formats, 2);
-  } finally { Date.prototype.toLocaleDateString = original; }
+    assert.equal(constructions, 2);
+    for (let i = 0; i < 100; i++) {
+      assert.equal(label({ updatedAt: new Date(start) }, start + 604_800_000, "Asia/Kolkata"), "2 Nov");
+    }
+    assert.equal(formats, 102);
+    assert.equal(constructions, 2, "Reuse the formatter across different notes in the same zone");
+  } finally { Intl.DateTimeFormat = Original; }
 });

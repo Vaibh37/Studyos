@@ -42,6 +42,7 @@ export function updatedNoteLabel(value, now = Date.now()) {
 // against the current time whenever the existing library renders.
 export function createNoteTileDateLabeler() {
   const dates = new WeakMap();
+  let formatter, formatterZone;
   return (note, now, timeZone) => {
     let entry = dates.get(note);
     if (!entry) {
@@ -53,7 +54,13 @@ export function createNoteTileDateLabeler() {
     // Absolute dates need formatting once per immutable record/timezone, not
     // on every selection, search refinement or edit to another note.
     if (entry.absolute === undefined || entry.timeZone !== timeZone) {
-      entry.absolute = absoluteNoteLabel(entry.time, timeZone);
+      if (typeof timeZone === "string") {
+        if (!formatter || formatterZone !== timeZone) {
+          formatter = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone });
+          formatterZone = timeZone;
+        }
+        entry.absolute = formatter.format(entry.time);
+      } else entry.absolute = absoluteNoteLabel(entry.time, timeZone);
       entry.timeZone = timeZone;
     }
     return entry.absolute;

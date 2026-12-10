@@ -890,12 +890,28 @@ async function noteTileJourney() {
         if (match) window.__noteTileReads.push(match[1]);
         return trim.apply(this, args);
       };
+      const isNoteDate = (locale, options) => locale === "en-IN" &&
+        options?.day === "numeric" && options?.month === "short" && !options?.year && !options?.weekday;
       const format = Date.prototype.toLocaleDateString;
       Date.prototype.toLocaleDateString = function (locale, options) {
-        if (locale === "en-IN" && options?.day === "numeric" && options?.month === "short" &&
-            !options?.year && !options?.weekday) window.__noteTileDateFormats++;
+        if (isNoteDate(locale, options)) window.__noteTileDateFormats++;
         return format.call(this, locale, options);
       };
+      // The optimized labeler shares Intl.DateTimeFormat. Count format
+      // operations, not constructor calls, so both paths retain this guard.
+      const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...originalFormat,
+        get() {
+          const bound = originalFormat.get.call(this);
+          const options = this.resolvedOptions();
+          if (!isNoteDate(options.locale, options)) return bound;
+          return (...args) => {
+            window.__noteTileDateFormats++;
+            return bound(...args);
+          };
+        }
+      });
     });
     await go(page, "/app/notes", "Notes");
     await visible(page.getByText("Your ideas start here", { exact: true }));
