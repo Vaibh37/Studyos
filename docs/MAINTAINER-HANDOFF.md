@@ -20,6 +20,8 @@ credential **names** for each service. Verify you can sign in directly:
 | Render | Express/Socket.IO backend and environment configuration | [Dashboard](https://dashboard.render.com/) |
 | MongoDB Atlas | Core and social application databases | [Atlas](https://cloud.mongodb.com/) |
 | Firebase | Authentication, Admin credentials and App Check configuration | [Console](https://console.firebase.google.com/) |
+| Auth0 (account MCP, if enabled) | OAuth issuer, dedicated clients, API audience and scope configuration | [Dashboard](https://manage.auth0.com/) |
+| ChatGPT workspace (account MCP, if enabled) | Custom connector registration, workspace access and OAuth settings | Workspace plugin settings |
 | Cloudflare | R2 attachment objects and access credentials | [Dashboard](https://dash.cloudflare.com/) |
 | Domain registrar / DNS provider | Domain ownership, renewal and DNS records | Record the actual providers in the private inventory; do not assume hosting owns DNS |
 
@@ -80,6 +82,8 @@ suites, including the Android App Check authorization regression.
 | Contributor rules and concurrent PR coordination | [AGENTS.md](../AGENTS.md) |
 | Deployment, compatibility, rollback and post-release verification | [Deployment runbook](DEPLOYMENT-RUNBOOK.md) |
 | Incident triage, readiness and scheduled monitoring | [Production monitoring](PRODUCTION-MONITORING.md) |
+| Account MCP configuration, rollout and session renewal | [Account MCP guide](STUDYOS-ACCOUNT-MCP.md) |
+| Data restore validation and authorization reconciliation | [Disaster recovery runbook](DISASTER-RECOVERY-RUNBOOK.md) |
 | Dependency review and updates | [Dependency maintenance](DEPENDENCY-MAINTENANCE.md) |
 | Data recovery and privacy follow-up | [Privacy and recovery review](PRIVACY-AND-RECOVERY-REVIEW.md) |
 | MongoDB backup/restore mechanics (synthetic CI data only) | [Isolated backup drill](../ops/verify-backup-restore.sh) |
@@ -123,6 +127,21 @@ Before claiming disaster recovery is ready:
 Keep backup access and recovery evidence private. Never attach actual backup
 archives to public issues, PRs or Actions artifacts.
 
+### Account MCP recovery (when enabled)
+
+Record the intended rollout mode, allowed scopes, issuer, resource audience,
+separate browser-linking and ChatGPT OAuth clients, their exact callback
+configuration, and the renewal mode in the private inventory. Record credential
+names and recovery locations only; never export tokens, secrets, owner IDs or
+account-link records into a public handoff. Follow the [account MCP guide](STUDYOS-ACCOUNT-MCP.md)
+for the flags and provider settings supported by the checked-out revision.
+
+Do not re-enable the account connector against a restored database until the
+[disaster recovery runbook](DISASTER-RECOVERY-RUNBOOK.md) authorization checks
+are complete. Verify the public planner independently; public discovery does
+not prove signed-in access or successful OAuth renewal. Any change to the live
+rollout requires the operator's separate approval.
+
 ## 5. Independence acceptance checklist
 
 Complete these checks personally on a clean environment without relying on
@@ -138,6 +157,9 @@ log; repeat after major infrastructure or identity changes.
 - [ ] Identify the currently live frontend/backend versions and follow the
   documented incident triage and safe rollout process.
 - [ ] Verify independent monitor notification delivery.
+- [ ] If account MCP is enabled, recover provider/workspace access and validate
+  the isolated synthetic-account linking, scoped access, disconnect and renewal
+  flow (when configured). Confirm revoked credentials remain unusable.
 - [ ] Recover an isolated copy from an authorized backup and measure recovery
   time; confirm data, identity and attachments still agree.
 - [ ] Refresh the recovery inventory and explain the development and release

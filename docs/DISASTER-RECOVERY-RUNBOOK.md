@@ -18,6 +18,7 @@ records in GitHub, CI artifacts or chat.
 | MongoDB Atlas (social data) | Same checks; determine whether it shares the study cluster or has independent backup coverage |
 | Cloudflare R2 | Correct bucket, private access, independent backup/copy destination, retention and lifecycle rules, recovery permission and latest verified object restore |
 | Firebase Auth | Correct project, account recovery/export policy, access controls and UID-reconciliation plan |
+| Account MCP (if enabled) | Auth0 issuer and client configuration, ChatGPT connector registration, intended rollout/scopes, and protected renewal configuration; see [account MCP guide](STUDYOS-ACCOUNT-MCP.md) |
 | Vercel / Render | Repository source, environment variable names and protected configuration recovery; provider deployment rollback is separate from data restoration |
 
 **Provider evidence is not yet confirmed by this repository.** Do not set a
@@ -98,6 +99,19 @@ Check:
   accounts. Verify UID mappings against the authoritative identity system and
   reconcile accounts, messages and attachments deleted since the backup. Never
   resurrect deleted accounts or publish private data from a restored copy.
+- Account MCP authorization, if configured: keep the isolated restore's account
+  connector disabled until grant, pending consent, mutation approval and session
+  renewal state have been reconciled with the authoritative identity and
+  authorization history. A database snapshot can predate a disconnect, grant
+  replacement or account deletion; do not treat restored authorization records
+  as evidence of current permission. If current authorization cannot be
+  established, keep account access disabled and require fresh explicit consent
+  through an operator-reviewed recovery plan. Do not replay pending mutations or
+  reuse recovered refresh credentials in a drill.
+- In a separately configured synthetic rollout, verify scoped access, denial
+  after disconnect or account deletion, and renewal only when enabled. The
+  public planner must remain independent of the account connector. Never copy
+  live connector credentials into the isolated environment.
 - Application smoke and authenticated checks with synthetic accounts only;
   assess missing/inconsistent records before enabling writes.
 - Record duration, backup age, applicable data scopes, failures and restore
@@ -117,8 +131,9 @@ relationships, private group membership, message replies, read receipts,
 attachment grant metadata, and index options including partial and sparse
 indexes, expiry behavior configuration and uniqueness. It also proves a duplicate
 membership is rejected after restore. It does **not** test actual provider backup
-availability, actual Firebase/R2 recovery, application migration compatibility at
-all versions, or production RPO/RTO.
+availability, actual Firebase/R2 recovery, restored MCP authorization or OAuth
+provider configuration, application migration compatibility at all versions, or
+production RPO/RTO.
 
 Find PASS evidence in the [security workflow](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml)
 step **Test backup and recovery on disposable MongoDB**.
