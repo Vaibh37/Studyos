@@ -65,3 +65,25 @@ credential preparation; it is not an isolated Firebase measurement. The content
 boundary is a Playwright observation (not an exact paint timestamp). This is an
 isolated fixture baseline, not a production real-user trace or a latency gate.
 No URL, account, credential, request payload or note data is logged.
+
+## Startup waterfall optimization
+
+The pre-change isolated Dashboard trace at 68d4cbf recorded content ready at
+411 ms, the first data request beginning at 378 ms, and the request taking 10 ms.
+These are individual emulator measurements, not production real-user timings.
+
+Explicit workspace code starts loading while Firebase restores the session.
+After Firebase confirms identity, the actual route primes the normal private
+read cache; mounted pages reuse those authenticated requests. No speculative
+private reads occur for public, unknown, guest or offline routes. Priming
+avoids copying data into a throwaway consumer. The authoritative 20-second
+cache TTL, invalidation, account scoping, App Check and mutation behavior remain
+unchanged. Dashboard may display a clearly labelled, non-editable preview from
+an account-scoped in-memory snapshot at most 120 seconds old, or from existing
+explicitly enabled offline storage, while the normal read is pending. API
+errors remove that preview from view rather than replacing rejected data with
+cached results. No private persistent cache is enabled automatically.
+
+Full-history Dashboard aggregates and full-note content reads are retained to
+preserve existing behavior; separate endpoint redesign and production timing
+are needed before changing these contracts.

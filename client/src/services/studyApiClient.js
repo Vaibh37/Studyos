@@ -14,6 +14,14 @@ export class StudyApiError extends Error {
 }
 
 const NOTE_SUMMARY_PATH = "/api/notes?view=summary";
+const DASHBOARD_PATHS = Object.freeze({ tasks: "/api/tasks", sessions: "/api/study-sessions", events: "/api/events" });
+const ROUTE_LISTS = Object.freeze({
+  tasks: ["/api/tasks", "/api/subjects"],
+  notes: ["/api/notes", "/api/subjects"],
+  subjects: ["/api/subjects", "/api/tasks", "/api/study-sessions", NOTE_SUMMARY_PATH],
+  progress: ["/api/tasks", "/api/subjects", "/api/study-sessions", NOTE_SUMMARY_PATH],
+  calendar: ["/api/events", "/api/tasks", "/api/study-sessions"],
+});
 const safeMethod = method => ["GET", "HEAD", "OPTIONS"].includes(method);
 const uncertainMessage = message => `${message} The change may have been saved; check the latest data before submitting again.`;
 
@@ -185,7 +193,7 @@ export function createStudyApiClient({
     }
   }
 
-  function readStudyData(path, { fresh = false } = {}) {
+  function readStudyData(path, { fresh = false, prime = false } = {}) {
     if (!studyPaths.has(path)) throw new Error("Unexpected study data path");
     const user = getUser();
     setStudyDataScope(user);
@@ -202,7 +210,7 @@ export function createStudyApiClient({
       if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
         ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
       return rows;
-    }, { fresh });
+    }, { fresh, prime });
   }
 
   function readNoteSummaries(options) { return readStudyData(NOTE_SUMMARY_PATH, options); }
@@ -210,12 +218,10 @@ export function createStudyApiClient({
   // Cache individual resources, not an additional copy of the entire
   // dashboard. Cache hits and existing in-flight list reads are still reused.
   // On a cold dashboard, all three loaders join a single authenticated GET.
-  async function readDashboardData({ fresh = false } = {}) {
+  async function readDashboardData({ fresh = false, prime = false } = {}) {
     const user = getUser();
     setStudyDataScope(user);
-    const paths = {
-      tasks: "/api/tasks", sessions: "/api/study-sessions", events: "/api/events",
-    };
+    const paths = DASHBOARD_PATHS;
     if (offline?.enabled(user) && !isOnline()) {
       return Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([key,path]) =>
         [key,await readStudyData(path,{fresh})])));
@@ -252,9 +258,41 @@ export function createStudyApiClient({
           return offline.remember(user,path,rows).catch(()=>rows);
         }
         return rows;
-      },{fresh})]));
+      },{fresh,prime})]));
     assertSameAccount(user);
     return Object.fromEntries(entries);
+  }
+
+  // Only explicitly selected, authenticated destinations use this warmup.
+  // The route's actual reads join the same flights; priming does not clone
+  // the private lists or return them to the preloader.
+  async function primeWorkspaceData(page) {
+    const user = getUser();
+    if (!user || !isOnline()) return;
+    setStudyDataScope(user);
+    if (!reads.canPreview(user)) return;
+    if (page === "dashboard") { await readDashboardData({ prime: true }); return; }
+    if (Object.hasOwn(ROUTE_LISTS, page)) {
+      await Promise.all(ROUTE_LISTS[page].map(path => readStudyData(path, { prime: true })));
+      assertSameAccount(user);
+    }
+  }
+
+  // Non-authoritative Dashboard preview. Never turn an offline snapshot
+  // into the ordinary API cache or fall back to it after an API rejection.
+  async function readDashboardPreview() {
+    const user = getUser();
+    if (!user || !isOnline()) return null;
+    setStudyDataScope(user);
+    if (!reads.canPreview(user)) return null;
+    const currentGeneration = generation;
+    const cached = Object.fromEntries(Object.entries(DASHBOARD_PATHS).map(([key, path]) => [key, reads.peek(user, path)]));
+    if (Object.values(cached).every(Array.isArray)) return cached;
+    if (!offline?.enabled(user) || !offline.readDashboardSnapshot) return null;
+    const snapshot = await offline.readDashboardSnapshot(user);
+    assertSameAccount(user);
+    if (currentGeneration !== generation || !reads.canPreview(user) || !offline.enabled(user)) return null;
+    return Object.keys(DASHBOARD_PATHS).every(key => Array.isArray(snapshot?.[key])) ? snapshot : null;
   }
 
   // Settings is a fresh count-only read. Use the old lists only during a
@@ -296,5 +334,5 @@ export function createStudyApiClient({
     return result;
   }
 
-  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
+  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readDashboardPreview, primeWorkspaceData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
 }

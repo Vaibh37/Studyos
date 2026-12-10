@@ -19,6 +19,14 @@ export function getStartupPage() {
   try { saved = localStorage.getItem("studyos_startup_page"); } catch { /* Storage disabled. */ }
   return Object.hasOwn(loaders, saved) ? saved : "dashboard";
 }
+// Explicit workspace URLs need their destination even on slower networks.
+// Do not preload unknown paths, private admin screens or public pages.
+export function requestedWorkspacePage(pathname) {
+  const match = /^\/app(?:\/([^/]+))?\/?$/.exec(pathname);
+  if (!match) return null;
+  const page = match[1] || getStartupPage();
+  return Object.hasOwn(loaders, page) ? page : null;
+}
 const flights = new Map();
 export function loadWorkspacePage(page) {
   if (!Object.hasOwn(loaders, page)) return Promise.reject(new Error("Unknown workspace route"));

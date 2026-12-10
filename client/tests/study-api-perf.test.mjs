@@ -405,3 +405,72 @@ test("Settings discards counts and does not fall back across an account change",
     ]);
   }
 });
+
+test("explicit workspace warmup shares normal authenticated reads and never primes unknown pages", async () => {
+  const expected = bundle("warm");
+  const f = fixture({ fetcher: url => response(url.endsWith("/api/dashboard") ? expected : [{ id: url.split(".invalid")[1] }]) });
+  await f.primeWorkspaceData("settings");
+  await f.primeWorkspaceData("__proto__");
+  assert.equal(f.calls.length, 0);
+  const prime = f.primeWorkspaceData("dashboard");
+  const actual = await f.readDashboardData();
+  await prime;
+  assert.deepEqual(actual, expected);
+  assert.equal(f.calls.length, 1);
+  await f.primeWorkspaceData("notes");
+  assert.deepEqual(f.calls.map(c => c.path), ["/api/dashboard", "/api/notes", "/api/subjects"]);
+  await f.readStudyData("/api/notes");
+  await f.readStudyData("/api/subjects");
+  assert.equal(f.calls.length, 3);
+  assert(f.calls.every(c => c.headers.Authorization === "Bearer alice" && c.headers["X-Firebase-AppCheck"] === "app-check"));
+  f.changeUser(null);
+  await f.primeWorkspaceData("notes");
+  assert.equal(f.calls.length, 3);
+});
+
+test("dashboard preview is read-only, bounded, isolated and does not extend fresh-read TTL", async () => {
+  let now = 0;
+  const f = fixture({ now: () => now, fetcher: (_u, _o, n) => response(bundle(String(n))) });
+  assert.equal(await f.readDashboardPreview(), null);
+  await f.readDashboardData();
+  now = 21_000;
+  const snapshot = await f.readDashboardPreview();
+  assert.deepEqual(snapshot, bundle("1"));
+  snapshot.tasks[0].id = "changed";
+  assert.deepEqual(await f.readDashboardPreview(), bundle("1"));
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(await f.readDashboardData(), bundle("2"));
+  assert.equal(f.calls.length, 2, "Preview never bypasses the expired authoritative cache");
+  now = 142_001;
+  assert.equal(await f.readDashboardPreview(), null);
+  now = 21_001;
+  f.invalidateStudyData();
+  assert.equal(await f.readDashboardPreview(), null);
+  await f.readDashboardData();
+  f.changeUser(account("bob"));
+  assert.equal(await f.readDashboardPreview(), null);
+});
+
+test("an opted-in offline Dashboard snapshot never replaces a rejected authoritative read", async () => {
+  const user = account("alice");
+  const pending = deferred();
+  let optedIn = true, current = user, calls = 0;
+  const client = createStudyApiClient({
+    apiUrl: "https://example.invalid", getUser: () => current, getAppCheckToken: async () => "app-check",
+    fetcher: async () => { calls++; return response({}, 403); },
+    offline: { enabled: () => optedIn, readDashboardSnapshot: async () => pending.promise },
+  });
+  const preview = client.readDashboardPreview();
+  pending.resolve(bundle("local"));
+  assert.deepEqual(await preview, bundle("local"));
+  assert.equal(calls, 0);
+  await assert.rejects(client.readDashboardData(), error => error.status === 403);
+  assert.equal(calls, 1);
+  optedIn = false;
+  assert.equal(await client.readDashboardPreview(), null);
+  optedIn = true;
+  const switched = client.readDashboardPreview();
+  current = account("bob");
+  client.setStudyDataScope(current);
+  await assert.rejects(switched, error => error.code === "ACCOUNT_CHANGED");
+});

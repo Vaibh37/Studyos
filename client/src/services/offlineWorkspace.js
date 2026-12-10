@@ -115,6 +115,14 @@ export async function disableOffline(user, discard = false) {
 export async function readOfflineList(user,path) {
   return access(user,vault=>({result:viewList(vault,path)}));
 }
+// Read one consistent, already opted-in snapshot; do not modify the vault.
+export async function readOfflineDashboardSnapshot(user) {
+  return access(user, vault => ({result: {
+    tasks: viewList(vault, "/api/tasks"),
+    sessions: viewList(vault, "/api/study-sessions"),
+    events: viewList(vault, "/api/events"),
+  }}));
+}
 export async function rememberOfflineList(user,path,rows) {
   return access(user,vault=>{
     if (path === SUMMARY_PATH) {

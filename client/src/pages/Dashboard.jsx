@@ -17,7 +17,7 @@ import {
 } from "../components/icons";
 
 import { useAuth } from "../context/AuthContext";
-import apiRequest, { readDashboardData } from "../services/api";
+import apiRequest, { readDashboardData, readDashboardPreview } from "../services/api";
 import { createLocalId, localDb } from "../services/localDb";
 import { getCalendarEvents } from "../services/calendarData";
 import { getStudySessions } from "../services/studySessionData";
@@ -72,6 +72,7 @@ function Dashboard() {
   );
 
   const [loading, setLoading] = useState(true);
+  const [preview, setPreview] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [taskError, setTaskError] = useState("");
@@ -83,7 +84,7 @@ function Dashboard() {
   const [selectedDay, setSelectedDay] = useState(null);
 
   async function saveTask(task, title) {
-    if (taskLock.current || loading || refreshing) return;
+    if (taskLock.current || loading || refreshing || preview || error) return;
     const id = task?._id || task?.id;
     if (task && !id) return;
     taskLock.current = true;
@@ -127,9 +128,26 @@ function Dashboard() {
     async (manual = false, background = false) => {
       const sequence = ++loadSequence.current;
       if (manual) setRefreshing(true);
-      else if (!background) setLoading(true);
+      else if (!background) { setLoading(true); setPreview(false); }
 
       setError("");
+      let settled = false;
+      if (!manual && !background && !isGuest) {
+        // Run a read-only local preview alongside the authoritative request.
+        // The fast network result always wins, and rejected reads hide it.
+        void readDashboardPreview().then(async snapshot => {
+          if (!snapshot || settled || sequence !== loadSequence.current) return;
+          const calendar = await getCalendarEvents(false, {
+            tasksPromise: Promise.resolve(snapshot.tasks),
+            eventsPromise: Promise.resolve(snapshot.events),
+          });
+          if (settled || sequence !== loadSequence.current) return;
+          setTasks(snapshot.tasks);
+          setSessions(snapshot.sessions);
+          setCalendarItems(calendar);
+          setPreview(true);
+        }).catch(() => {});
+      }
 
       try {
         const bundle = isGuest ? null : readDashboardData({ fresh: manual });
@@ -166,7 +184,9 @@ function Dashboard() {
             "Could not load your dashboard. Please retry."
         );
       } finally {
+        settled = true;
         if (sequence === loadSequence.current) {
+          setPreview(false);
           setLoading(false);
           setRefreshing(false);
         }
@@ -177,6 +197,7 @@ function Dashboard() {
 
   useEffect(() => {
     loadDashboard();
+    return () => { loadSequence.current++; };
   }, [loadDashboard]);
 
   // PROFILE NAME
@@ -291,11 +312,12 @@ function Dashboard() {
   const number = (value) =>
     Number(value || 0).toLocaleString("en-IN");
 
-  const ready = !loading && !error;
+  const showSkeleton = loading && !preview;
+  const ready = (!loading || preview) && !error;
   const owner = isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null;
 
-  const disabled = !ready || savingTask || refreshing;
-  const value = (content, width = 72, height = 20) => loading
+  const disabled = !ready || loading || preview || savingTask || refreshing;
+  const value = (content, width = 72, height = 20) => showSkeleton
     ? <SkeletonBlock width={width} height={height} />
     : ready ? content : "—";
 
@@ -309,6 +331,7 @@ function Dashboard() {
         <div id="studyos-dashboard-streak" className="ds-streak-slot" />
       </header>
       {error && <div className="ds-error" role="alert">{error}</div>}
+      {preview && !error && <p className="ds-placeholder" role="status">Showing saved data · refreshing from server</p>}
 
       <div className="ds-dashboard-grid">
         <div className="ds-primary-column">
@@ -334,7 +357,7 @@ function Dashboard() {
             <Link to="/app/settings" className="ds-goal-link" aria-label="Edit daily goal">{formatDuration(dailyGoal * 60)} daily goal <ArrowUpRight size={12} /></Link>
             <span>{ready ? `${targetPercent}% of target` : "—"}</span>
           </div>
-          {ready ? <Suspense fallback={<SkeletonBlock />}>
+          {ready && !preview ? <Suspense fallback={<SkeletonBlock />}>
             <StudyPlan key={owner} tasks={tasks} today={today} remainingMinutes={remainingMinutes} owner={owner} />
           </Suspense> :
             <Link to="/app/focus" className="ds-focus-start"><Play size={16} weight="fill" /> Start focus <ArrowUpRight size={17} /></Link>}
@@ -345,7 +368,7 @@ function Dashboard() {
             <h2 id="ds-task-heading">Today's tasks <span className="ds-count">{ready ? todayTaskCount : "—"}</span></h2>
             <Link to="/app/tasks" className="ds-text-link">All tasks <ArrowUpRight size={15} /></Link>
           </div>
-          {loading ? <WorkspaceSkeleton label="tasks" count={3} /> : error ?
+          {showSkeleton ? <WorkspaceSkeleton label="tasks" count={3} /> : error ?
             <p className="ds-placeholder">Tasks temporarily unavailable.</p> : todayTaskCount === 0 ?
               <div className="ds-empty"><CheckCircle2 size={22} /><div><strong>You're all caught up</strong><p>No tasks need your attention.</p></div></div> :
               <ul className="ds-list">
@@ -356,7 +379,7 @@ function Dashboard() {
                       aria-label={`Mark ${task.title} as complete`} onClick={() => saveTask(task)}><span><Check size={12} weight="bold" /></span></button>
                     <div className="ds-item-copy"><strong>{task.title}</strong><span>{task.subjectName || "General"}</span></div>
                     {due && due < today ? <span className="ds-overdue">Overdue</span> : due === today ? <span className="ds-today">Today</span> : null}
-                    {(task._id || task.id) && <Link to="/app/focus" className="ds-task-focus" state={makeTaskFocusIntent(task, owner)} aria-label={`Focus on ${task.title}`} title="Focus on this task"><Play size={17} weight="fill" /></Link>}
+                    {!preview && (task._id || task.id) && <Link to="/app/focus" className="ds-task-focus" state={makeTaskFocusIntent(task, owner)} aria-label={`Focus on ${task.title}`} title="Focus on this task"><Play size={17} weight="fill" /></Link>}
                   </li>;
                 })}
               </ul>}
@@ -395,7 +418,7 @@ function Dashboard() {
 
         <section className="ds-upcoming" aria-labelledby="ds-upcoming-heading">
           <div className="ds-panel-heading"><h2 id="ds-upcoming-heading">Upcoming <span className="ds-count">{ready ? upcomingCount : "—"}</span></h2><Link to="/app/calendar" className="ds-text-link">Calendar <ArrowUpRight size={15} /></Link></div>
-          {loading ? <WorkspaceSkeleton label="calendar events" count={2} /> : error ? <p className="ds-placeholder">Calendar temporarily unavailable.</p> : upcomingCount === 0 ?
+          {showSkeleton ? <WorkspaceSkeleton label="calendar events" count={2} /> : error ? <p className="ds-placeholder">Calendar temporarily unavailable.</p> : upcomingCount === 0 ?
             <div className="ds-empty"><CalendarDays size={22} /><div><strong>No upcoming events</strong><p>Your schedule is clear.</p></div><Link to="/app/calendar" className="ds-text-link ds-event-add" aria-label="Add event"><Plus size={19} /></Link></div> :
             <><ul className="ds-list">{upcoming.map((event, index) => <li key={event._id || event.id || index} className="ds-event-row"><CalendarDays size={17} /><div className="ds-item-copy"><strong>{event.title}</strong><span>{new Date(`${dashboardEventDateKey(event.date)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{event.subjectName ? ` · ${event.subjectName}` : ""}</span></div>{dashboardEventDateKey(event.date) === today && <span className="ds-today">Today</span>}</li>)}</ul>
               <div className="ds-task-footer"><Link to="/app/calendar" className="ds-text-link"><Plus size={16} /> Add event</Link>{upcomingCount > 4 && <Link to="/app/calendar" className="ds-text-link">View {upcomingCount - 4} more</Link>}</div></>}

@@ -27,9 +27,9 @@ import {
 import { disconnectSocket, disconnectObsoleteSocket } from "../socket";
 import { writeRoomSelection } from "../services/roomAmbience";
 import { getAppCheckToken } from "../services/appCheck";
-import { setStudyDataScope } from "../services/api";
+import { setStudyDataScope, primeWorkspaceData } from "../services/api";
 import { offlineEnabled } from "../services/offlinePreference";
-import { canSpeculate, getStartupPage, loadWorkspacePage } from "../services/routePreload";
+import { canSpeculate, getStartupPage, loadWorkspacePage, requestedWorkspacePage } from "../services/routePreload";
 
 import {
   requestGoogleAccessToken,
@@ -58,10 +58,10 @@ function rememberGuestMode(enabled) {
 // =========================================================
 
 const preloadStudyApp = () => {
-  if (!canSpeculate()) return Promise.resolve();
   const pathname = window.location.pathname;
-  const requested = pathname.split("/").filter(Boolean);
-  const page = requested[0] === "app" && requested[1] ? requested[1] : getStartupPage();
+  const requested = requestedWorkspacePage(pathname);
+  if (!requested && !canSpeculate()) return Promise.resolve();
+  const page = requested || getStartupPage();
   // Start shell and the actual destination together, rather than always
   // requesting Dashboard even if the user's startup page is different.
   return Promise.allSettled([
@@ -132,6 +132,9 @@ export function AuthProvider({
 
   useEffect(
     () => {
+      // Download explicitly requested public code while Firebase restores the
+      // session. Rendering and private reads still require the auth observer.
+      if (requestedWorkspacePage(window.location.pathname)) void preloadStudyApp();
       const timer = window.setTimeout(() => setAuthError(true), 25_000);
       const unsubscribe =
         onAuthStateChanged(
@@ -149,7 +152,14 @@ export function AuthProvider({
                 user
               );
 
-              if (window.location.pathname === "/" || /^\/app(?:\/|$)/.test(window.location.pathname)) preloadStudyApp();
+              const pathname = window.location.pathname;
+              const requested = requestedWorkspacePage(pathname);
+              if (pathname === "/" || /^\/app(?:\/|$)/.test(pathname)) {
+                void preloadStudyApp();
+                // Use the exact route's normal account-scoped cache/flight.
+                // No private data is requested until Firebase confirms the user.
+                if (requested || pathname === "/") void primeWorkspaceData(requested || getStartupPage()).catch(() => {});
+              }
             } else {
               const guest = readGuestMode();
               noteDrafts.activate(guest ? GUEST_DRAFT_SCOPE : null);
