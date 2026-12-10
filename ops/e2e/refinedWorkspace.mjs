@@ -87,7 +87,7 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
       await noteSearch.fill("unmatched");
       await button("Close note search").click();
       assert.equal(await noteSearch.isVisible(), false);
-      assert.equal(await noteSearch.inputValue(), "");
+      assert.equal(await page.locator('input[aria-label="Search notes"]').inputValue(), "");
       await button("Note filters and options").click();
       await button("Refresh").waitFor();
       await button("Note filters and options").click();

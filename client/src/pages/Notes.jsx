@@ -576,6 +576,7 @@ export default function Notes() {
       confirmDelete
     ) return;
 
+    setEditorMenuOpen(false);
     if (idOf(selectedNote?._id) === idOf(note._id)) {
       setEditorOpen(
         window.matchMedia("(max-width: 900px)").matches
