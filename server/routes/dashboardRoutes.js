@@ -29,6 +29,27 @@ router.get("/", firebaseAuth, dashboardReadLimiter, async (req, res) => {
   }
 });
 
+// Cold Subjects and Progress need the same four owner-scoped lists.
+// Retain the existing authenticated and dashboard read limits, no-store
+// responses, and the standalone summary's projection and schema defaults.
+router.get("/overview", firebaseAuth, dashboardReadLimiter, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const filter = { userId: req.user.uid };
+    const [tasks, subjects, sessions, notes] = await Promise.all([
+      Task.find(filter).sort({ completed: 1, dueDate: 1, createdAt: -1 }),
+      Subject.find(filter).sort({ createdAt: -1 }),
+      StudySession.find(filter).sort({ endedAt: -1 }),
+      Note.find(filter).sort({ pinned: -1, updatedAt: -1 })
+        .select("_id subjectId subjectName pinned createdAt updatedAt"),
+    ]);
+    res.json({ tasks, subjects, sessions, notes });
+  } catch (error) {
+    logError("Study overview data read failed:", error);
+    res.status(500).json({ message: "Failed to fetch study overview data" });
+  }
+});
+
 // Settings needs counts, not private document bodies or sorted histories.
 // Keep calendar totals compatible with the existing pending-deadline merge.
 router.get("/counts", firebaseAuth, dashboardReadLimiter, async (req, res) => {

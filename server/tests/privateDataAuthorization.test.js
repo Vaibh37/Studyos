@@ -545,6 +545,25 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert(after < before / 100, "Metadata view must reduce fixture response size by at least 99%");
     assert.equal((await call(alice, "/api/notes/" + noteId)).body.content, "Alice confidential content");
 
+    // Real MongoDB and HTTP parity for the fixed overview bundle.
+    const overviewPath = "/api/dashboard/overview";
+    assert.equal((await call("guest", overviewPath)).status, 401);
+    for (const [owner, other] of [[alice, bob], [bob, alice]]) {
+      const expected = Object.fromEntries(await Promise.all(
+        Object.entries({tasks:"/api/tasks", subjects:"/api/subjects",
+          sessions:"/api/study-sessions", notes:summaryPath}).map(async ([key,path]) => {
+            const result = await call(owner,path);
+            assert.equal(result.status,200);
+            return [key,result.body];
+          })));
+      const combined = await call(owner, overviewPath + "?userId=" + other + "&collection=notes");
+      assert.equal(combined.status, 200);
+      assert.deepEqual(combined.body, expected);
+      assert(combined.body.notes.every(row => Object.keys(row).every(field => fields.has(field))));
+      assert.equal((await fetch(base + overviewPath, {headers:{Authorization:"Bearer " + owner}})).headers.get("Cache-Control"),"no-store");
+    }
+    console.info("Overview parity: four authenticated list requests -> one; note metadata and owner isolation preserved");
+
     // Settings counts must not return full notes/tasks or leak another owner.
     // Include legacy schema-cast dates and missing/null completion flags.
     await Task.collection.insertMany([
