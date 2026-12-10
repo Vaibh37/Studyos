@@ -16,7 +16,10 @@ assert.equal(process.versions.node.split(".")[0], "24", "Use the locked Node 24 
 const profile = process.env.STUDYOS_PROFILE_DEVICE || "desktop";
 assert(["desktop", "mobile"].includes(profile));
 const suite = process.env.STUDYOS_PROFILE_SUITE || "full";
-assert(["full", "startup"].includes(suite));
+assert(["full", "startup", "history"].includes(suite));
+const historySize = process.env.STUDYOS_HISTORY_SIZE || "medium";
+assert(["small","medium","large"].includes(historySize));
+let historyCounts = null, backendChild;
 const trials = Number(process.env.STUDYOS_PROFILE_TRIALS || 3);
 assert(Number.isInteger(trials) && trials >= 3 && trials <= 10);
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -33,7 +36,9 @@ const routes = [
   ["settings", "Settings"]
 ];
 const measuredRoutes = suite === "startup"
-  ? routes.filter(([route]) => ["dashboard", "subjects", "progress"].includes(route)) : routes;
+  ? routes.filter(([route]) => ["dashboard", "subjects", "progress"].includes(route))
+  : suite === "history" ? routes.filter(([route]) => ["dashboard","tasks","subjects","notes","progress","settings"].includes(route))
+  : routes;
 let browser;
 const emit = value => console.log("STUDYOS_PROFILE " + JSON.stringify(value));
 const round = n => typeof n === "number" && Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
@@ -47,8 +52,10 @@ async function portFree(port) {
 }
 function start(file) {
   const child = spawn(process.execPath, [file], {
-    cwd: root, env: { ...safeEnv, STUDYOS_E2E: "isolated-local-only" },
-    stdio: file === "client/e2e/frontend.mjs" ? ["ignore","inherit","inherit","ipc"] : "inherit"
+    cwd: root, env: { ...safeEnv, STUDYOS_E2E: "isolated-local-only",
+      ...(suite === "history" && file === "server/tests/e2e/start.cjs" ? { STUDYOS_HISTORY_PROFILE:"isolated-local-only" } : {}) },
+    stdio: file === "client/e2e/frontend.mjs" || (suite === "history" && file === "server/tests/e2e/start.cjs")
+      ? ["ignore","inherit","inherit","ipc"] : "inherit"
   });
   children.push(child);
   return child;
@@ -131,6 +138,27 @@ async function contextFor(mode, state) {
   });
   return context;
 }
+async function seedHistory(userId) {
+  const id = randomUUID();
+  const reply = await new Promise((resolve,reject)=>{
+    const timer = setTimeout(()=>{ cleanup(); reject(Error("Synthetic history seed timed out")); },60_000);
+    const receive = message => { if (message?.id===id) {cleanup(); resolve(message);} };
+    const cleanup = () => {clearTimeout(timer); backendChild.off("message",receive);};
+    backendChild.on("message",receive);
+    backendChild.send({id,action:"seed-synthetic-history",userId,size:historySize},error=>{
+      if(error){cleanup(); reject(error);}
+    });
+  });
+  assert.equal(reply.ok,true,"Isolated history seed failed");
+  const expected = {
+    small:{tasks:12,subjects:2,notes:4,sessions:0,events:2},
+    medium:{tasks:1000,subjects:12,notes:250,sessions:1000,events:250},
+    large:{tasks:10000,subjects:50,notes:1000,sessions:10000,events:2000}
+  }[historySize];
+  assert.deepEqual(reply.counts,expected);
+  historyCounts=expected;
+}
+
 async function seedAccount() {
   const email = "perf-" + randomUUID() + "@example.invalid", password = randomUUID();
   const user = await json(AUTH, "/identitytoolkit.googleapis.com/v1/accounts:signUp?key=local-profile",
@@ -140,10 +168,12 @@ async function seedAccount() {
     const data = await json(API, path, body, user.idToken);
     assert.equal(data.userId, user.localId);
   }
-  if (suite === "startup") await create("/api/subjects", { name: "Synthetic subject", color: "#6366f1" });
-  for (let i=0; i<12; i++) await create("/api/tasks", { title: "Synthetic task " + i, priority: "medium" });
-  for (let i=0; i<4; i++) await create("/api/notes", { title: "Synthetic note " + i, content: "Study material. ".repeat(96) });
-  for (let i=0; i<2; i++) await create("/api/events", { title: "Synthetic event " + i, date: "2027-01-15", type: "study" });
+  if (suite !== "history") {
+    if (suite === "startup") await create("/api/subjects", { name: "Synthetic subject", color: "#6366f1" });
+    for (let i=0; i<12; i++) await create("/api/tasks", { title: "Synthetic task " + i, priority: "medium" });
+    for (let i=0; i<4; i++) await create("/api/notes", { title: "Synthetic note " + i, content: "Study material. ".repeat(96) });
+    for (let i=0; i<2; i++) await create("/api/events", { title: "Synthetic event " + i, date: "2027-01-15", type: "study" });
+  }
   const context = await contextFor("account");
   try {
     const page = await context.newPage();
@@ -154,7 +184,9 @@ async function seedAccount() {
     await page.getByRole("button", { name: "Sign In", exact: true }).click();
     await page.waitForURL(/\/app\//, { timeout: 30_000 });
     await page.locator("#workspace-main").waitFor({ state: "visible" });
-    return await context.storageState({ indexedDB: true });
+    const state = await context.storageState({ indexedDB: true });
+    if (suite === "history") await seedHistory(user.localId);
+    return state;
   } finally { await context.close(); }
 }
 async function probe(mode, route, heading, trial, state) {
@@ -162,7 +194,7 @@ async function probe(mode, route, heading, trial, state) {
   const page = await context.newPage();
   const session = await context.newCDPSession(page);
   let apiStarted = 0, apiFinished = 0, apiFailed = 0, apiRejected = 0, socketHttpStarted = 0, socketConnections = 0, outside = 0, pageErrors = 0;
-  const finished = [], bodySizes = [], bundleTimings = [];
+  const finished = [], bodySizes = [], bundleTimings = [], historyReads = [];
   if (suite === "startup") {
     // Record the first animation-frame observation of real fixture content
     // in the browser; do not include Playwright locator polling/IPC delay.
@@ -195,6 +227,43 @@ async function probe(mode, route, heading, trial, state) {
       requestAnimationFrame(check);
     }, route);
   }
+  if (suite === "history") {
+    await page.addInitScript(({ route, counts }) => {
+      if (location.pathname !== "/app/"+route) return;
+      window.__studyosContentReady = null;
+      const visible = el => Boolean(el?.getClientRects().length);
+      const number = el => Number(el?.textContent.trim().replaceAll(",",""));
+      const countMetric = (main,heading) => {
+        const panel=[...main.querySelectorAll(".sp-summary-panel")].find(el=>el.querySelector("h2")?.textContent.trim()===heading);
+        const metric=[...(panel?.querySelectorAll(".sp-metric")||[])].find(el=>el.querySelector(".sp-metric-label")?.textContent.trim()==="Total");
+        return number(metric?.querySelector("strong"));
+      };
+      const check = () => {
+        const main=document.querySelector("#workspace-main");
+        if (main && ![...main.querySelectorAll('.ws-skeleton,[aria-busy="true"]')].some(visible) &&
+            ![...main.querySelectorAll('[role="alert"]')].some(visible)) {
+          let complete=false;
+          if(route==="dashboard") complete=number(main.querySelector("#ds-task-heading .ds-count"))===counts.tasks-Math.ceil(counts.tasks/3) &&
+            visible(main.querySelector(".ds-task-row"));
+          if(route==="tasks") complete=[...main.querySelectorAll(".td-group-count")].reduce((n,el)=>n+number(el),0)===counts.tasks &&
+            visible(main.querySelector(".task-v2"));
+          if(route==="notes") complete=number(main.querySelector(".n3-library-heading span"))===counts.notes &&
+            visible(main.querySelector(".n3-tile"));
+          if(route==="subjects") complete=main.querySelectorAll(".sl-item").length===counts.subjects &&
+            visible(main.querySelector(".sl-name-copy strong"));
+          if(route==="progress") complete=countMetric(main,"Tasks")===counts.tasks && countMetric(main,"Notes")===counts.notes;
+          if(route==="settings") {
+            // Settings readiness is measured separately at the observed
+            // heading/no-skeleton boundary; require its API result below.
+            complete=false;
+          }
+          if(complete){window.__studyosContentReady=performance.now();return;}
+        }
+        requestAnimationFrame(check);
+      };
+      if(route!=="settings")requestAnimationFrame(check);
+    }, {route,counts:historyCounts});
+  }
   const isApi = request => { const u = new URL(request.url()); return u.origin === API && u.pathname.startsWith('/api/'); };
   page.on("request", request => {
     const url = new URL(request.url());
@@ -209,6 +278,12 @@ async function probe(mode, route, heading, trial, state) {
     apiFinished++;
     const timing = request.timing();
     if (timing.responseEnd >= 0) finished.push(timing.responseEnd);
+    if(suite==="history" && request.method()==="GET") {
+      const pathname=new URL(request.url()).pathname;
+      // Only fixed API labels, never private identifiers, query strings or bodies.
+      if(["/api/dashboard","/api/dashboard/overview","/api/dashboard/counts","/api/tasks","/api/notes","/api/subjects","/api/study-sessions","/api/events"].includes(pathname))
+        historyReads.push({path:pathname,start:timing.startTime,elapsed:timing.responseEnd});
+    }
     if (suite === "startup") {
       const endpoint = route === "dashboard" ? "/api/dashboard" : "/api/dashboard/overview";
       if (new URL(request.url()).pathname === endpoint && request.method() === "GET") {
@@ -226,8 +301,8 @@ async function probe(mode, route, heading, trial, state) {
     const path = route === "landing" ? "/" : "/app/" + route;
     const response = await page.goto(WEB + path, { waitUntil: "domcontentloaded", timeout: 30_000 });
     assert(response?.ok(), "Navigation failed");
-    if (suite === "startup") {
-      await page.waitForFunction(() => Number.isFinite(window.__studyosContentReady), null, { timeout: 30_000 });
+    if (suite === "startup" || (suite === "history" && route !== "settings")) {
+      await page.waitForFunction(() => Number.isFinite(window.__studyosContentReady), null, { timeout: suite === "history" ? 90_000 : 30_000 });
     } else if (route === "landing") {
       await page.getByRole("heading", { name: "Your study workspace.", exact: true }).waitFor({ state: "visible" });
     } else {
@@ -277,9 +352,15 @@ async function probe(mode, route, heading, trial, state) {
       assert(bundleTimings[0].elapsed >= 0, "Incomplete bundle timing");
       assert(Number.isFinite(observed.routeReadyMs), "Missing browser readiness mark");
     }
+    if(suite==="history"){
+      assert.equal(apiFailed,0,"History API request failed");
+      const required={dashboard:["/api/dashboard"],tasks:["/api/tasks","/api/subjects"],notes:["/api/notes","/api/subjects"],
+        subjects:["/api/dashboard/overview"],progress:["/api/dashboard/overview"],settings:["/api/dashboard/counts"]}[route];
+      assert(required.every(path=>historyReads.some(row=>row.path===path && row.elapsed>=0)),"Missing authoritative history read");
+    }
     const data = bundleTimings[0];
     emit({
-      event: "route", mode, route, trial, ...Object.fromEntries(Object.entries(publicObserved).map(([k,v]) => [k,round(v)])),
+      event: "route", mode, route, trial, ...(suite==="history"?{historySize,historyReads:historyReads.map(row=>({path:row.path,startMs:round(row.start-timeOrigin),elapsedMs:round(row.elapsed)}))}:{}), ...Object.fromEntries(Object.entries(publicObserved).map(([k,v]) => [k,round(v)])),
       beforeBundleMs: data ? round(data.start - timeOrigin) : null,
       bundleMs: data ? round(data.elapsed) : null,
       afterBundleMs: data ? round(observed.routeReadyMs - (data.start - timeOrigin + data.elapsed)) : null,
@@ -295,7 +376,7 @@ async function probe(mode, route, heading, trial, state) {
 try {
   for (const port of [5174,5500,5560]) await portFree(port);
   await ready(AUTH + "/emulator/v1/projects/demo-studyos-e2e/config");
-  start("server/tests/e2e/start.cjs");
+  backendChild = start("server/tests/e2e/start.cjs");
   start("client/e2e/frontend.mjs");
   await Promise.all([
     ready(API + "/api/health/ready", async r => (await r.json()).status === "ok"),
@@ -304,16 +385,17 @@ try {
   browser = await chromium.launch({ headless: true });
   emit({ event:"metadata", schema:2, profile, suite, trials, node:process.version, chromium:browser.version(),
     architecture:arch(), logicalCpus:cpus().length, cpuThrottle:profile === "mobile" ? 4 : 1,
-    fixture:suite === "startup" ? "account_1-subject_12-tasks_4-notes_2-events_no-history" : "empty-guest_12-tasks_4-notes_2-events_no-history",
+    fixture:suite === "history" ? "synthetic-history_"+historySize : suite === "startup" ? "account_1-subject_12-tasks_4-notes_2-events_no-history" : "empty-guest_12-tasks_4-notes_2-events_no-history",
     transport:"local-emulators_no-http-cache_no-service-worker",
     commit:process.env.STUDYOS_PROFILE_REVISION || process.env.GITHUB_SHA || null });
   const state = await seedAccount();
+  if(suite==="history")emit({event:"history-fixture",size:historySize,counts:historyCounts});
   // Interleave guest/account per route; alternate route order to reduce drift.
   for (let trial=1; trial<=trials; trial++) {
     if (suite === "full") await probe("public", "landing", null, trial);
     const order = trial % 2 ? measuredRoutes : [...measuredRoutes].reverse();
     for (const [route, heading] of order) {
-      for (const mode of suite === "startup" ? ["account"] : trial % 2 ? ["guest","account"] : ["account","guest"]) {
+      for (const mode of suite !== "full" ? ["account"] : trial % 2 ? ["guest","account"] : ["account","guest"]) {
         try { await probe(mode, route, heading, trial, mode === "account" ? state : undefined); }
         catch (error) {
           emit({event:"failed", mode, route, trial, type:error?.name || "Error"});
@@ -331,4 +413,4 @@ try {
   }
   assert(cleanup.every(result => result.status === "fulfilled"), "Isolated fixture cleanup failed");
 }
-emit({event:"complete",expected:trials * (suite === "startup" ? measuredRoutes.length : 1 + measuredRoutes.length * 2)});
+emit({event:"complete",expected:trials * (suite !== "full" ? measuredRoutes.length : 1 + measuredRoutes.length * 2)});
