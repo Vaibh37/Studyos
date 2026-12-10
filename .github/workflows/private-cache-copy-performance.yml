@@ -1,0 +1,49 @@
+name: StudyOS isolated private cache copy benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "client/src/services/copyParsedJson.js"
+      - "client/src/services/studyReadCache.js"
+      - "client/src/services/studyApiClient.js"
+      - "ops/cache-copy/**"
+      - ".github/workflows/private-cache-copy-performance.yml"
+permissions:
+  contents: read
+jobs:
+  copy-profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, mobile]
+    env:
+      STUDYOS_CACHE_COPY: isolated-local-only
+      STUDYOS_PROFILE_DEVICE: ${{ matrix.device }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ops/ci-tools/package-lock.json
+      - name: Install locked browser tooling
+        run: |
+          npm ci --prefix ops/ci-tools --no-audit --no-fund
+          ops/ci-tools/node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Compare native and JSON-tree copies
+        run: |
+          set -o pipefail
+          node ops/cache-copy/run.mjs | tee "$RUNNER_TEMP/cache-copy.log"
+      - name: Preserve numeric-only samples
+        if: always()
+        run: grep '^STUDYOS_CACHE_COPY ' "$RUNNER_TEMP/cache-copy.log" > "$RUNNER_TEMP/cache-copy.jsonl" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cache-copy-${{ matrix.device }}
+          path: ${{ runner.temp }}/cache-copy.jsonl
+          retention-days: 14

@@ -36,6 +36,7 @@ export function createStudyApiClient({
   // Cache loaders below own their freshly parsed JSON; only the cache's
   // independent reader copies leave this client.
   const reads = createStudyReadCache(cacheOptions);
+  const nativeJson = new WeakSet();
   let tokenFlight = null, generation = 0;
 
   // A hung credential operation must release the coalesced flight so a later
@@ -114,7 +115,13 @@ export function createStudyApiClient({
       const noBody = method === "HEAD" || [204, 205].includes(response.status);
       let data = null;
       if (!noBody) {
-        try { data = await response.json(); }
+        try {
+          data = await response.json();
+          // A custom/injected fetcher may return arbitrary object graphs.
+          // Only actual native JSON responses qualify for the faster copy.
+          if (data && typeof data === "object" && typeof Response === "function" &&
+              response instanceof Response && response.json === Response.prototype.json) nativeJson.add(data);
+        }
         catch (cause) {
           if (signal.aborted) throw signal.reason;
           assertSameAccount(user);
@@ -185,6 +192,22 @@ export function createStudyApiClient({
     }
   }
 
+  async function prepareOwnedRows(user, path, rows, requestedGeneration) {
+    let parsedJson = nativeJson.has(rows);
+    if (offline?.enabled(user) && requestedGeneration === generation) {
+      // Even a same-identity return may have been modified by the offline
+      // adapter. Never assume its overlay is a native JSON tree.
+      parsedJson = false;
+      rows = await offline.remember(user,path,rows).catch(() => rows);
+      assertSameAccount(user);
+    }
+    // Older backends may ignore the optional view. Keep bodies out of the
+    // analytics cache without mixing the two representations.
+    if (path === NOTE_SUMMARY_PATH) rows = rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
+      ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
+    return parsedJson ? reads.ownParsedJson(rows) : rows;
+  }
+
   function readStudyData(path, { fresh = false } = {}) {
     if (!studyPaths.has(path)) throw new Error("Unexpected study data path");
     const user = getUser();
@@ -192,16 +215,8 @@ export function createStudyApiClient({
     if (offline?.enabled(user) && !isOnline()) return offline.read(user,path);
     return reads.read(user, path, async () => {
       const requestedGeneration = generation;
-      let rows = await requestRead(path, user);
-      if (offline?.enabled(user) && requestedGeneration === generation) {
-        rows = await offline.remember(user,path,rows).catch(() => rows);
-        assertSameAccount(user);
-      }
-      // Older backends ignore the optional view parameter. Strip note bodies
-      // before caching on the analytics path even during a rolling deploy.
-      if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
-        ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
-      return rows;
+      const rows = await requestRead(path, user);
+      return prepareOwnedRows(user, path, rows, requestedGeneration);
     }, { fresh });
   }
 
@@ -246,6 +261,9 @@ export function createStudyApiClient({
             if (!Object.keys(paths).every(name => Array.isArray(result?.[name]))) {
               throw new StudyApiError("StudyOS returned incomplete " + label + " data. Please refresh and try again.", { code: "INVALID_RESPONSE" });
             }
+            if (nativeJson.has(result)) {
+              for (const name of Object.keys(paths)) nativeJson.add(result[name]);
+            }
             return result;
           } catch (error) {
             // Git-based deployment may publish the frontend first. Never
@@ -260,14 +278,8 @@ export function createStudyApiClient({
     const entries = await Promise.all(Object.entries(paths).map(async ([key, path]) =>
       [key, await reads.read(user,path,async () => {
         const requestedGeneration=generation;
-        let rows = await load(key);
-        if (offline?.enabled(user) && requestedGeneration === generation) {
-          rows = await offline.remember(user,path,rows).catch(()=>rows);
-          assertSameAccount(user);
-        }
-        if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
-          ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
-        return rows;
+        const rows = await load(key);
+        return prepareOwnedRows(user, path, rows, requestedGeneration);
       },{fresh})]));
     assertSameAccount(user);
     return Object.fromEntries(entries);

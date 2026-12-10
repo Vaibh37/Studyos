@@ -1,6 +1,8 @@
+import { copyParsedJson } from "./copyParsedJson.js";
+
 // A short-lived, in-memory cache for private study lists only. A scope is the
 // actual Firebase User instance, never a token string or a global user ID.
-export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic = () => performance.now() } = {}) {
+export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic = () => performance.now(), copyJson = copyParsedJson } = {}) {
   const values = new Map();
   const flights = new Map();
   let scope = null;
@@ -8,8 +10,15 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic =
   let scopeEpoch = 0;
   let writes = 0;
 
+  const jsonOwned = new WeakSet();
+  // Loaders may mark only a freshly parsed, unmodified JSON tree they own.
+  // Offline values and arbitrary injected loaders retain native cloning.
+  function ownParsedJson(value) {
+    if (Array.isArray(value)) jsonOwned.add(value);
+    return value;
+  }
   const copy = value => typeof structuredClone === "function"
-    ? structuredClone(value)
+    ? (jsonOwned.has(value) ? copyJson(value) : structuredClone(value))
     : JSON.parse(JSON.stringify(value));
 
   function invalidate() {
@@ -72,5 +81,5 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic =
     };
   }
 
-  return { read, setScope, invalidate, beginWrite };
+  return { read, setScope, invalidate, beginWrite, ownParsedJson };
 }

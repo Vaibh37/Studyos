@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createStudyApiClient } from "../src/services/studyApiClient.js";
+import { copyParsedJson } from "../src/services/copyParsedJson.js";
 
 const tasks = "/api/tasks";
 const response = (value, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => value });
 const deferred = () => { let resolve, reject; const promise = new Promise((res, rej) => { resolve = res; reject = rej; }); return { resolve, reject, promise }; };
 const account = (token) => ({ uid: token, getIdToken: async () => token });
-function fixture({ fetcher, now, user = account("alice"), isOnline = () => true } = {}) {
+function fixture({ fetcher, now, user = account("alice"), isOnline = () => true, cacheOptions, offline } = {}) {
   let current = user, calls = [];
   const client = createStudyApiClient({
     apiUrl: "https://example.invalid", getUser: () => current, getAppCheckToken: async () => "app-check",
@@ -14,7 +15,7 @@ function fixture({ fetcher, now, user = account("alice"), isOnline = () => true 
       calls.push({ path: url.split(".invalid")[1], ...options });
       return fetcher ? fetcher(url, options, calls.length) : response([{ id: calls.length }]);
     },
-    isOnline, sleep: async () => {}, cacheOptions: { ttl: 20_000, now },
+    isOnline, offline, sleep: async () => {}, cacheOptions: { ttl: 20_000, now, ...cacheOptions },
   });
   return { ...client, calls, changeUser: user => { current = user; client.setStudyDataScope(user); } };
 }
@@ -34,11 +35,10 @@ test("duplicate study reads share one request, cache results, clone values and i
 test("cold and coalesced private reads clone only once per consumer, without sharing nested values", async () => {
   // Use the real Response JSON parser: the cache owns each newly parsed value.
   const payload = [{ _id: "private", content: "Lecture notes", subjectId: { _id: "math", name: "Math" } }];
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(payload)) });
-  const originalClone = globalThis.structuredClone;
   let clones = 0;
-  globalThis.structuredClone = value => { clones++; return originalClone(value); };
-  try {
+  const f = fixture({ fetcher: () => new Response(JSON.stringify(payload)),
+    cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
+  {
     const path = "/api/notes";
     const cold = await f.readStudyData(path);
     assert.equal(clones, 1, "The cold response itself is the private canonical cache value");
@@ -59,7 +59,7 @@ test("cold and coalesced private reads clone only once per consumer, without sha
     pair[1][0].content = "peer change";
     assert.deepEqual(await f.readStudyData(path), payload);
     assert.equal(clones, 5);
-  } finally { globalThis.structuredClone = originalClone; }
+  }
 });
 
 test("JSON clone fallback still isolates nested cached responses and coalesced consumers", async () => {
@@ -239,11 +239,10 @@ test("cold Dashboard uses one authenticated request and populates all three exis
 
 test("cold bundled Dashboard clones each returned list once per caller", async () => {
   const expected = bundle("cold");
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(expected)) });
-  const originalClone = globalThis.structuredClone;
   let clones = 0;
-  globalThis.structuredClone = value => { clones++; return originalClone(value); };
-  try {
+  const f = fixture({ fetcher: () => new Response(JSON.stringify(expected)),
+    cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
+  {
     const first = await f.readDashboardData();
     assert.deepEqual(first, expected);
     assert.equal(clones, 3, "One independent copy of each list, not two");
@@ -252,7 +251,7 @@ test("cold bundled Dashboard clones each returned list once per caller", async (
     assert.deepEqual(second, expected);
     assert.equal(clones, 6);
     assert.equal(f.calls.length, 1);
-  } finally { globalThis.structuredClone = originalClone; }
+  }
 });
 
 test("Dashboard reuses warm resources and requests only the remaining cold list when possible", async () => {
@@ -501,4 +500,64 @@ test("overview reads invalidate on mutation and respect opt-in offline snapshots
   });
   assert.deepEqual(await local.readOverviewData(), data);
   assert.equal(requests, 0);
+});
+
+
+test("native JSON cache copies preserve special keys, nested isolation and exact numeric values", async () => {
+  const body = '[{"_id":"fixture","__proto__":{"owned":true},"constructor":{"x":2},"negativeZero":-0,"overflow":1e400,"nested":[null,{"name":"keep"}]}]';
+  const expected = JSON.parse(body);
+  const f = fixture({ fetcher: () => new Response(body) });
+  const [first, second] = await Promise.all([f.readStudyData(tasks), f.readStudyData(tasks)]);
+  assert.deepEqual(first, structuredClone(expected));
+  assert.deepEqual(second, expected);
+  assert.equal(Object.getPrototypeOf(first[0]), Object.prototype);
+  assert.equal(Object.hasOwn(first[0], "__proto__"), true);
+  assert.equal(({}).owned, undefined);
+  first[0].__proto__.owned = false;
+  first[0].nested[1].name = "changed";
+  assert.deepEqual(await f.readStudyData(tasks), expected);
+  assert.deepEqual(second, expected);
+  assert(Object.is(second[0].negativeZero, -0));
+  assert.equal(second[0].overflow, Infinity);
+});
+
+test("offline overlays and injected non-JSON data retain full structured-clone behavior", async () => {
+  const shared = { x: 1 };
+  const row = { _id: "fixture", left: shared, right: shared, date: new Date(0) };
+  row.self = row;
+  const copyJson = () => { throw Error("Unexpected JSON copy of non-JSON graph"); };
+  const custom = fixture({ fetcher: () => response([row]), cacheOptions: { copyJson } });
+  const a = await custom.readStudyData(tasks);
+  assert.equal(a[0].self, a[0]);
+  assert.equal(a[0].left, a[0].right);
+  assert(a[0].date instanceof Date);
+  a[0].left.x = 5;
+  assert.equal((await custom.readStudyData(tasks))[0].left.x, 1);
+  const offline = fixture({ fetcher: () => new Response('[{"_id":"offline"}]'), cacheOptions: { copyJson },
+    offline: { enabled: () => true, remember: async (_user, _path, rows) => {
+      // The same object identity can acquire richer offline state.
+      rows[0].date = new Date(0);
+      rows[0].self = rows[0];
+      return rows;
+    } } });
+  const b = await offline.readStudyData(tasks);
+  assert(b[0].date instanceof Date);
+  assert.equal(b[0].self, b[0]);
+});
+
+test("native overview note metadata is independently copied without leaking note bodies", async () => {
+  const data = overview("alice");
+  data.notes[0].content = "Never retain this on the metadata path";
+  let clones = 0;
+  const f = fixture({ fetcher: () => new Response(JSON.stringify(data)),
+    cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
+  const first = await f.readOverviewData();
+  assert.equal(clones, 4);
+  assert.equal(first.notes[0].content, undefined);
+  first.notes[0].subjectName = "changed";
+  const second = await f.readNoteSummaries();
+  assert.equal(clones, 5);
+  assert.equal(second[0].subjectName, "");
+  assert.equal(second[0].content, undefined);
+  assert.equal(f.calls.length, 1);
 });
