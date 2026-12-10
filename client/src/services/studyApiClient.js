@@ -210,12 +210,24 @@ export function createStudyApiClient({
   // Cache individual resources, not an additional copy of the entire
   // dashboard. Cache hits and existing in-flight list reads are still reused.
   // On a cold dashboard, all three loaders join a single authenticated GET.
-  async function readDashboardData({ fresh = false } = {}) {
+  function readDashboardData(options) {
+    return readBundleData({
+      tasks: "/api/tasks", sessions: "/api/study-sessions", events: "/api/events",
+    }, "/api/dashboard", "dashboard", options);
+  }
+
+  // Only a fully cold overview uses the bundle. Partial cache hits do not
+  // force the server to retrieve warm or already in-flight resources again.
+  function readOverviewData(options) {
+    return readBundleData({
+      tasks: "/api/tasks", subjects: "/api/subjects",
+      sessions: "/api/study-sessions", notes: NOTE_SUMMARY_PATH,
+    }, "/api/dashboard/overview", "study overview", options, true);
+  }
+
+  async function readBundleData(paths, endpoint, label, { fresh = false } = {}, fullOnly = false) {
     const user = getUser();
     setStudyDataScope(user);
-    const paths = {
-      tasks: "/api/tasks", sessions: "/api/study-sessions", events: "/api/events",
-    };
     if (offline?.enabled(user) && !isOnline()) {
       return Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([key,path]) =>
         [key,await readStudyData(path,{fresh})])));
@@ -226,19 +238,20 @@ export function createStudyApiClient({
       missing.add(key);
       if (!flight) {
         flight = Promise.resolve().then(async () => {
-          if (missing.size === 1) return { [key]: await requestRead(paths[key], user) };
+          const readMissing = async () => Object.fromEntries(await Promise.all([...missing].map(async name =>
+            [name, await requestRead(paths[name], user)])));
+          if (missing.size === 1 || (fullOnly && missing.size !== Object.keys(paths).length)) return readMissing();
           try {
-            const result = await requestRead("/api/dashboard", user);
+            const result = await requestRead(endpoint, user);
             if (!Object.keys(paths).every(name => Array.isArray(result?.[name]))) {
-              throw new StudyApiError("StudyOS returned incomplete dashboard data. Please refresh and try again.", { code: "INVALID_RESPONSE" });
+              throw new StudyApiError("StudyOS returned incomplete " + label + " data. Please refresh and try again.", { code: "INVALID_RESPONSE" });
             }
             return result;
           } catch (error) {
             // Git-based deployment may publish the frontend first. Never
             // fall back on forbidden, revoked, rate-limited or malformed reads.
             if (error.status !== 404) throw error;
-            return Object.fromEntries(await Promise.all([...missing].map(async name =>
-              [name, await requestRead(paths[name], user)])));
+            return readMissing();
           }
         });
       }
@@ -247,10 +260,13 @@ export function createStudyApiClient({
     const entries = await Promise.all(Object.entries(paths).map(async ([key, path]) =>
       [key, await reads.read(user,path,async () => {
         const requestedGeneration=generation;
-        const rows=await load(key);
-        if (offline?.enabled(user) && requestedGeneration===generation) {
-          return offline.remember(user,path,rows).catch(()=>rows);
+        let rows = await load(key);
+        if (offline?.enabled(user) && requestedGeneration === generation) {
+          rows = await offline.remember(user,path,rows).catch(()=>rows);
+          assertSameAccount(user);
         }
+        if (path === NOTE_SUMMARY_PATH) return rows.map(({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }) =>
+          ({ _id, subjectId, subjectName, pinned, createdAt, updatedAt }));
         return rows;
       },{fresh})]));
     assertSameAccount(user);
@@ -296,5 +312,5 @@ export function createStudyApiClient({
     return result;
   }
 
-  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
+  return { apiRequest, readStudyData, readNoteSummaries, readDashboardData, readOverviewData, readStudyDataCounts, clearAccountStudyData, setStudyDataScope, invalidateStudyData };
 }

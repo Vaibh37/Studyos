@@ -405,3 +405,100 @@ test("Settings discards counts and does not fall back across an account change",
     ]);
   }
 });
+
+const overviewPaths = { tasks: "/api/tasks", subjects: "/api/subjects",
+  sessions: "/api/study-sessions", notes: "/api/notes?view=summary" };
+const overviewPath = "/api/dashboard/overview";
+const overview = marker => ({
+  tasks: [{ id: marker + "-task" }], subjects: [{ id: marker + "-subject" }],
+  sessions: [{ id: marker + "-session" }], notes: [{
+    _id: marker + "-note", subjectId: null, subjectName: "", pinned: false,
+    createdAt: "2026-12-01", updatedAt: "2026-12-01"
+  }]
+});
+test("cold analytics pages make one authenticated request instead of four, with identical results", async t => {
+  const data = overview("alice");
+  const get = path => path === overviewPath ? data :
+    data[Object.keys(overviewPaths).find(key => overviewPaths[key] === path)];
+  const make = () => fixture({ fetcher: url => response(get(url.split(".invalid")[1])) });
+  const baseline = make(), candidate = make();
+  const old = Object.fromEntries(await Promise.all(Object.entries(overviewPaths).map(async ([key,path]) =>
+    [key, await baseline.readStudyData(path)])));
+  const next = await candidate.readOverviewData();
+  assert.deepEqual(next, old);
+  assert.deepEqual(next, data);
+  assert.equal(baseline.calls.length, 4);
+  assert.deepEqual(candidate.calls.map(call => call.path), [overviewPath]);
+  assert.equal(candidate.calls[0].headers.Authorization, "Bearer alice");
+  assert.equal(candidate.calls[0].headers["X-Firebase-AppCheck"], "app-check");
+  assert.equal(candidate.calls[0].cache, "no-store");
+  next.tasks[0].id = "changed";
+  assert.deepEqual(await candidate.readOverviewData(), data);
+  assert.equal(candidate.calls.length, 1);
+  await candidate.readOverviewData({ fresh: true });
+  assert.equal(candidate.calls.length, 2);
+  t.diagnostic("Cold analytics private-data HTTP requests: 4 -> 1 (75% reduction; mocked transport, not elapsed time)");
+});
+test("partial overview reads only missing resources, not the complete bundle", async () => {
+  const data = overview("alice");
+  const f = fixture({ fetcher: url => response(data[Object.keys(overviewPaths).find(key => overviewPaths[key] === url.split(".invalid")[1])]) });
+  await f.readStudyData(tasks);
+  await f.readStudyData("/api/subjects");
+  assert.deepEqual(await f.readOverviewData(), data);
+  assert.deepEqual(f.calls.map(call => call.path).sort(), Object.values(overviewPaths).sort());
+});
+test("overview fallback on 404 only; malformed and denied results never enter the cache", async () => {
+  const data = overview("alice");
+  const fallback = fixture({ fetcher: url => {
+    const path = url.split(".invalid")[1];
+    return path === overviewPath ? response({},404) :
+      response(data[Object.keys(overviewPaths).find(key => overviewPaths[key] === path)]);
+  } });
+  assert.deepEqual(await fallback.readOverviewData(), data);
+  assert.equal(fallback.calls.length, 5);
+  for (const status of [401, 403, 429, 500]) {
+    const f = fixture({ fetcher: () => response({message:"Denied"},status) });
+    await assert.rejects(f.readOverviewData(), /Denied/);
+    assert.equal(f.calls.length, 1);
+  }
+  const f = fixture({ fetcher: () => response({tasks:[]}) });
+  await assert.rejects(f.readOverviewData(), /incomplete study overview data/);
+  await assert.rejects(f.readOverviewData(), /incomplete study overview data/);
+  assert.equal(f.calls.length, 2);
+});
+test("overview excludes note bodies and isolates editor caches and account changes", async () => {
+  const data = overview("alice");
+  const fullNote = {...data.notes[0], title:"private title", content:"private body"};
+  const f = fixture({ fetcher: url => response(url.endsWith(overviewPath) ? {...data, notes:[fullNote]} : [fullNote]) });
+  assert.deepEqual(await f.readOverviewData(), data);
+  assert.deepEqual(await f.readStudyData("/api/notes"), [fullNote]);
+  assert.equal(f.calls.length, 2);
+  const old = deferred(), started = deferred();
+  const switcher = fixture({fetcher: (_url,_opts,n) => {
+    if (n === 1) { started.resolve(); return old.promise; }
+    return response(overview("bob"));
+  }});
+  const first = switcher.readOverviewData(), rejected = assert.rejects(first, /sign-in changed/);
+  await started.promise;
+  switcher.changeUser(account("bob"));
+  assert.deepEqual(await switcher.readOverviewData(), overview("bob"));
+  old.resolve(response(data)); await rejected;
+  assert.deepEqual(await switcher.readOverviewData(), overview("bob"));
+});
+test("overview reads invalidate on mutation and respect opt-in offline snapshots", async () => {
+  const data = overview("alice");
+  const f = fixture({ fetcher: (_url,opts,n) => opts.method === "PATCH" ? response({id:"saved"}) : response(overview(n === 1 ? "old" : "new")) });
+  await f.readOverviewData();
+  await f.apiRequest(tasks + "/1", {method:"PATCH",body:"{}"});
+  assert.deepEqual(await f.readOverviewData(), overview("new"));
+  assert.equal(f.calls.length, 3);
+  let requests = 0;
+  const user = account("alice");
+  const local = createStudyApiClient({
+    apiUrl:"https://example.invalid", getUser:()=>user, getAppCheckToken:async()=>null,
+    isOnline:()=>false, fetcher:async()=>{requests++;throw Error("unexpected network")},
+    offline:{ enabled:()=>true, read:async(_user,path)=>data[Object.keys(overviewPaths).find(key=>overviewPaths[key]===path)] }
+  });
+  assert.deepEqual(await local.readOverviewData(), data);
+  assert.equal(requests, 0);
+});
