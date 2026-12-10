@@ -34,7 +34,6 @@ import { createLocalId, localDb } from "../services/localDb";
 import { useAuth } from "../context/AuthContext";
 import { buildNoteLibrary, createNoteTileDateLabeler, idOf, updatedNoteLabel, words } from "../services/noteLibrary";
 import StudySelect from "../components/StudySelect";
-import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
 import "../styles/mobile/native-notes.css";
 

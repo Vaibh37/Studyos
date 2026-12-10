@@ -112,14 +112,32 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
       await page.setViewportSize({ width: 390, height: 460 });
       await page.waitForFunction(() => {
         const dock = document.querySelector(".n3-mobile-editor-dock");
-        return dock && Math.abs(dock.getBoundingClientRect().bottom - visualViewport.height) <= 2;
-      });
+        const layer = document.querySelector(".n3-editor-layer.is-open");
+        const viewport = window.visualViewport;
+        if (!dock || !layer || !viewport) return false;
+        const bounds = layer.getBoundingClientRect();
+        return Math.abs(bounds.height - viewport.height) <= 2 &&
+          Math.abs(dock.getBoundingClientRect().bottom - bounds.bottom) <= 2;
+      }, null, { polling: 100 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.setViewportSize(original);
       await button("More note actions").click();
       await button("Save note").waitFor();
-    }
-    await button("Save note").click();
+      if (await button("Save note").isEnabled()) await button("Save note").click();
+      await page.waitForFunction(async () => {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open("studyos_guest_db");
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          return await new Promise(resolve => {
+            const request = db.transaction("notes").objectStore("notes").getAll();
+            request.onsuccess = () => resolve(request.result.some(note => note.content === "Gradient descent updates parameters in the direction of decreasing loss."));
+          });
+        } finally { db.close(); }
+      }, null, { polling: 100 });
+    } else await button("Save note").click();
     await page.clock.fastForward(65_000);
     await page.waitForFunction(async()=>{
       const db=await new Promise(res=>{const r=indexedDB.open("studyos_guest_db");r.onsuccess=()=>res(r.result);});
