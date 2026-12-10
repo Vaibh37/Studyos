@@ -586,7 +586,23 @@ async function privacyJourney() {
   await page.getByRole("link", { name: "Return to StudyOS" }).click();
   await page.waitForURL(WEB + "/");
   await context.close();
-  console.log("PASS mobile privacy controls, preference persistence and page-not-found recovery");
+  const privateVisit = await newPage(true);
+  try {
+    await privateVisit.context.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      localStorage.setItem("studyos_optional_analytics_v1", "allow");
+    });
+    await go(privateVisit.page, "/app/tasks", "Tasks");
+    assert.equal(await privateVisit.page.locator("script[data-sdkn]").count(), 0,
+      "Public analytics must not load on a private route even with consent");
+    const assets = await privateVisit.page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
+    assert(!assets.some(url => /\/assets\/OptionalAnalytics-[^/]+\.js(?:\?|$)/.test(url)),
+      "Workspace must not request the public analytics controller");
+    await go(privateVisit.page, "/privacy", "Privacy Policy");
+    await privateVisit.page.locator("script[data-sdkn]").waitFor({ state: "attached" });
+  } finally { await privateVisit.context.close(); }
+  console.log("PASS mobile privacy controls, preference persistence, public-only analytics loading and page-not-found recovery");
 }
 
 async function flashcardClockJourney() {

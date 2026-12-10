@@ -67,3 +67,30 @@ default to general cloning (explicit opt-in only for known JSON fixtures).
 Offline adapter results remain excluded even for same-identity overlays.
 The cache itself retains its weak ownership marker, isolation and expiry.
 Re-run the exact benchmark and full release checks.
+
+
+## Ownership simplification and cold-route bundle blocker
+
+Run 48610016922 reproduced the exact helper's improvements. Large synthetic
+copy medians in milliseconds:
+
+| Fixture | Desktop Chromium before/after | Mobile Chromium before/after |
+| --- | ---: | ---: |
+| 10,000 tasks | 17.96 / 4.20 | 41.50 / 10.38 |
+| 10,000 sessions | 14.50 / 3.20 | 33.84 / 7.50 |
+| 1,000 full notes | 7.30 / 0.26 | 22.46 / 0.60 |
+
+https://github.com/Vaibh37/Studyos/actions/runs/48610016922
+
+The required Notes bundle still measured 210.2 KiB against the unchanged
+210 KiB budget. The next candidate isolates the previously eager public-only
+analytics controller, sharing the same route allowlist with the existing
+fail-closed event filter. Its local code chunk loads only on allowed public
+routes; the SDK still requires explicit browser consent and honors GPC,
+revocation, origin/path filtering and URL stripping. Private routes never
+mount the controller even when consent exists. Public routes now have one
+additional lazy local controller chunk, an explicit trade-off. Preserve the
+existing privacy tests and add a real direct workspace visit with consent,
+followed by a public visit, plus a static manifest guard. The offline shell
+still precaches generated public assets as before. Re-run all release
+checks; no performance budget change.
