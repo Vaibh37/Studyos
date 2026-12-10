@@ -881,10 +881,12 @@ export default function Notes() {
     const layer = editorLayerRef.current;
     const viewport = window.visualViewport;
     const update = () => {
-      layer.style.setProperty("--n3-viewport-height", `${viewport?.height ?? window.innerHeight}px`);
+      // Let CSS follow ordinary layout resizes immediately; use visual
+      // viewport dimensions only for occlusion/panning within that layout.
+      layer.style.setProperty("--n3-viewport-height", viewport && viewport.height < window.innerHeight - 1 ? `${viewport.height}px` : "100dvh");
       layer.style.setProperty("--n3-viewport-top", `${viewport?.offsetTop ?? 0}px`);
       layer.style.setProperty("--n3-viewport-left", `${viewport?.offsetLeft ?? 0}px`);
-      layer.style.setProperty("--n3-viewport-width", `${viewport?.width ?? window.innerWidth}px`);
+      layer.style.setProperty("--n3-viewport-width", viewport && viewport.width < window.innerWidth - 1 ? `${viewport.width}px` : "100%");
       layer.style.setProperty("--n3-dock-inset", viewport && window.innerHeight - viewport.height > 100 ? "0px" : "env(safe-area-inset-bottom, 0px)");
     };
     update();

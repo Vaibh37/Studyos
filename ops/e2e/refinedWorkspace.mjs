@@ -109,18 +109,46 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
       await button("Text formatting options").click();
       assert.equal(await button("Bold (Ctrl+B)").isVisible(), false);
       const original = page.viewportSize();
-      await page.setViewportSize({ width: 390, height: 460 });
-      await page.waitForFunction(() => {
-        const dock = document.querySelector(".n3-mobile-editor-dock");
-        const layer = document.querySelector(".n3-editor-layer.is-open");
-        const viewport = window.visualViewport;
-        if (!dock || !layer || !viewport) return false;
-        const bounds = layer.getBoundingClientRect();
-        return Math.abs(bounds.height - viewport.height) <= 2 &&
-          Math.abs(dock.getBoundingClientRect().bottom - bounds.bottom) <= 2;
-      }, null, { polling: 100 });
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await page.setViewportSize(original);
+      const assertDock = async viewportSize => {
+        await page.setViewportSize(viewportSize);
+        // Allow the mocked clock and resize listeners to process a frame.
+        await page.clock.runFor(100);
+        try {
+          await page.waitForFunction(() => {
+            const dock = document.querySelector(".n3-mobile-editor-dock");
+            const layer = document.querySelector(".n3-editor-layer.is-open");
+            const documentScroll = document.querySelector(".n3-editor-scroll");
+            const viewport = window.visualViewport;
+            if (!dock || !layer || !documentScroll || !viewport) return false;
+            const bounds = layer.getBoundingClientRect();
+            const toolbar = dock.getBoundingClientRect();
+            return Math.abs(bounds.height - viewport.height) <= 2 &&
+              Math.abs(bounds.top - viewport.offsetTop) <= 2 &&
+              Math.abs(toolbar.bottom - bounds.bottom) <= 2 &&
+              documentScroll.getBoundingClientRect().bottom <= toolbar.top + 2;
+          }, null, { polling: 100, timeout: 5000 });
+        } catch (error) {
+          // Synthetic geometry only; do not log note content or user data.
+          console.error("Mobile note viewport geometry", await page.evaluate(() => {
+            const box = selector => {
+              const el = document.querySelector(selector);
+              if (!el) return null;
+              const { top, bottom, height, width } = el.getBoundingClientRect();
+              const css = getComputedStyle(el);
+              return { top, bottom, height, width, scrollTop: el.scrollTop, display: css.display, overflow: css.overflow, grid: css.gridTemplateRows };
+            };
+            return { viewport: { height: visualViewport?.height, top: visualViewport?.offsetTop, width: visualViewport?.width, scale: visualViewport?.scale }, innerHeight, innerWidth,
+              layer: box(".n3-editor-layer.is-open"), editor: box(".n3-editor"), body: box(".n3-editor-scroll"), dock: box(".n3-mobile-editor-dock") };
+          }));
+          throw error;
+        }
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      };
+      // Height-only changes model a soft keyboard; also exercise a narrower
+      // device and restoring the original full viewport.
+      await assertDock({ ...original, height: 460 });
+      await assertDock({ width: 390, height: 460 });
+      await assertDock(original);
       await button("More note actions").click();
       await button("Save note").waitFor();
       if (await button("Save note").isEnabled()) await button("Save note").click();

@@ -124,8 +124,8 @@
     top: var(--n3-viewport-top, 0px);
     left: var(--n3-viewport-left, 0px);
     width: var(--n3-viewport-width, 100%);
-    height: var(--n3-viewport-height, 100dvh) !important;
-    overflow: hidden !important;
+    height: min(100dvh, var(--n3-viewport-height, 100dvh)) !important;
+    overflow: clip !important;
     z-index: 120;
     background: var(--color-bg);
   }
@@ -133,15 +133,19 @@
     display: grid;
     position: absolute !important;
     inset: 0 !important;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    width: 100%;
-    height: 100% !important;
+    grid-template: "header" auto "document" minmax(0, 1fr) "dock" auto / minmax(0, 1fr);
+    width: auto;
+    height: auto !important;
     min-height: 0;
     max-height: none !important;
-    overflow: hidden !important;
+    margin: 0;
+    padding: 0;
+    overflow: clip !important;
     background: var(--color-bg);
   }
+  #root .n3-clean :is(.n3-sheet-handle, .n3-editor-backdrop) { display: none !important; }
   #root .n3-clean .n3-editor-bar {
+    grid-area: header;
     position: relative;
     inset: auto;
     flex: 0 0 auto;
@@ -204,8 +208,9 @@
   #root .n3-clean .n3-mobile-subject .study-select-trigger { min-height: 44px !important; }
 
   #root .n3-clean .n3-editor-scroll {
+    grid-area: document;
     min-height: 0;
-    height: 100% !important;
+    height: auto !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
     overscroll-behavior: contain;
@@ -231,6 +236,7 @@
   #root .n3-clean .n3-editor-paper .nr-markdown-source { font-size: 16px !important; resize: none; }
   #root .n3-clean .nr-document { font-size: 16px !important; line-height: 1.65; }
   .n3-mobile-editor-dock {
+    grid-area: dock;
     position: relative;
     flex: 0 0 auto;
     padding: 4px 8px calc(4px + var(--n3-dock-inset, env(safe-area-inset-bottom, 0px)));
