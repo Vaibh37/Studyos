@@ -1840,6 +1840,10 @@ async function journeys(part = "all") {
   console.log("PASS group live-sharing clock advances and clears on finish");
   const composer = page => page.getByRole("textbox", { name: "Message " + group });
   async function openBundledChat(page) {
+    // The Groups page loads its own membership list independently of the
+    // Open chat link. Finish that legitimate read before measuring Chat
+    // entry, rather than attributing delayed auth/token work to Chat.
+    await visible(page.locator(".v2g-member-list").getByText("You", { exact: true }));
     const reads = [];
     const messagesPath = "/api/groups/" + created._id + "/messages";
     const membersPath = "/api/groups/" + created._id + "/members";

@@ -48,3 +48,41 @@ no production Atlas/Firebase/network timings or browser workload. Existing
 auth/authorization and CI checks remain untouched. Do not claim an
 application speedup or adopt lean reads or new indexes from this profile
 without a focused parity test and a controlled candidate benchmark.
+
+
+## Initial measured baseline
+
+Run 48604711531, tested merge 4a2abb01, Node 24.22.3, MongoDB
+7.0.50, Mongoose 9.13.1, four logical CPUs; 21 query/size combinations
+completed. Seven alternating hydrated/lean samples per cell. Evidence:
+https://github.com/Vaibh37/Studyos/actions/runs/48604711531
+
+Large fixture median total read plus serialization:
+
+| Shape | Hydrated ms | Lean diagnostic ms | Different rows |
+| --- | ---: | ---: | ---: |
+| Tasks list | 221.171 | 127.296 | 500 / 10,000 |
+| Sessions list | 209.356 | 124.324 | 500 / 10,000 |
+| Events list | 29.300 | 21.691 | 100 / 2,000 |
+| Subjects list | 1.099 | 0.817 | 3 / 50 |
+| Notes summary | 14.890 | 8.660 | 50 / 1,000 |
+| Notes full | 40.796 | 33.951 | 50 / 1,000 |
+| Settings task counts | 61.174 | 17.552 | count output equal |
+
+All seven shapes used the existing indexes without a blocking sort; the
+Settings task-input query was covered (zero documents examined, 10,000
+index keys for the large fixture). Direct lean substitution changes list
+response semantics; even the equal Settings result does not establish
+parity for legacy non-BSON-date or non-boolean values. Investigate a
+selective-hydration counts path with explicit legacy parity checks.
+The full notes response measured 4,950,086 uncompressed JSON bytes;
+task and session histories together exceeded 7.5 MB. These synthetic
+figures are not actual user traffic or production response timings.
+
+The mandatory authenticated-social journey on this measurement-only PR
+caught an additional members GET ahead of the bundled chat history GET.
+The Groups page legitimately loads members independently of the Open chat
+link. Wait for its own roster to render before attaching the chat-entry
+request recorder; retain the exact one-request assertion and actual
+receipt payload checks. Re-run the full browser suite; this is a test
+boundary correction, not a claimed application request-count improvement.
