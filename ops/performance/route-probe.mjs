@@ -15,6 +15,8 @@ assert.equal(process.argv.length, 2, "No target URL or command-line arguments ac
 assert.equal(process.versions.node.split(".")[0], "24", "Use the locked Node 24 environment");
 const profile = process.env.STUDYOS_PROFILE_DEVICE || "desktop";
 assert(["desktop", "mobile"].includes(profile));
+const suite = process.env.STUDYOS_PROFILE_SUITE || "full";
+assert(["full", "startup"].includes(suite));
 const trials = Number(process.env.STUDYOS_PROFILE_TRIALS || 3);
 assert(Number.isInteger(trials) && trials >= 3 && trials <= 10);
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -30,6 +32,8 @@ const routes = [
   ["study-rooms", "Study Rooms"], ["groups", "Study Groups"], ["chats", "Chats"],
   ["settings", "Settings"]
 ];
+const measuredRoutes = suite === "startup"
+  ? routes.filter(([route]) => ["dashboard", "subjects", "progress"].includes(route)) : routes;
 let browser;
 const emit = value => console.log("STUDYOS_PROFILE " + JSON.stringify(value));
 const round = n => typeof n === "number" && Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
@@ -136,6 +140,7 @@ async function seedAccount() {
     const data = await json(API, path, body, user.idToken);
     assert.equal(data.userId, user.localId);
   }
+  if (suite === "startup") await create("/api/subjects", { name: "Synthetic subject", color: "#6366f1" });
   for (let i=0; i<12; i++) await create("/api/tasks", { title: "Synthetic task " + i, priority: "medium" });
   for (let i=0; i<4; i++) await create("/api/notes", { title: "Synthetic note " + i, content: "Study material. ".repeat(96) });
   for (let i=0; i<2; i++) await create("/api/events", { title: "Synthetic event " + i, date: "2027-01-15", type: "study" });
@@ -157,7 +162,39 @@ async function probe(mode, route, heading, trial, state) {
   const page = await context.newPage();
   const session = await context.newCDPSession(page);
   let apiStarted = 0, apiFinished = 0, apiFailed = 0, apiRejected = 0, socketHttpStarted = 0, socketConnections = 0, outside = 0, pageErrors = 0;
-  const finished = [], bodySizes = [];
+  const finished = [], bodySizes = [], bundleTimings = [];
+  if (suite === "startup") {
+    // Record the first animation-frame observation of real fixture content
+    // in the browser; do not include Playwright locator polling/IPC delay.
+    // This is a DOM readiness boundary, not a paint or LCP measurement.
+    await page.addInitScript(route => {
+      if (location.pathname !== "/app/" + route) return;
+      window.__studyosContentReady = null;
+      const visible = el => Boolean(el?.getClientRects().length);
+      const check = () => {
+        const main = document.querySelector("#workspace-main");
+        if (main && ![...main.querySelectorAll('.ws-skeleton,[aria-busy="true"]')].some(visible)) {
+          let marker;
+          if (route === "dashboard") {
+            marker = [...main.querySelectorAll('.ds-clean[aria-busy="false"] .ds-list strong')]
+              .find(el => el.textContent.startsWith("Synthetic task "));
+          } else if (route === "subjects") {
+            marker = [...main.querySelectorAll(".sl-name-copy strong")]
+              .find(el => el.textContent.trim() === "Synthetic subject");
+          } else if (route === "progress") {
+            const panel = [...main.querySelectorAll(".sp-summary-panel")]
+              .find(el => el.querySelector("h2")?.textContent.trim() === "Notes");
+            marker = [...(panel?.querySelectorAll(".sp-metric") || [])]
+              .find(el => el.querySelector(".sp-metric-label")?.textContent.trim() === "Total" &&
+                el.querySelector("strong")?.textContent.trim() === "4");
+          }
+          if (visible(marker)) { window.__studyosContentReady = performance.now(); return; }
+        }
+        requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    }, route);
+  }
   const isApi = request => { const u = new URL(request.url()); return u.origin === API && u.pathname.startsWith('/api/'); };
   page.on("request", request => {
     const url = new URL(request.url());
@@ -172,6 +209,12 @@ async function probe(mode, route, heading, trial, state) {
     apiFinished++;
     const timing = request.timing();
     if (timing.responseEnd >= 0) finished.push(timing.responseEnd);
+    if (suite === "startup") {
+      const endpoint = route === "dashboard" ? "/api/dashboard" : "/api/dashboard/overview";
+      if (new URL(request.url()).pathname === endpoint && request.method() === "GET") {
+        bundleTimings.push({start: timing.startTime, elapsed: timing.responseEnd});
+      }
+    }
     bodySizes.push(request.sizes().then(s => s.responseBodySize).catch(() => null));
   });
   page.on("pageerror", () => pageErrors++);
@@ -183,7 +226,9 @@ async function probe(mode, route, heading, trial, state) {
     const path = route === "landing" ? "/" : "/app/" + route;
     const response = await page.goto(WEB + path, { waitUntil: "domcontentloaded", timeout: 30_000 });
     assert(response?.ok(), "Navigation failed");
-    if (route === "landing") {
+    if (suite === "startup") {
+      await page.waitForFunction(() => Number.isFinite(window.__studyosContentReady), null, { timeout: 30_000 });
+    } else if (route === "landing") {
       await page.getByRole("heading", { name: "Your study workspace.", exact: true }).waitFor({ state: "visible" });
     } else {
       const main = page.locator("#workspace-main");
@@ -207,7 +252,9 @@ async function probe(mode, route, heading, trial, state) {
       const resources = performance.getEntriesByType("resource");
       const js = resources.filter(r => new URL(r.name).origin === location.origin && /\.js$/.test(new URL(r.name).pathname));
       return {
-        routeObservedMs: performance.now(), htmlTtfbMs: nav?.responseStart ?? null,
+        routeObservedMs: performance.now(),
+        routeReadyMs: window.__studyosContentReady ?? null,
+        timeOrigin: performance.timeOrigin, htmlTtfbMs: nav?.responseStart ?? null,
         firstContentfulPaintMs: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
         jsRequests: js.length, jsEncodedBytes: js.reduce((n,r) => n+r.encodedBodySize, 0),
         resourceEntries: resources.length, domElements: document.getElementsByTagName("*").length,
@@ -223,8 +270,19 @@ async function probe(mode, route, heading, trial, state) {
     const sizes = await Promise.all(bodySizes);
     assert.equal(apiRejected, 0, "Isolated API rejected a request");
     assert.equal(pageErrors, 0, "Unexpected browser JavaScript exception");
+    const { timeOrigin, ...publicObserved } = observed;
+    if (suite === "startup") {
+      assert.equal(apiFailed, 0, "Startup API request failed");
+      assert.equal(bundleTimings.length, 1, "Expected exactly one authoritative bundle request");
+      assert(bundleTimings[0].elapsed >= 0, "Incomplete bundle timing");
+      assert(Number.isFinite(observed.routeReadyMs), "Missing browser readiness mark");
+    }
+    const data = bundleTimings[0];
     emit({
-      event: "route", mode, route, trial, ...Object.fromEntries(Object.entries(observed).map(([k,v]) => [k,round(v)])),
+      event: "route", mode, route, trial, ...Object.fromEntries(Object.entries(publicObserved).map(([k,v]) => [k,round(v)])),
+      beforeBundleMs: data ? round(data.start - timeOrigin) : null,
+      bundleMs: data ? round(data.elapsed) : null,
+      afterBundleMs: data ? round(observed.routeReadyMs - (data.start - timeOrigin + data.elapsed)) : null,
       scriptMs: deltaMs("ScriptDuration"), layoutMs: deltaMs("LayoutDuration"), taskMs: deltaMs("TaskDuration"),
       apiStarted, apiFinished, apiFailed, apiRejected, apiPendingAtWindowEnd: apiStarted-apiFinished-apiFailed,
       socketHttpStarted, socketConnections, apiLatencyMs: finished.map(round),
@@ -244,17 +302,18 @@ try {
     ready(WEB + "/app/tasks", async r => (await r.text()).includes('id="root"'))
   ]);
   browser = await chromium.launch({ headless: true });
-  emit({ event:"metadata", schema:1, profile, trials, node:process.version, chromium:browser.version(),
+  emit({ event:"metadata", schema:2, profile, suite, trials, node:process.version, chromium:browser.version(),
     architecture:arch(), logicalCpus:cpus().length, cpuThrottle:profile === "mobile" ? 4 : 1,
-    fixture:"empty-guest_12-tasks_4-notes_2-events_no-history", transport:"local-emulators_no-http-cache_no-service-worker",
-    commit:process.env.GITHUB_SHA || null });
+    fixture:suite === "startup" ? "account_1-subject_12-tasks_4-notes_2-events_no-history" : "empty-guest_12-tasks_4-notes_2-events_no-history",
+    transport:"local-emulators_no-http-cache_no-service-worker",
+    commit:process.env.STUDYOS_PROFILE_REVISION || process.env.GITHUB_SHA || null });
   const state = await seedAccount();
   // Interleave guest/account per route; alternate route order to reduce drift.
   for (let trial=1; trial<=trials; trial++) {
-    await probe("public", "landing", null, trial);
-    const order = trial % 2 ? routes : [...routes].reverse();
+    if (suite === "full") await probe("public", "landing", null, trial);
+    const order = trial % 2 ? measuredRoutes : [...measuredRoutes].reverse();
     for (const [route, heading] of order) {
-      for (const mode of trial % 2 ? ["guest","account"] : ["account","guest"]) {
+      for (const mode of suite === "startup" ? ["account"] : trial % 2 ? ["guest","account"] : ["account","guest"]) {
         try { await probe(mode, route, heading, trial, mode === "account" ? state : undefined); }
         catch (error) {
           emit({event:"failed", mode, route, trial, type:error?.name || "Error"});
@@ -272,4 +331,4 @@ try {
   }
   assert(cleanup.every(result => result.status === "fulfilled"), "Isolated fixture cleanup failed");
 }
-emit({event:"complete",expected:trials * (1 + routes.length * 2)});
+emit({event:"complete",expected:trials * (suite === "startup" ? measuredRoutes.length : 1 + measuredRoutes.length * 2)});
