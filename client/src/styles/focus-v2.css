@@ -1369,12 +1369,60 @@
 /* Native mobile Focus: one task, one timer, secondary details on demand.
    The existing theme tokens and desktop layout remain the source of truth. */
 @media (max-width: 900px) {
-  .v2f-clean.v2f-native {
+  /* Focus owns a single dynamic viewport. Reserve the real navigation row
+     once, instead of adding a guessed page height to shared shell padding.
+     Only the content column scrolls if an error, task context or short
+     viewport needs more room. Other workspace routes keep their layout. */
+  html:has(#root .app-shell-v2.is-focus-route),
+  body:has(#root .app-shell-v2.is-focus-route),
+  #root:has(> .app-shell-v2.is-focus-route) {
+    min-height: 0;
+  }
+  #root .app-shell-v2.is-focus-route {
+    display: grid;
+    grid-template: "content" minmax(0, 1fr) "navigation" auto / minmax(0, 1fr);
+    height: 100dvh;
+    min-height: 0;
+    width: 100%;
+    min-width: 0;
+    --workspace-max: 540px;
+    --workspace-gutter: clamp(16px, 5vw, 28px);
+    --workspace-top: 16px;
+    --workspace-bottom: 16px;
+    --workspace-header-gap: 12px;
+    --workspace-control-gap: 3px;
+  }
+  #root .app-shell-v2.is-focus-route > .app-shell-v2-content {
+    grid-area: content;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-bottom: 0 !important;
+  }
+  #root .app-shell-v2.is-focus-route .app-shell-v2-main {
     display: flex;
     flex-direction: column;
-    max-width: 540px;
-    min-height: max(0px, calc(100dvh - 132px - env(safe-area-inset-bottom)));
+    flex: 1 0 auto;
     min-width: 0;
+    min-height: 0;
+  }
+  #root .app-shell-v2.is-focus-route > .mobile-bottom-nav {
+    grid-area: navigation;
+    position: relative;
+    inset: auto;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  #root .app-shell-v2.is-focus-route .v2f-clean.v2f-native {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    max-width: 540px !important;
+    min-height: 0;
+    min-width: 0;
+    overflow: visible;
   }
   .v2f-native .v2f-header { margin: 0 0 12px; order: 0; gap: 8px; }
   .v2f-native .v2f-header h1 { margin: 0; }
@@ -1390,7 +1438,10 @@
   }
   .v2f-native .v2f-message { order: 1; margin-bottom: 10px; }
   .v2f-native .v2f-workspace { display: flex; flex: 1; flex-direction: column; order: 2; padding: 4px 0 8px; }
-  .v2f-native .v2f-timer-card { flex: 1; gap: 14px; justify-content: center; width: 100%; }
+  .v2f-native .v2f-timer-card {
+    flex: 1; gap: clamp(10px, 2dvh, 18px); justify-content: center;
+    width: min(100%, 340px); margin-inline: auto;
+  }
   .v2f-native .v2f-config { display: flex; justify-content: center; width: 100%; }
   .v2f-native .v2f-config .v2f-config-block { width: min(100%, 300px); }
   .v2f-native .v2f-config .v2f-subject-select .study-select-trigger {
@@ -1404,11 +1455,14 @@
     border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface);
     color: var(--color-text-secondary); font-size: 12px; overflow-wrap: anywhere;
   }
-  .v2f-native .v2f-timer-area { flex: 1; align-items: center; min-height: clamp(138px, 31dvh, 265px); }
+  .v2f-native .v2f-timer-area {
+    flex: 0 0 auto; align-items: center; min-height: 0;
+    padding-block: clamp(8px, 2.5dvh, 22px) clamp(12px, 3dvh, 26px);
+  }
   .v2f-native .v2f-ring { position: static; width: 100%; aspect-ratio: auto; }
   .v2f-native .v2f-ring-content { position: static; inset: auto; width: 100%; gap: 13px; }
   .v2f-page.v2f-native .v2f-time {
-    font-size: clamp(52px, 18vw, 100px) !important;
+    font-size: clamp(52px, 19vw, 100px) !important;
     font-weight: 700; line-height: 1.02; letter-spacing: -.065em;
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
@@ -1423,7 +1477,7 @@
   }
   .v2f-native .v2f-duration-row {
     display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
-    width: min(100%, 400px); gap: 5px; align-items: center;
+    width: 100%; gap: 5px; align-items: center;
   }
   .v2f-native .v2f-presets {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px;
@@ -1436,7 +1490,7 @@
   .v2f-native .v2f-presets button.is-active, .v2f-native .v2f-custom-trigger[aria-pressed="true"] {
     background: var(--color-surface-hover); color: var(--color-text); font-weight: 650;
   }
-  .v2f-native .v2f-controls { width: min(100%, 400px); flex-wrap: wrap; gap: 8px; }
+  .v2f-native .v2f-controls { width: 100%; flex-wrap: wrap; gap: 8px; }
   .v2f-native .v2f-controls .v2f-primary-action {
     flex: 1; min-width: 0; min-height: 54px; border-radius: 12px;
   }
@@ -1484,5 +1538,5 @@
 }
 @media (max-width: 900px) and (max-height: 560px) {
   .v2f-native .v2f-timer-card { gap: 8px; }
-  .v2f-native .v2f-timer-area { min-height: 105px; }
+  .v2f-native .v2f-timer-area { padding-block: 8px 12px; }
 }

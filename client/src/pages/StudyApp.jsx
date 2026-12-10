@@ -653,7 +653,7 @@ function StudyApp() {
 
   return (
     <>
-      <div className="app app-shell-v2">
+      <div className={`app app-shell-v2${routePage === "focus" ? " is-focus-route" : ""}`}>
         <a className="workspace-skip-link" href="#workspace-main"
           onClick={event => { event.preventDefault(); mainRef.current?.focus(); }}>
           Skip to main content
