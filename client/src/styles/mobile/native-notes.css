@@ -1,0 +1,281 @@
+/* Native-style Notes layout; desktop and shared shell remain unchanged. */
+@media (max-width: 900px) {
+  #root .n3-page.n3-clean { padding-bottom: 92px; }
+  #root .n3-page.n3-clean .n3-header {
+    display: block;
+    margin-bottom: 12px !important;
+    padding: 10px 2px 0;
+  }
+  #root .n3-page.n3-clean .n3-header h1 {
+    font-size: clamp(38px, 9vw, 48px) !important;
+    font-weight: 500;
+    line-height: 1.15;
+    letter-spacing: -.045em;
+  }
+  #root .n3-clean .n3-workspace,
+  #root .n3-clean .n3-workspace.is-empty { border: 0; }
+  #root .n3-clean .n3-library { padding: 0; }
+  #root .n3-clean .n3-summary,
+  #root .n3-clean .n3-library-heading { display: none; }
+  .n3-mobile-library-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 14px;
+  }
+  .n3-mobile-library-actions button,
+  .n3-mobile-icon,
+  .n3-mobile-history .nr-tool,
+  .nr-mobile-format-toggle,
+  .nr-mobile-mode-toggle {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    color: var(--color-text);
+    background: transparent;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .n3-mobile-library-actions button:is([aria-expanded="true"], .is-filtered),
+  .n3-mobile-icon:active,
+  .nr-mobile-format-toggle.is-active { background: var(--color-surface-hover); }
+  #root .n3-clean .n3-mobile-controls { display: none; }
+  #root .n3-clean .n3-mobile-controls:is(.is-search-open, .is-options-open) {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  #root .n3-clean .n3-mobile-controls:not(.is-search-open) .n3-search,
+  #root .n3-clean .n3-mobile-controls:not(.is-options-open) .n3-select { display: none; }
+  #root .n3-clean .n3-mobile-controls .n3-search,
+  #root .n3-clean .n3-mobile-controls .study-select-trigger { min-height: 44px !important; border-radius: 10px !important; }
+  .n3-mobile-option-actions {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .n3-mobile-option-actions button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 8px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+  #root .n3-clean .nr-note-group { margin-bottom: 18px; }
+  #root .n3-clean .nr-note-group:last-child { margin-bottom: 0; }
+  #root .n3-clean .nr-note-group:only-child .nr-group-label { display: none; }
+  #root .n3-clean .nr-group-label { padding: 4px 4px 10px; }
+  #root .n3-clean .n3-tile,
+  #root .n3-clean .n3-tile.is-active {
+    min-height: 90px;
+    margin: 0 0 9px;
+    padding: 14px 15px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    background: var(--color-surface);
+    text-align: left;
+  }
+  #root .n3-clean .n3-tile:active { background: var(--color-surface-hover); }
+  #root .n3-clean .n3-tile-title { font-size: 15px !important; line-height: 1.4; }
+  #root .n3-clean .n3-tile-preview { font-size: 13px !important; line-height: 1.5; margin-top: 4px; }
+  #root .n3-clean .n3-tile-bottom {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    margin-top: 8px;
+    font-size: 12px !important;
+    color: var(--color-text-muted);
+  }
+  .n3-mobile-fab {
+    position: fixed;
+    right: max(22px, env(safe-area-inset-right, 0px));
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    z-index: 81;
+    display: grid;
+    place-items: center;
+    width: 60px;
+    height: 60px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--color-solid);
+    color: var(--color-solid-text);
+    box-shadow: 0 4px 16px #0002;
+    touch-action: manipulation;
+  }
+  .n3-mobile-fab:active { transform: scale(.96); }
+
+  #root .n3-clean .n3-editor-layer.is-open {
+    position: fixed;
+    inset: auto;
+    top: var(--n3-viewport-top, 0px);
+    left: var(--n3-viewport-left, 0px);
+    width: var(--n3-viewport-width, 100%);
+    height: var(--n3-viewport-height, 100dvh) !important;
+    overflow: hidden !important;
+    z-index: 120;
+    background: var(--color-bg);
+  }
+  #root .n3-clean .n3-editor {
+    display: flex;
+    position: relative !important;
+    inset: auto !important;
+    flex-direction: column;
+    width: 100%;
+    height: 100% !important;
+    min-height: 0;
+    max-height: none !important;
+    overflow: hidden !important;
+    background: var(--color-bg);
+  }
+  #root .n3-clean .n3-editor-bar {
+    position: relative;
+    inset: auto;
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    gap: 3px;
+    min-height: 56px;
+    padding: max(6px, env(safe-area-inset-top, 0px)) 12px 6px;
+    border: 0;
+    background: var(--color-bg);
+  }
+  #root .n3-clean .n3-back { width: 44px; height: 44px; }
+  #root .n3-clean .n3-save-status {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 3px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 11px !important;
+    line-height: 1.25;
+  }
+  #root .n3-clean .n3-save-status svg { flex-shrink: 0; }
+  .n3-mobile-history { display: flex; flex: 0 0 auto; gap: 0; }
+  .n3-mobile-history .nr-tool { width: 40px; }
+  .n3-mobile-done { color: var(--color-text); }
+  #root .n3-clean .n3-mobile-editor-tools { display: none; }
+  #root .n3-clean .n3-mobile-editor-tools.is-open {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    top: 100%;
+    right: max(12px, env(safe-area-inset-right, 0px));
+    width: min(272px, calc(100% - 24px));
+    max-height: min(65vh, 380px);
+    overflow-y: auto;
+    z-index: 15;
+    padding: 10px;
+    gap: 3px;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    background: var(--color-surface);
+    box-shadow: 0 10px 32px #0003;
+  }
+  #root .n3-clean .n3-mobile-editor-tools > button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 11px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 14px;
+    color: var(--color-text);
+  }
+  #root .n3-clean .n3-mobile-editor-tools > button svg { width: 20px; height: 20px; }
+  #root .n3-clean .n3-mobile-editor-tools .n3-delete-trigger { color: var(--color-danger); }
+  .n3-mobile-subject { display: grid; gap: 7px; padding: 6px 4px; }
+  .n3-mobile-subject > span { font-size: 12px; color: var(--color-text-muted); }
+  #root .n3-clean .n3-mobile-subject .n3-editor-select { width: 100%; max-width: none; }
+  #root .n3-clean .n3-mobile-subject .study-select-trigger { min-height: 44px !important; }
+
+  #root .n3-clean .n3-editor-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain;
+    padding: 18px max(20px, env(safe-area-inset-right, 0px)) 26px max(20px, env(safe-area-inset-left, 0px));
+    scroll-padding-block: 18px;
+  }
+  #root .n3-page.n3-clean .n3-title-input {
+    margin: 0 0 8px;
+    font-size: 29px !important;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  #root .n3-clean .n3-note-meta {
+    gap: 6px 10px;
+    margin-bottom: 23px;
+    color: var(--color-text-muted);
+  }
+  #root .n3-clean .n3-note-meta > span { font-size: 12px !important; }
+  #root .n3-clean .n3-mobile-character-count { border-inline-start: 1px solid var(--color-border-strong); padding-inline-start: 10px; }
+  #root .n3-clean .n3-editor-paper { min-height: 0; }
+  #root .n3-clean .nr-document,
+  #root .n3-clean .n3-editor-paper .nr-markdown-source { min-height: max(180px, calc(var(--n3-viewport-height, 100dvh) - 240px)); }
+  #root .n3-clean .n3-editor-paper .nr-markdown-source { font-size: 16px !important; resize: none; }
+  #root .n3-clean .nr-document { font-size: 16px !important; line-height: 1.65; }
+  .n3-mobile-editor-dock {
+    position: relative;
+    flex: 0 0 auto;
+    padding: 4px 8px calc(4px + var(--n3-dock-inset, env(safe-area-inset-bottom, 0px)));
+    border-top: 1px solid var(--color-border);
+    background: var(--color-bg);
+  }
+  .n3-mobile-save-hint { padding: 6px 10px 3px; color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
+  .n3-mobile-dock-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 2px; }
+  .n3-mobile-format-host { flex: 1 1 0; min-width: 0; }
+  .n3-mobile-mode-host { flex: 0 0 auto; }
+  .nr-mobile-format { min-width: 0; }
+  .nr-mobile-basic { display: flex; align-items: center; justify-content: space-around; gap: 0; }
+  .nr-mobile-basic .nr-tool {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    color: var(--color-text);
+    background: transparent;
+  }
+  .nr-mobile-basic .nr-tool.is-active { background: var(--color-surface-hover); }
+  .nr-mobile-format-toggle, .nr-mobile-mode-toggle { font-size: 19px !important; font-weight: 600; }
+  .nr-mobile-expanded {
+    position: absolute;
+    bottom: 100%;
+    inset-inline: 0;
+    padding: 5px 8px;
+    background: var(--color-bg);
+    border-top: 1px solid var(--color-border);
+  }
+  #root .n3-clean .nr-mobile-expanded .nr-toolbar {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  #root .n3-clean .nr-mobile-expanded .nr-toolbar .nr-tool { width: 44px; height: 44px; }
+  #root .n3-clean .nr-mobile-expanded .nr-tool::after { display: none; }
+  @media (max-width: 340px) {
+    #root .n3-clean .n3-editor-bar { padding-inline: 6px; gap: 0; }
+    .n3-mobile-history .nr-tool, .n3-mobile-icon, .nr-mobile-format-toggle, .nr-mobile-mode-toggle,
+    .nr-mobile-basic .nr-tool { width: 40px; }
+  }
+}
