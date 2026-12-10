@@ -1,4 +1,3 @@
-import { loadModuleWithDeadline } from "./deadline.js";
 import { createModuleResource } from "./moduleResource.js";
 const loaders = {
   dashboard: () => import("../pages/Dashboard"),
@@ -34,24 +33,18 @@ export const mobileStartupDestination = getMobileStartupDestination(
     allowPreload: canSpeculate(),
   }
 );
-const startupRoute = mobileStartupDestination ? createModuleResource(loaders[mobileStartupDestination]) : null;
-const startupShell = mobileStartupDestination ? createModuleResource(() => import("../pages/StudyApp")) : null;
-export const loadWorkspaceShell = () => startupShell ? startupShell.load() : import("../pages/StudyApp");
-export const getLoadedWorkspaceShell = () => startupShell?.peek();
-export const getLoadedWorkspacePage = page => page === mobileStartupDestination ? startupRoute?.peek() : undefined;
-const flights = new Map();
+const loadShell = () => import("../pages/StudyApp");
+const shell = createModuleResource(loadShell);
+export const loadWorkspaceShell = mobileStartupDestination ? shell.load : loadShell;
+export const getLoadedWorkspaceShell = shell.peek;
+const resources = new Map();
 export function loadWorkspacePage(page) {
   if (!Object.hasOwn(loaders, page)) return Promise.reject(new Error("Unknown workspace route"));
-  if (page === mobileStartupDestination) return startupRoute.load();
   if (page === "focus") page = "study-rooms";
-  if (!flights.has(page)) {
-    flights.set(page, loadModuleWithDeadline(loaders[page]).catch(error => {
-      flights.delete(page);
-      throw error;
-    }));
-  }
-  return flights.get(page);
+  if (!resources.has(page)) resources.set(page, createModuleResource(loaders[page]));
+  return resources.get(page).load();
 }
+export const getLoadedWorkspacePage = page => resources.get(page)?.peek();
 export function canSpeculate() {
   if (typeof navigator === "undefined" || navigator.onLine === false) return false;
   const connection = navigator.connection;
@@ -71,8 +64,7 @@ export function scheduleWorkspaceWarmup(pathname) {
   // Warm at most one lightweight destination. Focus includes the room
   // controller and should only load on navigation intent or restored presence.
   const candidate = ["/app/dashboard", "/app/tasks"].find(path =>
-    path !== pathname && !flights.has(path.split("/")[2]) &&
-    !(path.split("/")[2] === mobileStartupDestination && startupRoute?.started()));
+    path !== pathname && !resources.get(path.split("/")[2])?.started());
   if (!candidate) return () => {};
   const run = () => {
     if (document.visibilityState === "visible" && canSpeculate()) preloadWorkspacePath(candidate);

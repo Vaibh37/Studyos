@@ -137,3 +137,29 @@ fixed for the document, preventing type changes during navigation or
 viewport updates. Repeat the same paired benchmark before release; the
 previous mobile measurements do not establish the third candidate's
 performance.
+
+
+## Third controlled startup A/B: mobile-only direct entries
+
+Run 48604231623 (tested merge 86885de, base a01f9b3) retained the same
+paired protocol. Median content readiness, milliseconds:
+
+| Route | Desktop base | Desktop candidate | Mobile base | Mobile candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Dashboard | 425.80 | 425.55 | 935.25 | 750.15 |
+| Subjects | 424.50 | 422.45 | 853.55 | 653.65 |
+| Progress | 414.10 | 419.15 | 843.60 | 724.80 |
+
+Mobile improved 14.1–23.4% with non-overlapping baseline/candidate sample
+ranges. Desktop changes were -0.5% to +1.2%; the six observations per cell
+are not a statistical guarantee of equivalence.
+https://github.com/Vaibh37/Studyos/actions/runs/48604231623
+
+Release blocked: the mandatory Notes cold-route gzip budget exceeded
+210 KiB (rounded display 210.0); do not raise the budget. Consolidate
+duplicate flight/resource logic and shell/page loader wrappers without
+broadening early loading eligibility. Ordinary lazy consumers continue
+to use the deadline-bound shared promise; only the eligible initial
+route and shell use synchronous fulfilled-module rendering.
+Rerun security, browser/bundle budgets and the paired benchmark on
+the exact revised commit before release.
