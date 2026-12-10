@@ -86,6 +86,49 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
       for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 650 }, { width: 430, height: 900 }, originalFocusViewport]) {
         await assertFocusViewport(viewport);
       }
+      // Real browser gestures must not move the timer, footer or page.
+      // CDP delivers touch input to the Chromium mobile fixture rather than
+      // dispatching synthetic DOM events that cannot cause default scrolling.
+      const measureFocus = () => page.evaluate(() => {
+        const content = document.querySelector(".app-shell-v2-content");
+        const bounds = selector => {
+          const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+          return [x, y, width, height].map(n => Math.round(n));
+        };
+        return {
+          window: [scrollX, scrollY], document: [document.scrollingElement.scrollLeft, document.scrollingElement.scrollTop],
+          content: [content.scrollLeft, content.scrollTop],
+          header: bounds(".v2f-header"), timer: bounds(".v2f-time"), nav: bounds(".mobile-bottom-nav"),
+        };
+      });
+      const initialFocusPosition = await measureFocus();
+      assert.deepEqual(initialFocusPosition.window, [0, 0]);
+      assert.deepEqual(initialFocusPosition.document, [0, 0]);
+      assert.deepEqual(initialFocusPosition.content, [0, 0]);
+      await page.evaluate(() => {
+        window.scrollTo(100, 100);
+        document.scrollingElement.scrollTo(100, 100);
+        document.querySelector(".app-shell-v2-content").scrollTo(100, 100);
+      });
+      const touch = await context.newCDPSession(page);
+      try {
+        const { width, height } = originalFocusViewport;
+        const x = Math.round(width / 2), y = Math.round(height / 2);
+        for (const [dx, dy] of [[0, -100], [0, 100], [80, 0], [-80, 0]]) {
+          await touch.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x,y}]});
+          for (let i = 1; i <= 4; i++) {
+            await touch.send("Input.dispatchTouchEvent", {
+              type:"touchMove", touchPoints:[{x:x+dx*i/4,y:y+dy*i/4}],
+            });
+          }
+          await touch.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+          await page.clock.runFor(100);
+          assert.deepEqual(await measureFocus(), initialFocusPosition, "Focus must remain stationary after each swipe");
+        }
+      } finally { await touch.detach(); }
+      await page.mouse.wheel(100, 200);
+      await page.clock.runFor(100);
+      assert.deepEqual(await measureFocus(), initialFocusPosition, "Focus must not move after wheel or programmatic scrolling");
       if (screenshots) await page.screenshot({path: resolve(screenshots, "refined-focus-mobile.png")});
       await button("Custom").click();
       await page.getByRole("dialog", {name:"Custom duration", exact:true}).waitFor();
@@ -101,6 +144,10 @@ export async function refinedWorkspaceJourney({ newPage, WEB, mobile = false, sc
     const paused = await focusIndicator.textContent();
     await link("Notes").click();
     await page.getByRole("button", { name: "New note", exact: true }).waitFor();
+    if (mobile) {
+      assert.equal(await page.locator(".is-focus-route").count(), 0, "Focus lock must not leak to Notes");
+      assert.notEqual(await page.locator(".app-shell-v2").evaluate(el => getComputedStyle(el).position), "fixed");
+    }
     await page.clock.runFor(3000);
     assert.equal(await focusIndicator.textContent(), paused, "paused time changed outside Focus");
     await link("Focus").click();
