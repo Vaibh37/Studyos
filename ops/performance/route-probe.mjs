@@ -1,4 +1,5 @@
-// Isolated, read-only browser route probe. No production origins or credentials.
+// Isolated browser route probe; fixture writes only synthetic local data.
+// No production origins or credentials.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -149,12 +150,13 @@ async function probe(mode, route, heading, trial, state) {
   const context = await contextFor(mode, state);
   const page = await context.newPage();
   const session = await context.newCDPSession(page);
-  let apiStarted = 0, apiFinished = 0, apiFailed = 0, apiRejected = 0, outside = 0, pageErrors = 0;
+  let apiStarted = 0, apiFinished = 0, apiFailed = 0, apiRejected = 0, socketHttpStarted = 0, socketConnections = 0, outside = 0, pageErrors = 0;
   const finished = [], bodySizes = [];
-  const isApi = request => new URL(request.url()).origin === API;
+  const isApi = request => { const u = new URL(request.url()); return u.origin === API && u.pathname.startsWith('/api/'); };
   page.on("request", request => {
     const url = new URL(request.url());
     if (isApi(request)) apiStarted++;
+    if (url.origin === API && url.pathname.startsWith('/socket.io/')) socketHttpStarted++;
     if (!allowed.has(url.origin) && !["data:", "blob:"].includes(url.protocol)) outside++;
   });
   page.on("response", response => { if (isApi(response.request()) && response.status() >= 400) apiRejected++; });
@@ -167,6 +169,7 @@ async function probe(mode, route, heading, trial, state) {
     bodySizes.push(request.sizes().then(s => s.responseBodySize).catch(() => null));
   });
   page.on("pageerror", () => pageErrors++);
+  page.on("websocket", socket => { const u = new URL(socket.url()); if (u.hostname === "127.0.0.1" && u.port === "5500") socketConnections++; });
   try {
     await session.send("Performance.enable");
     if (profile === "mobile") await session.send("Emulation.setCPUThrottlingRate", { rate: 4 });
@@ -217,7 +220,8 @@ async function probe(mode, route, heading, trial, state) {
     emit({
       event: "route", mode, route, trial, ...Object.fromEntries(Object.entries(observed).map(([k,v]) => [k,round(v)])),
       scriptMs: deltaMs("ScriptDuration"), layoutMs: deltaMs("LayoutDuration"), taskMs: deltaMs("TaskDuration"),
-      apiStarted, apiFinished, apiFailed, apiRejected, apiLatencyMs: finished.map(round),
+      apiStarted, apiFinished, apiFailed, apiRejected, apiPendingAtWindowEnd: apiStarted-apiFinished-apiFailed,
+      socketHttpStarted, socketConnections, apiLatencyMs: finished.map(round),
       apiResponseBodyBytes: sizes.includes(null) ? null : sizes.reduce((sum,n) => sum+n, 0),
       blockedExternalAttempts: outside, pageErrors
     });
