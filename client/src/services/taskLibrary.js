@@ -21,13 +21,18 @@ export const getTaskDateKey = value => {
 
 // Date-only deadlines are stored as UTC dates; formatting must not shift
 // them to yesterday (or tomorrow) in the viewer’s local time zone.
+let taskDateLocale, taskDateFormatter;
 export function formatTaskDueDate(value, locale) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(locale, {
-    timeZone: "UTC", day: "numeric", month: "short",
-  });
+  const options = { timeZone: "UTC", day: "numeric", month: "short" };
+  if (typeof locale !== "string") return date.toLocaleDateString(locale, options);
+  if (!taskDateFormatter || taskDateLocale !== locale) {
+    taskDateFormatter = new Intl.DateTimeFormat(locale, options);
+    taskDateLocale = locale;
+  }
+  return taskDateFormatter.format(date);
 }
 
 function compareEntries(first, second) {
