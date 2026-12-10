@@ -53,3 +53,25 @@ new endpoint against the original three routes and verifies owner isolation.
 If a marketing screenshot changes, use
 `python client/scripts/optimize-marketing-screenshots.py` (Pillow installed)
 to regenerate the matching lossless variants before running the normal build.
+
+
+## Cold Subjects / Progress request count
+
+The desktop route probe on application revision e587b55 observed five API
+requests for both authenticated routes (four private study lists plus streak).
+That profiling run collected all planned samples but failed fixture teardown;
+the counts are investigative evidence, not a validated latency baseline.
+
+The fixed overview endpoint reuses the existing owner-scoped queries and
+metadata-only note projection. It uses the existing auth and bundle rate
+limiters, no-store responses, and the existing per-resource in-memory cache.
+Cold private-data reads change from four HTTP requests to one; partially warm
+loads only request missing lists. The older-backend fallback is 404-only.
+Guest/local data and opt-in offline behavior retain the old paths.
+
+Reproduce exact request-count and output-parity checks with
+`node --test client/tests/study-api-perf.test.mjs`, the existing isolated
+private-data authorization test, and authenticated-private browser journeys.
+No elapsed-time or database-query reduction is claimed by this change; the
+same four queries remain. Whole-route controlled A/B measurement is still
+required before treating this as a user-visible latency gain.

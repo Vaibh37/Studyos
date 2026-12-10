@@ -1649,19 +1649,29 @@ async function journeys(part = "all") {
     }
 
 
-    // Both analytics pages need note counts/links, never the rich note content.
+    // Cold documents use one combined read, preserving note metadata only.
     for (const [path, heading] of [["/app/progress", "Progress"], ["/app/subjects", "Subjects"]]) {
-      const summary = await responseFor(a, "GET", /^\/api\/notes$/, () => go(a, path, heading));
-      assert.equal(new URL(summary.url()).searchParams.get("view"), "summary");
-      const rows = await summary.json();
-      assert.equal(rows.length, 1);
-      assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
-      if (heading === "Progress") {
-        const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
-        await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
-      }
+      const reads = [];
+      const record = request => {
+        const url = new URL(request.url());
+        if (url.origin === API && request.method() === "GET" &&
+          ["/api/dashboard/overview", "/api/tasks", "/api/subjects", "/api/study-sessions", "/api/notes"].includes(url.pathname)) reads.push(url.pathname);
+      };
+      a.on("request", record);
+      try {
+        const summary = await responseFor(a, "GET", /^\/api\/dashboard\/overview$/, () => go(a, path, heading));
+        const rows = (await summary.json()).notes;
+        assert.equal(rows.length, 1);
+        assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
+        await a.locator("#workspace-main .ws-skeleton").first().waitFor({state:"hidden"});
+        if (heading === "Progress") {
+          const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
+          await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
+        }
+        assert.deepEqual(reads, ["/api/dashboard/overview"]);
+      } finally { a.off("request", record); }
     }
-    console.log("PASS Progress and Subjects request only note metadata");
+    console.log("PASS cold Progress and Subjects use one private-data request and only note metadata");
 
     const settingsReads = [];
     const recordSettings = request => {
