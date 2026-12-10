@@ -73,6 +73,13 @@ export async function boundedTaskRenderingJourney({newPage,WEB}) {
     await button("Show more No deadline tasks").waitFor();
     await search.fill("Retained draft at boundary");
     await button("Mark Retained draft at boundary as incomplete").waitFor();
+    await search.fill("");
+    await button("Show all No deadline tasks").click();
+    await button("Mark "+task(214)+" as complete").waitFor();
+    assert.equal(await rows.count(),315);
+    await button("Show more Completed tasks").click();
+    await button("Mark "+task(319)+" as incomplete").waitFor();
+    assert.equal(await rows.count(),321);
     console.log("PASS bounded task groups retain full search, exact counts, inline drafts, mutation moves, reveal focus and persisted rows");
   } finally {await context.close();}
 }
