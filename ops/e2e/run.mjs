@@ -1390,11 +1390,45 @@ async function journeys(part = "all") {
     };
     a.on("request", recordDashboardReads);
     try {
-      await responseFor(a, "GET", /^\/api\/dashboard$/, () =>
+      const dashboardResponse = await responseFor(a, "GET", /^\/api\/dashboard$/, () =>
         a.goto(WEB + "/app/dashboard", { waitUntil: "domcontentloaded" }));
       await visible(a.locator(".ds-heading h1").filter({ hasText: customGreeting }));
       await visible(a.locator(".ds-clean[aria-busy=false]"));
       assert.deepEqual(dashboardReads, ["/api/dashboard"]);
+      // Observe the actual content-ready boundary rather than the skeleton paint.
+      // This runs against the isolated Firebase/MongoDB fixture, not production.
+      // Only durations and counts leave the browser; no URLs, tokens or data.
+      await dashboardResponse.finished();
+      const requestTiming = dashboardResponse.request().timing();
+      const timing = await a.evaluate(() => {
+        const nav = performance.getEntriesByType("navigation")[0];
+        const firstPaint = performance.getEntriesByName("first-contentful-paint")[0];
+        const scripts = performance.getEntriesByType("resource").filter(entry => {
+          const url = new URL(entry.name);
+          return url.origin === location.origin && /\.js$/.test(url.pathname);
+        });
+        return {
+          timeOrigin: performance.timeOrigin,
+          htmlTtfbMs: nav?.responseStart ?? null,
+          domContentLoadedMs: nav?.domContentLoadedEventEnd ?? null,
+          firstContentfulPaintMs: firstPaint?.startTime ?? null,
+          jsCount: scripts.length,
+          jsEncodedBytes: scripts.reduce((sum, entry) => sum + entry.encodedBodySize, 0),
+          observedContentReadyMs: performance.now(),
+        };
+      });
+      const { timeOrigin, ...browserTiming } = timing;
+      const apiStartMs = requestTiming.startTime - timeOrigin;
+      const apiEndMs = requestTiming.responseEnd >= 0 ? apiStartMs + requestTiming.responseEnd : null;
+      const rounded = value => Number.isFinite(value) ? Math.round(value) : null;
+      console.log("STUDYOS_PERF " + JSON.stringify({
+        scenario: "authenticated-dashboard-navigation",
+        environment: "isolated-local",
+        ...Object.fromEntries(Object.entries(browserTiming).map(([key, value]) => [key, rounded(value)])),
+        beforeApiMs: rounded(apiStartMs),
+        apiTotalMs: requestTiming.responseEnd >= 0 ? rounded(requestTiming.responseEnd) : null,
+        afterApiUntilContentMs: apiEndMs === null ? null : rounded(Math.max(0, timing.observedContentReadyMs - apiEndMs)),
+      }));
     } finally { a.off("request", recordDashboardReads); }
     console.log("PASS cold Dashboard uses one combined private data request");
     await visible(a.locator(".ds-streak-slot .sf2-trigger"));

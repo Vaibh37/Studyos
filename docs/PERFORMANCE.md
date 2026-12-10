@@ -53,3 +53,15 @@ new endpoint against the original three routes and verifies owner isolation.
 If a marketing screenshot changes, use
 `python client/scripts/optimize-marketing-screenshots.py` (Pillow installed)
 to regenerate the matching lossless variants before running the normal build.
+
+## Authenticated workspace timing probe
+
+The existing private-browser journey emits a single `STUDYOS_PERF` JSON line
+for authenticated Dashboard navigation. It measures HTML response start, first
+contentful paint, same-origin JS resource count and encoded bytes, time before
+the dashboard API starts, full request duration, and observed content readiness
+after the request. The pre-API phase includes route loading, auth restoration and
+credential preparation; it is not an isolated Firebase measurement. The content
+boundary is a Playwright observation (not an exact paint timestamp). This is an
+isolated fixture baseline, not a production real-user trace or a latency gate.
+No URL, account, credential, request payload or note data is logged.
