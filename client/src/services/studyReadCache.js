@@ -38,7 +38,7 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic =
   // Loaders transfer ownership of freshly parsed API responses to this
   // private cache. Never expose the canonical value to a reader: both
   // in-flight followers and cache hits receive their own deep copy.
-  async function read(user, path, loadOwned, { fresh = false } = {}) {
+  async function read(user, path, loadOwned, { fresh = false, fullPath } = {}) {
     setScope(user);
     if (!user) return loadOwned();
     const cached = values.get(path);
@@ -47,6 +47,12 @@ export function createStudyReadCache({ ttl = 20_000, now = Date.now, monotonic =
     if (!fresh && !writes && cached && cached.expires > now() &&
       cached.elapsedExpires > monotonic()) return copy(cached.value);
     if (cached) values.delete(path);
+    if (!fresh && !writes && fullPath) {
+      const full = values.get(fullPath);
+      if (full && full.expires > now() && full.elapsedExpires > monotonic()) return copy(full.value);
+      const pendingFull = flights.get(fullPath);
+      if (pendingFull) return copy(await pendingFull);
+    }
 
     // Requests that started before a mutation must not refill the cache.
     if (writes) return loadOwned();

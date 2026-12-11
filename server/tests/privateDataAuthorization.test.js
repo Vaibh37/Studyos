@@ -507,6 +507,45 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
       headers: { Authorization: "Bearer " + alice },
     })).headers.get("Cache-Control"), "no-store");
 
+    const calendarDate = new Date("2026-12-02T12:00:00Z");
+    const calendarTasks = await Task.collection.insertMany([
+      { userId: alice, title: "Legacy flag missing", dueDate: calendarDate },
+      { userId: alice, title: "Legacy date and flag", dueDate: calendarDate.toISOString(), completed: "false" },
+      { userId: alice, title: "Legacy completed", dueDate: calendarDate, completed: "true" },
+      { userId: alice, title: "Completed", dueDate: calendarDate, completed: true },
+      { userId: alice, title: "Invalid date", dueDate: "invalid" },
+      { userId: bob, title: "Other account", dueDate: calendarDate },
+    ]);
+    const calendarEvent = await Event.collection.insertOne({
+      userId: alice, title: "Revised event", date: calendarDate, type: "study", __v: 3,
+    });
+    const calendarSession = await StudySession.collection.insertOne({
+      userId: alice, endedAt: calendarDate, durationSeconds: "600",
+    });
+    const pick = (row, fields) => Object.fromEntries(fields.filter(key => Object.hasOwn(row, key))
+      .map(key => [key, row[key]]));
+    const calendarFields = {
+      "/api/tasks": ["_id", "title", "dueDate", "dueTime", "subjectName", "priority", "completed"],
+      "/api/events": ["_id", "title", "date", "type", "__v"],
+      "/api/study-sessions": ["_id", "subjectName", "startedAt", "endedAt", "durationSeconds"],
+    };
+    for (const [path, fields] of Object.entries(calendarFields)) {
+      const full = (await call(alice, path)).body;
+      const expected = path === "/api/tasks" ? full.filter(row => row.dueDate && !row.completed) : full;
+      const result = await call(alice, path + "?view=calendar&userId=" + bob);
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body, expected.map(row => pick(row, fields)), path);
+      assert.equal((await call("guest", path + "?view=calendar")).status, 401);
+      const response = await fetch(base + path + "?view=calendar", {
+        headers: { Authorization: "Bearer " + alice },
+      });
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      await response.body.cancel();
+    }
+    await Task.deleteMany({ _id: { $in: Object.values(calendarTasks.insertedIds) } });
+    await Event.deleteOne({ _id: calendarEvent.insertedId });
+    await StudySession.deleteOne({ _id: calendarSession.insertedId });
+
     // No unauthorized mutation reached another account's records.
     assert.equal((await Note.countDocuments({ userId: alice })), 1);
     assert.equal((await Subject.findById(subjectId)).name, "Alice private subject");

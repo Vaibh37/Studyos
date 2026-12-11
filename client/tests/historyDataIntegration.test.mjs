@@ -80,6 +80,12 @@ test("Calendar/Dashboard service keeps pending deadlines, stable ties and shared
   assert.deepEqual(fixture.reads, [
     ["cache", "/api/events", { fresh: true }], ["cache", "/api/tasks", { fresh: true }],
   ]);
+  fixture.reads = [];
+  assert.deepEqual(await getCalendarEvents(false, { cache: true, view: "calendar" }), guest);
+  assert.deepEqual(fixture.reads, [
+    ["cache", "/api/events", { fresh: false, view: "calendar" }],
+    ["cache", "/api/tasks", { fresh: false, view: "calendar" }],
+  ]);
 });
 
 test("session service applies only its guest ordering while preserving authenticated response order", async () => {
@@ -96,9 +102,11 @@ test("session service applies only its guest ordering while preserving authentic
     new Date(b.startedAt) - new Date(a.startedAt)));
   assert.equal(await getStudySessions(false, { cache: true, fresh: true }), sessions);
   assert.equal(await getCalendarStudySessions(false), sessions);
+  assert.equal(await getCalendarStudySessions(false, { cache: true, fresh: true }), sessions);
   assert.deepEqual(fixture.reads, [
     ["guest", "studySessions"], ["guest", "studySessions"],
     ["cache", "/api/study-sessions", { fresh: true }], ["api", "/api/study-sessions"],
+    ["cache", "/api/study-sessions", { fresh: true, view: "calendar" }],
   ]);
 });
 
