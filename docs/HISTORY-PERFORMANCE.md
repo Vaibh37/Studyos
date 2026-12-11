@@ -38,6 +38,29 @@ isolated environment before running route-probe.mjs in the Firebase emulator.
 The optional history-performance workflow runs all six combinations.
 No network load against production.
 
+### Targeted Calendar, Focus and Notes probes
+
+Set `STUDYOS_HISTORY_ROUTE=calendar`, `focus`, `notes` or `tasks` to run only
+that route against the same fixture. The default six-route profile still runs
+when the variable is omitted. Calendar readiness requires visible month
+content with events and a loaded day summary. Notes readiness requires every
+seeded tile to be mounted. Focus readiness uses the available history control
+on mobile and the populated history count on desktop.
+
+For fixtures with more than three sessions, the Focus probe opens the history
+panel on mobile, checks the full session count and three collapsed rows, and
+clicks View all. The `focus-expansion` row measures from the click to the first
+animation-frame observation of every expected session row. It also records DOM
+count and Chromium script, layout and task durations. It reports the
+interaction independently of cold route readiness.
+
+On the isolated large mobile fixture, Calendar readiness in three observations
+was 2,549.6, 2,053.6 and 1,840.0 ms. The browser recorded 8,334,716 bytes of API
+response bodies per observation, including the task, event and session reads.
+The loopback baseline measures startup and API payload on this fixture. The
+Focus formatter change and paired expansion evidence are recorded in
+[PR #293](https://github.com/Vaibh37/Studyos/pull/293).
+
 Limitations: the sizes run on separate CI jobs, so cross-size comparisons
 are descriptive rather than same-runner causal A/B tests. This establishes
 which operations warrant an optimization; later candidates need paired
