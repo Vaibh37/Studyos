@@ -66,7 +66,8 @@ const taskToCalendarEvent =
 
 export const getCalendarEvents =
   async (isGuest, { cache = false, fresh = false, tasksPromise, eventsPromise, view } = {}) => {
-    const read = path => cache ? readStudyData(path, { fresh, view }) : apiRequest(path);
+    const readOptions = view ? { fresh, view } : { fresh };
+    const read = path => cache ? readStudyData(path, readOptions) : apiRequest(path);
     const [events, tasks] = await Promise.all([
       eventsPromise || (isGuest ? localDb.getAll("events") : read("/api/events")),
       tasksPromise || (isGuest ? localDb.getAll("tasks") : read("/api/tasks")),
