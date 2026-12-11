@@ -8,6 +8,7 @@ import { flashcardDeckDeletionJourney } from "./flashcardDeckDeletion.mjs";
 import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
+import { boundedTaskRenderingJourney } from "./boundedTaskRendering.mjs";
 import { guestCalendarConflictsJourney } from "./guestCalendarConflicts.mjs";
 import { offlineWorkspaceJourney } from "./offlineWorkspaceJourney.mjs";
 import { documentStudyJourney } from "./documentStudyJourney.mjs";
@@ -2520,6 +2521,7 @@ try {
     await guestFocusCompletionJourney({ newPage, WEB, root });
     await guestMigrationSnapshotJourney({ newPage, WEB, root });
     await guestTaskUpdatesJourney({ newPage, WEB });
+    await boundedTaskRenderingJourney({newPage,WEB});
     await guestNoteConflictsJourney({ newPage, WEB });
   }
   if (enabled("guest-documents")) {

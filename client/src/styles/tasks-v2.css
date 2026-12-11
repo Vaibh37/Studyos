@@ -3282,3 +3282,15 @@ body:has(.v2t-clean) .study-date-footer button {
   }
   #root .v2t-page.v2t-dense .task-icon-button { width: 35px !important; height: 44px !important; }
 }
+
+
+/* Only large groups show a compact progressive disclosure control. */
+.td-group-more {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 10px 2px; color: var(--color-text-muted); font-size: 12px;
+}
+.td-group-more span { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
+.td-group-more button { min-height: 36px; }
+@media (max-width: 700px) {
+  .td-group-more button { min-height: 44px; }
+}

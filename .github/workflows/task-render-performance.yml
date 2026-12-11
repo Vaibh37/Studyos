@@ -1,0 +1,105 @@
+name: StudyOS paired task rendering performance
+on:
+  pull_request:
+    paths:
+      - "client/src/pages/Tasks.jsx"
+      - "client/src/components/TaskItem.jsx"
+      - "client/src/services/taskLibrary.js"
+      - "client/src/styles/tasks-v2.css"
+      - "ops/performance/compare-task-render.mjs"
+      - ".github/workflows/task-render-performance.yml"
+permissions:
+  contents: read
+jobs:
+  task-render-ab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, mobile]
+        size: [small, medium, large]
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    env:
+      STUDYOS_E2E: isolated-local-only
+      STUDYOS_PROFILE_SUITE: history
+      STUDYOS_HISTORY_ROUTE: tasks
+      STUDYOS_HISTORY_SIZE: ${{ matrix.size }}
+      STUDYOS_PROFILE_DEVICE: ${{ matrix.device }}
+      STUDYOS_PROFILE_TRIALS: "3"
+      CI: "true"
+      FIREBASE_CLI_DISABLE_USAGE: "true"
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+            ops/ci-tools/package-lock.json
+      - name: Prepare pinned base and candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          git worktree add --detach "$RUNNER_TEMP/studyos-base" "$BASE_SHA"
+          for lock in client/package-lock.json server/package-lock.json ops/ci-tools/package-lock.json; do
+            cmp "$lock" "$RUNNER_TEMP/studyos-base/$lock"
+          done
+          # Both variants use the exact same measurement harness, not their
+          # historical measurement code. Application files are untouched.
+          mkdir -p "$RUNNER_TEMP/studyos-base/ops/performance"
+          cp ops/performance/route-probe.mjs "$RUNNER_TEMP/studyos-base/ops/performance/route-probe.mjs"
+          for root in "$GITHUB_WORKSPACE" "$RUNNER_TEMP/studyos-base"; do
+            (
+              cd "$root"
+              npm ci --prefix client
+              npm ci --prefix server
+              npm ci --prefix ops/ci-tools --no-audit --no-fund
+              npm run prebuild --prefix client
+              node --check ops/performance/route-probe.mjs
+            )
+          done
+          ops/ci-tools/node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Paired task observations (same runner, alternating blocks)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/task-render-measurements"
+          # Counterbalance first/last position on each runner. The two
+          # middle blocks belong to the other revision. Each block has a
+          # new isolated emulator, synthetic account and backend fixture.
+          if [[ "$STUDYOS_PROFILE_DEVICE" == desktop ]]; then
+            order=(base candidate candidate base)
+          else
+            order=(candidate base base candidate)
+          fi
+          for i in "${!order[@]}"; do
+            variant="${order[$i]}"
+            root="$GITHUB_WORKSPACE"
+            if [[ "$variant" == base ]]; then root="$RUNNER_TEMP/studyos-base"; fi
+            (
+              cd "$root"
+              export STUDYOS_PROFILE_REVISION="$(git rev-parse HEAD)"
+              ops/ci-tools/node_modules/.bin/firebase emulators:exec --only auth --project demo-studyos-e2e --config ops/e2e/firebase.json --non-interactive "node ops/performance/route-probe.mjs"
+            ) | tee "$RUNNER_TEMP/task-render-block.log"
+            grep '^STUDYOS_PROFILE ' "$RUNNER_TEMP/task-render-block.log" > "$RUNNER_TEMP/task-render-measurements/$i-$variant.jsonl"
+          done
+          node ops/performance/compare-task-render.mjs "$RUNNER_TEMP/task-render-measurements" | tee "$RUNNER_TEMP/task-render-measurements/comparison.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: task-render-ab-${{ matrix.device }}-${{ matrix.size }}
+          path: ${{ runner.temp }}/task-render-measurements/
+          retention-days: 14
