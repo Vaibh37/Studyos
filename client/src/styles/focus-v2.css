@@ -994,6 +994,12 @@
   border-bottom: 0;
 }
 
+/* Defer static text while keeping session controls available to the dialog. */
+.v2f-clean .v2f-history-item:nth-child(n + 25) > :is(.v2f-history-copy, .v2f-history-duration) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 5rem auto 2.5rem;
+}
+
 .v2f-clean .v2f-history-icon {
   display: flex;
   color: var(--color-text-muted);
