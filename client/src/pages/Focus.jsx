@@ -236,7 +236,7 @@ const formatStudyTime =
 
 const formatSessionDate =
   (
-    value, todayKey
+    value, todayKey, formatters
   ) => {
     const date =
       new Date(
@@ -254,37 +254,21 @@ const formatSessionDate =
     if (
       isToday(date, todayKey)
     ) {
-      return `Today · ${date.toLocaleTimeString(
-        "en-IN",
-        {
-          hour:
-            "2-digit",
-
-          minute:
-            "2-digit",
-        }
-      )}`;
+      formatters.time ??= new Intl.DateTimeFormat("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      return `Today · ${formatters.time.format(date)}`;
     }
 
-    return date.toLocaleDateString(
-      "en-IN",
-      {
-        day:
-          "numeric",
-
-        month:
-          "short",
-
-        year:
-          "numeric",
-
-        hour:
-          "2-digit",
-
-        minute:
-          "2-digit",
-      }
-    );
+    formatters.history ??= new Intl.DateTimeFormat("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return formatters.history.format(date);
   };
 
 
@@ -3511,6 +3495,7 @@ const FocusHistory = memo(function FocusHistory({
   setShowAllSessions, setOpenSessionMenu, setSessionToDelete,
 }) {
   const visibleSessions = showAllSessions ? sessions : sessions.slice(0, 3);
+  const dateFormatters = {};
   return (
     <section
       className="v2f-history"
@@ -3568,7 +3553,7 @@ const FocusHistory = memo(function FocusHistory({
                 </strong>
                 <span>
                   {formatSessionDate(
-                    session.endedAt || session.startedAt, todayKey
+                    session.endedAt || session.startedAt, todayKey, dateFormatters
                   )}
                 </span>
               </div>

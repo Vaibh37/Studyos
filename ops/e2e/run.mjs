@@ -727,6 +727,19 @@ async function focusHistoryJourney() {
           return original.call(this, locale, options);
         };
       }
+      const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...originalFormat,
+        get() {
+          const format = originalFormat.get.call(this);
+          const { locale, hour, minute } = this.resolvedOptions();
+          if (locale !== "en-IN" || hour !== "2-digit" || minute !== "2-digit") return format;
+          return (...args) => {
+            window.__focusHistoryDateFormats++;
+            return format(...args);
+          };
+        },
+      });
     });
     await go(page, "/app/focus", "Focus");
     await visible(page.getByText("No study sessions yet", { exact: true }));
@@ -759,6 +772,8 @@ async function focusHistoryJourney() {
     assert.equal(await rows.count(), 3);
     await button(page, "View all").click();
     assert.equal(await rows.count(), 60);
+    assert(await page.evaluate(() => window.__focusHistoryDateFormats) >= 60,
+      "The date-format probe must observe the expanded history");
     const first = rows.first();
     await visible(first.getByText("History 0", { exact: true }));
     assert.match(await first.locator(".v2f-history-copy span").textContent(), /^Today · /);
