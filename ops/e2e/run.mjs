@@ -828,6 +828,11 @@ async function focusHistoryJourney() {
       await secondLastAction.focus();
       await mobilePage.keyboard.press("Tab");
       assert(await lastAction.evaluate(element => element === document.activeElement));
+      const close = button(mobilePage, "Close Focus panel");
+      await mobilePage.keyboard.press("Tab");
+      assert(await close.evaluate(element => element === document.activeElement));
+      await mobilePage.keyboard.press("Shift+Tab");
+      assert(await lastAction.evaluate(element => element === document.activeElement));
       await mobilePage.keyboard.press("Enter");
       await button(mobileRows.last(), "Delete session").click({ trial: true });
       console.log("PASS mobile Focus keeps distant session actions reachable and clickable by keyboard");
