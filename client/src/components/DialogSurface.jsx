@@ -6,7 +6,14 @@ const isolation = createModalIsolation();
 const canFocus = element => element instanceof HTMLElement && element.isConnected &&
   !element.closest("[inert]") && !element.matches(":disabled") &&
   element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
-const tabbable = element => canFocus(element) && element.tabIndex >= 0;
+const tabbable = element => element.tabIndex >= 0 && canFocus(element);
+
+function findTabbable(elements, start, step) {
+  for (let index = start; index >= 0 && index < elements.length; index += step) {
+    if (tabbable(elements[index])) return elements[index];
+  }
+  return null;
+}
 
 // Preserve the existing layout and portal layering, while making a modal
 // genuinely modal for both keyboard users and assistive technology.
@@ -19,11 +26,11 @@ export function useDialogFocus(ref, active, onDismiss, initialFocus) {
     const opener = document.activeElement;
     const entry = isolation.add(surface);
     const top = () => isolation.top() === entry;
-    const elements = () => [...surface.querySelectorAll(focusSelector)].filter(tabbable);
+    const elements = () => [...surface.querySelectorAll(focusSelector)];
     const initial = () => {
       const preferred = latest.current.initialFocus && surface.querySelector(latest.current.initialFocus);
       const cancel = [...surface.querySelectorAll("button")].find(button => button.textContent.trim() === "Cancel");
-      return (canFocus(preferred) && preferred) || (canFocus(cancel) && cancel) || elements()[0] || surface;
+      return (canFocus(preferred) && preferred) || (canFocus(cancel) && cancel) || findTabbable(elements(), 0, 1) || surface;
     };
     const popupFor = element => {
       const popup = element?.closest?.("[data-study-popover]");
@@ -53,10 +60,12 @@ export function useDialogFocus(ref, active, onDismiss, initialFocus) {
       } else if (event.key === "Tab") {
         const items = elements();
         const index = items.indexOf(focused);
-        if (!items.length || index < 0 || (event.shiftKey ? index === 0 : index === items.length - 1)) {
-          event.preventDefault();
-          (items.length ? items[event.shiftKey ? items.length - 1 : 0] : surface).focus();
-        }
+        const step = event.shiftKey ? -1 : 1;
+        // Only inspect controls until the browser has a next focus target.
+        if (index >= 0 && tabbable(focused) && findTabbable(items, index + step, step)) return;
+        event.preventDefault();
+        const first = event.shiftKey ? items.length - 1 : 0;
+        (findTabbable(items, first, step) || surface).focus();
       }
     };
     if (top()) initial().focus({ preventScroll: true });

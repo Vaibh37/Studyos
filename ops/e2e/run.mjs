@@ -777,6 +777,7 @@ async function focusHistoryJourney() {
     const first = rows.first();
     await visible(first.getByText("History 0", { exact: true }));
     assert.match(await first.locator(".v2f-history-copy span").textContent(), /^Today · /);
+    const historyFixture = await context.storageState({ indexedDB: true });
 
     // Move the calendar close to midnight before starting a real guest timer.
     await page.clock.setSystemTime(new Date("2026-11-30T23:59:00Z"));
@@ -812,6 +813,30 @@ async function focusHistoryJourney() {
     assert.equal(await rows.count(), 3);
     await visible(button(page, "Pause"));
     console.log("PASS Focus countdown skips unchanged expanded history, refreshes midnight labels, preserves actions and deletes the correct guest session");
+
+    const mobileHistory = await newPage(true, { storageState: historyFixture, timezoneId: "UTC" });
+    try {
+      const mobilePage = mobileHistory.page;
+      await go(mobilePage, "/app/focus", "Focus");
+      await button(mobilePage, "Focus history").click();
+      const history = mobilePage.getByRole("region", { name: "Study history", exact: true });
+      const mobileRows = history.locator(".v2f-history-item");
+      await button(history, "View all").click();
+      assert.equal(await mobileRows.count(), 60);
+      const secondLastAction = button(mobileRows.nth(58), "Session actions");
+      const lastAction = button(mobileRows.last(), "Session actions");
+      await secondLastAction.focus();
+      await mobilePage.keyboard.press("Tab");
+      assert(await lastAction.evaluate(element => element === document.activeElement));
+      const close = button(mobilePage, "Close Focus panel");
+      await mobilePage.keyboard.press("Tab");
+      assert(await close.evaluate(element => element === document.activeElement));
+      await mobilePage.keyboard.press("Shift+Tab");
+      assert(await lastAction.evaluate(element => element === document.activeElement));
+      await mobilePage.keyboard.press("Enter");
+      await button(mobileRows.last(), "Delete session").click({ trial: true });
+      console.log("PASS mobile Focus keeps distant session actions reachable and clickable by keyboard");
+    } finally { await mobileHistory.context.close(); }
   } finally { await context.close(); }
 }
 
