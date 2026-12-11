@@ -1390,6 +1390,7 @@ async function accountCalendarConflictsJourney({ context, page: first }) {
     await button(first, "Save changes").click();
     const missing = await retry;
     assert.equal(missing.status(), 404);
+    assert.equal(missing.request().postDataJSON().expectedRevision, 1);
     await visible(first.locator(".v2c-message.is-error").getByText(/no longer exists/));
     assert.equal(await title(first).inputValue(), "Draft after cloud deletion");
     await button(first, "Cancel").click();

@@ -600,7 +600,7 @@ function Calendar() {
           sessionData,
         ] =
           await Promise.all([
-            getCalendarEvents(isGuest, { cache: true, fresh: manual }),
+            getCalendarEvents(isGuest, { cache: true, fresh: manual, view: "calendar" }),
 
             getCalendarStudySessions(isGuest, { cache: true, fresh: manual }),
           ]);
@@ -1189,7 +1189,7 @@ function Calendar() {
           // Never replace the form with a newer row or retry automatically.
           // Refresh the list separately, so the user can review and reopen it.
           try {
-            const latest = await getCalendarEvents(isGuest, { cache: true, fresh: true });
+            const latest = await getCalendarEvents(isGuest, { cache: true, fresh: true, view: "calendar" });
             setEvents(latest);
           } catch (refreshError) {
             console.error("Could not refresh conflicting event:", refreshError);
