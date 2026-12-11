@@ -1201,9 +1201,6 @@
 }
 
 .n3-clean .n3-tile {
-  /* Keep the full library searchable and defer layout for offscreen entries. */
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 57px;
   display: flex;
   position: relative;
   width: 100%;
@@ -1214,6 +1211,12 @@
   background: transparent;
   color: var(--color-text);
   transition: background 120ms ease;
+}
+
+/* Keep the first screen eager and let longer groups defer offscreen layout. */
+.n3-clean .nr-note-group > .n3-tile:nth-of-type(n + 25) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 57px;
 }
 
 .n3-clean .n3-tile::before {
