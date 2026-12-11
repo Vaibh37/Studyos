@@ -848,14 +848,28 @@ async function calendarGridJourney() {
       localStorage.setItem("studyos_guest_mode", "true");
       localStorage.setItem("studyos_onboarding_v1:guest", "completed");
       window.__calendarDateFormats = 0;
+      const isCalendarDate = (locale, options) => locale === "en-IN" && options?.weekday === "long" &&
+        options?.month === "long" && options?.year === "numeric" && options?.day === "numeric";
       const original = Date.prototype.toLocaleDateString;
       Date.prototype.toLocaleDateString = function (locale, options) {
-        if (locale === "en-IN" && options?.weekday === "long" &&
-            options?.month === "long" && options?.year === "numeric" && options?.day === "numeric") {
+        if (isCalendarDate(locale, options)) {
           window.__calendarDateFormats++;
         }
         return original.call(this, locale, options);
       };
+      const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...originalFormat,
+        get() {
+          const format = originalFormat.get.call(this);
+          const options = this.resolvedOptions();
+          if (!isCalendarDate(options.locale, options)) return format;
+          return (...args) => {
+            window.__calendarDateFormats++;
+            return format(...args);
+          };
+        },
+      });
     });
     await go(page, "/app/calendar", "Calendar");
     await visible(page.getByText("Nothing scheduled", { exact: true }));
