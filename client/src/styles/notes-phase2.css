@@ -1201,6 +1201,9 @@
 }
 
 .n3-clean .n3-tile {
+  /* Keep the full library searchable and defer layout for offscreen entries. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 57px;
   display: flex;
   position: relative;
   width: 100%;

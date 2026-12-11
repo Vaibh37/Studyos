@@ -965,6 +965,7 @@ async function noteTileJourney() {
     await visible(editor);
     assert.equal(await tiles.count(), 120);
     assert.equal(await title.inputValue(), "Fixture note 000");
+    await tile("119").scrollIntoViewIfNeeded();
     await visible(tile("119").getByText("Just now", { exact: true }));
     const initial = await page.evaluate(() => ({
       reads: new Set(window.__noteTileReads).size, formats: window.__noteTileDateFormats,
@@ -994,6 +995,7 @@ async function noteTileJourney() {
     // library interaction; memoized cards must not freeze the displayed age.
     await page.clock.fastForward(60_000);
     await tile("002").click();
+    await tile("119").scrollIntoViewIfNeeded();
     await visible(tile("119").getByText("1m ago", { exact: true }));
     await reset();
     await button(page, "Pin note").click();
@@ -1016,7 +1018,11 @@ async function noteTileJourney() {
     assert.equal(await tiles.count(), 99);
     await search.fill("");
     assert.equal(await tiles.count(), 120);
-    console.log("PASS note cards skip unrelated selection/pin renders, update elapsed labels, preserve edits and filtering");
+    const offscreen = tile("118");
+    await offscreen.press("Enter");
+    assert.equal(await title.inputValue(), "Fixture note 118");
+    assert.equal(await offscreen.getAttribute("aria-current"), "true");
+    console.log("PASS note cards skip unrelated renders and preserve labels, edits, filtering and keyboard selection");
   } finally { await context.close(); }
 }
 

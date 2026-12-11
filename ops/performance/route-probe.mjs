@@ -36,8 +36,8 @@ const routes = [
   ["settings", "Settings"]
 ];
 const historyRoute = process.env.STUDYOS_HISTORY_ROUTE || "all";
-assert(historyRoute === "all" || (suite === "history" && historyRoute === "tasks"));
-const measuredRoutes = historyRoute === "tasks" ? routes.filter(([route]) => route === "tasks") : suite === "startup"
+assert(historyRoute === "all" || (suite === "history" && ["tasks", "notes"].includes(historyRoute)));
+const measuredRoutes = historyRoute !== "all" ? routes.filter(([route]) => route === historyRoute) : suite === "startup"
   ? routes.filter(([route]) => ["dashboard", "subjects", "progress"].includes(route))
   : suite === "history" ? routes.filter(([route]) => ["dashboard","tasks","subjects","notes","progress","settings"].includes(route))
   : routes;
@@ -252,6 +252,7 @@ async function probe(mode, route, heading, trial, state) {
               .reduce((n,el)=>n+Number(el.dataset.taskRemaining),0)===counts.tasks &&
             visible(main.querySelector(".task-v2"));
           if(route==="notes") complete=number(main.querySelector(".n3-library-heading span"))===counts.notes &&
+            main.querySelectorAll(".n3-tile").length===counts.notes &&
             visible(main.querySelector(".n3-tile"));
           if(route==="subjects") complete=main.querySelectorAll(".sl-item").length===counts.subjects &&
             visible(main.querySelector(".sl-name-copy strong"));
