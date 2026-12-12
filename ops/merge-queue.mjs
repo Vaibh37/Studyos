@@ -1,5 +1,6 @@
 // Dependency-free, fail-closed merge queue. Never executes candidate code.
 import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
 const OWNER = 158248067;
 const SHA = /^[a-f0-9]{40}$/;
 
@@ -7,7 +8,7 @@ function parseLedger(comments) {
   const queue = new Map();
   // Delegation is off until the owner grants it in the coordination ledger.
   // A revoked grant cannot be reused by a previously queued ready entry.
-  let grant = null, nativeGrant = null;
+  let grant = null, nativeGrant = null, paused = false;
   const cancelled = new Set();
   const clearDelegated = () => {
     for (const [n, request] of queue) if (request.delegated) queue.delete(n);
@@ -16,6 +17,8 @@ function parseLedger(comments) {
     if (comment.user?.id !== OWNER || comment.user?.type !== "User" ||
         !Number.isSafeInteger(comment.id) || comment.id <= 0) continue;
     for (const line of String(comment.body || "").split(/\r?\n/)) {
+      if (line === "/merge-queue pause") { paused = true; continue; }
+      if (line === "/merge-queue resume") { paused = false; continue; }
       if (line === "/merge-queue delegate enable") {
         if (grant === null) grant = comment.id;
         continue;
@@ -58,7 +61,7 @@ function parseLedger(comments) {
       }
     }
   }
-  return { requests: [...queue.values()], grant, nativeGrant, cancelled };
+  return { requests: [...queue.values()], grant, nativeGrant, cancelled, paused };
 }
 function parseQueue(comments) { return parseLedger(comments).requests; }
 
@@ -182,16 +185,23 @@ function verifyRules(rules) {
 
 function selectRun(data, pr, repo, base) {
   if (!Array.isArray(data.workflow_runs)) throw Error("Incomplete workflow response");
-  return data.workflow_runs.find(r=>r.event==="pull_request" && r.head_sha===pr.head.sha &&
+  const matching=data.workflow_runs.filter(r=>r.event==="pull_request" && r.head_sha===pr.head.sha &&
     r.head_repository?.full_name?.toLowerCase()===repo.toLowerCase() &&
     r.pull_requests?.some(p=>p.number===pr.number && p.head?.sha===pr.head.sha && (!base||p.base?.sha===base)));
+  if (matching.some(r=>!Number.isSafeInteger(r.id)||r.id<=0)) throw Error("Invalid matching workflow run ID");
+  // Do not trust response order or select a historical success over a newer run.
+  return matching.sort((a,b)=>b.id-a.id||(b.run_attempt||0)-(a.run_attempt||0))[0];
 }
 
 function jobGate(run, data, required) {
   if (!run || run.status!=="completed") return "pending";
   if (run.conclusion!=="success") return "failed";
-  if (!Array.isArray(data?.jobs) || data.total_count>data.jobs.length) return "pending";
-  return required.every(name=>data.jobs.some(j=>j.name===name&&j.status==="completed"&&j.conclusion==="success")) ? "success" : "failed";
+  if (!Array.isArray(data?.jobs) || !Number.isSafeInteger(data.total_count) ||
+      data.total_count!==data.jobs.length) return "pending";
+  return required.every(name=>{
+    const matches=data.jobs.filter(j=>j.name===name);
+    return matches.length===1&&matches[0].status==="completed"&&matches[0].conclusion==="success";
+  }) ? "success" : "failed";
 }
 
 async function exactProof(api, main, head, approved) {
@@ -238,7 +248,7 @@ async function readLedger(api) {
 
 async function approvals(api) { return (await readLedger(api)).requests; }
 
-async function checks(api, pr, repo, base, allowLegacyRefresh = false) {
+async function requiredEvidence(api, pr, repo, base, allowLegacyRefresh = false) {
   const definitions=[
     ["ip-ban-security-checks.yml",["backend-security","frontend-security","security-checks"]],
     ["browser-e2e.yml",["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"]]
@@ -246,26 +256,30 @@ async function checks(api, pr, repo, base, allowLegacyRefresh = false) {
   const result=await Promise.all(definitions.map(async ([file,names])=>{
     const data=await api("actions/workflows/"+file+"/runs?event=pull_request&head_sha="+pr.head.sha+"&per_page=20");
     const run=selectRun(data,pr,repo,base);
-    if (!run||run.status!=="completed") return "pending";
-    if (run.conclusion!=="success") return "failed";
-    if (!Number.isSafeInteger(run.id)) throw Error("Invalid workflow run ID");
+    const evidence={workflow:file,runId:run?.id??null,attempt:run?.run_attempt??null};
+    if (!run||run.status!=="completed") return {...evidence,state:"pending"};
+    if (run.conclusion!=="success") return {...evidence,state:"failed"};
     const jobs=await api("actions/runs/"+run.id+"/jobs?filter=latest&per_page=100");
     const current = jobGate(run,jobs,names);
     // Pre-six-shard branches may be refreshed if their old required suites
     // succeeded. Never use a legacy result to authorize a merge.
     if (current === "failed" && allowLegacyRefresh && !base &&
         file === "browser-e2e.yml") {
-      return jobGate(run,jobs,["authenticated / browser-shard","guest-and-chaos / browser-shard","browser-journeys"]);
+      return {...evidence,state:jobGate(run,jobs,["authenticated / browser-shard","guest-and-chaos / browser-shard","browser-journeys"])};
     }
-    return current;
+    return {...evidence,state:current};
   }));
-  return result.includes("failed") ? "failed" : result.every(x=>x==="success") ? "success" : "pending";
+  const states=result.map(x=>x.state);
+  return {state:states.includes("failed")?"failed":states.every(x=>x==="success")?"success":"pending",runs:result};
+}
+async function checks(api,pr,repo,base,allowLegacyRefresh=false) {
+  return (await requiredEvidence(api,pr,repo,base,allowLegacyRefresh)).state;
 }
 
 async function additionalChecks(api, head) {
   const data=await api("commits/"+head+"/check-runs?filter=latest&per_page=100");
-  if (!Array.isArray(data.check_runs)||data.total_count>data.check_runs.length) return "pending";
-  if (!Number.isSafeInteger(data.total_count) || data.total_count<0) return "pending";
+  if (!Array.isArray(data.check_runs)||!Number.isSafeInteger(data.total_count)||
+      data.total_count!==data.check_runs.length) return "pending";
   if (data.check_runs.some(c=>c.status==="completed"&&!["success","neutral","skipped"].includes(c.conclusion))) return "failed";
   if (data.check_runs.some(c=>c.status!=="completed")) return "pending";
   return "success";
@@ -282,24 +296,72 @@ async function openNumbers(api) {
   throw Error("Open PR pagination bound reached");
 }
 
+function completeStatuses(combined) {
+  if (!Array.isArray(combined.statuses)||!Number.isSafeInteger(combined.total_count)||
+      combined.total_count!==combined.statuses.length) return false;
+  const names=combined.statuses.map(s=>s.context);
+  return names.every(n=>typeof n==="string"&&n.length>0)&&new Set(names).size===names.length;
+}
 function otherStatusGate(combined) {
-  if (!Array.isArray(combined.statuses)) return "pending";
+  if (!completeStatuses(combined)) return "pending";
   const other=combined.statuses.filter(s=>s.context!=="Vercel");
   if (other.some(s=>["failure","error"].includes(s.state))) return "failed";
   return other.every(s=>s.state==="success")?"success":"pending";
 }
 
-async function releaseGate(api,pr,repo,main,request,proof) {
-  const [gate,combined,extra]=await Promise.all([
-    checks(api,pr,repo,main),
+// Review comments are not executed or printed. Only GitHub's review states
+// and outstanding review requests are considered; an approval on an older
+// commit is never used as positive release evidence.
+function reviewState(reviews) {
+  if (!Array.isArray(reviews)) return "pending";
+  const decisive=new Map();
+  for (const review of [...reviews].sort((a,b)=>a.id-b.id)) {
+    if(!Number.isSafeInteger(review.id)||review.id<=0||
+       !Number.isSafeInteger(review.user?.id)||review.user.id<=0) return "pending";
+    if(["APPROVED","CHANGES_REQUESTED","DISMISSED"].includes(review.state)) decisive.set(review.user.id,review.state);
+    else if(!["COMMENTED","PENDING"].includes(review.state)) return "pending";
+  }
+  return [...decisive.values()].includes("CHANGES_REQUESTED")?"failed":"success";
+}
+async function reviewGate(api,pr) {
+  if(!Array.isArray(pr.requested_reviewers)||!Array.isArray(pr.requested_teams)) return "pending";
+  if(pr.requested_reviewers.length||pr.requested_teams.length) return "pending";
+  const reviews=[];
+  for(let page=1;page<=5;page++) {
+    const batch=await api("pulls/"+pr.number+"/reviews?per_page=100&page="+page);
+    if(!Array.isArray(batch)||batch.length>100) return "pending";
+    reviews.push(...batch);
+    if(batch.length<100) {
+      if(new Set(reviews.map(r=>r.id)).size!==reviews.length) return "pending";
+      return reviewState(reviews);
+    }
+  }
+  return "pending";
+}
+
+async function releaseEvidence(api,pr,repo,main,request,proof) {
+  const [required,combined,extra,review]=await Promise.all([
+    requiredEvidence(api,pr,repo,main),
     api("commits/"+pr.head.sha+"/status?per_page=100"),
-    additionalChecks(api,pr.head.sha)
+    additionalChecks(api,pr.head.sha),
+    reviewGate(api,pr)
   ]);
   if (combined.sha!==pr.head.sha) throw Error("Status SHA mismatch");
-  const preview=previewGate(combined,previewExempt(pr,request,proof.changes));
+  const preview=completeStatuses(combined)?previewGate(combined,previewExempt(pr,request,proof.changes)):"pending";
   const statuses=otherStatusGate(combined);
-  const gates=[gate,preview,extra,statuses];
-  return gates.includes("failed")?"failed":gates.every(x=>x==="success")?"success":"pending";
+  const gates={required:required.state,preview,extra,statuses,review};
+  const states=Object.values(gates);
+  return {state:states.includes("failed")?"failed":states.every(x=>x==="success")?"success":"pending",gates,runs:required.runs};
+}
+async function releaseGate(api,pr,repo,main,request,proof) {
+  return (await releaseEvidence(api,pr,repo,main,request,proof)).state;
+}
+function receipt(pr,main,request,proof,evidence) {
+  return {schema:1,pr:pr.number,head:pr.head.sha,base:main,
+    lane:request.native?"native-docs":request.delegated?"delegated":"manual",
+    authority:request.approval??request.nativeGrant??null,
+    deltaSha256:createHash("sha256").update(JSON.stringify(proof.changes)).digest("hex"),
+    files:proof.changes.length,gates:evidence.gates,runs:evidence.runs};
 }
 
 async function planCandidate(api,read,pr,request,repo,main) {
@@ -319,19 +381,23 @@ async function planCandidate(api,read,pr,request,repo,main) {
   }
   if (request.ciOnly&&!previewExempt(pr,request,proof.changes)) return blocked("preview exemption not permitted");
   if (proof.behind) {
-    const gate=await checks(api,pr,repo,null,true);
-    if (gate==="failed") return blocked("failed CI; fix and revalidate");
+    const [gate,review]=await Promise.all([checks(api,pr,repo,null,true),reviewGate(api,pr)]);
+    if (gate==="failed"||review==="failed") return blocked("failed CI or requested changes; fix and revalidate");
+    if (gate!=="success"||review!=="success") return pending("stale candidate still validating or awaiting review");
     return {state:"sync",reason:"safe unchanged delta behind main",proof};
   }
-  const gate=await releaseGate(api,pr,repo,main,request,proof);
-  if (gate==="failed") return blocked("failed CI, preview or extra check");
-  if (gate!=="success") return pending("waiting for exact-head current-base CI, preview or extra check");
-  if (!["clean","unstable"].includes(pr.mergeable_state)) return pending("GitHub merge requirements still pending");
-  return {state:"merge",reason:"all exact-head gates passed",proof};
+  const evidence=await releaseEvidence(api,pr,repo,main,request,proof);
+  const incomplete=Object.entries(evidence.gates).filter(([,v])=>v!=="success").map(([k,v])=>k+"="+v).join(", ");
+  const audit=receipt(pr,main,request,proof,evidence);
+  if (evidence.state==="failed") return {...blocked("release gate: "+incomplete),audit};
+  if (evidence.state!=="success") return {...pending("release gate: "+incomplete),audit};
+  if (!["clean","unstable"].includes(pr.mergeable_state)) return {...pending("GitHub merge requirements still pending"),audit};
+  return {state:"merge",reason:"all exact-head gates passed",proof,audit};
 }
 
 function sameRequest(a,b) { return JSON.stringify(a)===JSON.stringify(b); }
 function stillAuthorized(ledger,pr,request,repo) {
+  if(ledger.paused) return false;
   if (request.native) return sameRequest(nativeRequest(pr,ledger,repo),request);
   return ledger.requests.some(x=>sameRequest(x,request));
 }
@@ -346,6 +412,7 @@ async function tick(api, repo, apply, log, options={}) {
     log("Trusted worker snapshot is stale; defer to current-main event");
     return "waiting";
   }
+  if(ledger.paused) {log("Queue paused by owner ledger; no writes");return "waiting";}
   const requests=ledger.requests.filter(request=>open.has(request.n));
   if (requests.length>100) throw Error("Too many active queue requests");
   const prs=new Map();
@@ -374,13 +441,21 @@ async function tick(api, repo, apply, log, options={}) {
   // Avoid head-of-line blocking: scan past pending/blocked entries to find
   // the first fully verified merge. Refresh at most one candidate only when
   // no current-head candidate is awaiting checks, conserving CI/preview quota.
-  for (const request of requests) {
-    const pr=await getPr(request.n);
-    const plan=await planCandidate(api,read,pr,request,repo,main);
-    log("#"+request.n+" "+plan.state+": "+plan.reason);
-    if (plan.state==="pending") waiting=true;
-    if (plan.state==="sync"&&!refresh) refresh={pr,request,plan};
-    if (plan.state==="merge") { selected={pr,request,plan}; break; }
+  // Read-only planning is concurrent in bounded batches; selection stays in
+  // ledger order, and no worker in this batch can perform a mutation.
+  for(let start=0;start<requests.length&&!selected;start+=3) {
+    const batch=await Promise.all(requests.slice(start,start+3).map(async request=>{
+      const pr=await getPr(request.n);
+      return {pr,request,plan:await planCandidate(api,read,pr,request,repo,main)};
+    }));
+    for(const candidate of batch) {
+      const {request,plan}=candidate;
+      log("#"+request.n+" "+plan.state+": "+plan.reason);
+      if(plan.audit) log("EVIDENCE "+JSON.stringify(plan.audit));
+      if(plan.state==="pending") waiting=true;
+      if(plan.state==="sync"&&!refresh) refresh=candidate;
+      if(plan.state==="merge"&&!selected) selected=candidate;
+    }
   }
   if (!selected) {
     if (waiting) {
@@ -395,8 +470,14 @@ async function tick(api, repo, apply, log, options={}) {
   if (!apply) {log("Dry run: would "+action+" #"+request.n+" at "+pr.head.sha);return action;}
   // Recheck exact-head release evidence immediately before the final authority
   // read. A changed check, status, or Vercel result never becomes a merge.
-  if (action==="merge" && await releaseGate(api,pr,repo,main,request,plan.proof)!=="success") {
-    log("#"+request.n+" release evidence changed; no write");return "waiting";
+  if(action==="merge") {
+    const evidence=await releaseEvidence(api,pr,repo,main,request,plan.proof);
+    if(evidence.state!=="success") {
+      log("#"+request.n+" release evidence changed; no write");return "waiting";
+    }
+    log("FINAL_EVIDENCE "+JSON.stringify(receipt(pr,main,request,plan.proof,evidence)));
+  } else if(await reviewGate(api,pr)!=="success"||await checks(api,pr,repo,null,true)!=="success") {
+    log("#"+request.n+" synchronization evidence changed; no write");return "waiting";
   }
   const [fresh,base,latest,latestRules]=await Promise.all([
     api("pulls/"+request.n),api("git/ref/heads/main"),readLedger(api),api("rulesets/28539155")
@@ -404,6 +485,8 @@ async function tick(api, repo, apply, log, options={}) {
   if (!eligible(fresh,request.n,repo)||!authorizedCandidate(fresh,request)||fresh.mergeable!==true||fresh.head.sha!==pr.head.sha||
       (fresh.base.sha!==main&&fresh.base.sha!==pr.base.sha)||
       base.object?.sha!==main||!verifyRules(latestRules)||!stillAuthorized(latest,fresh,request,repo)||
+      !Array.isArray(fresh.requested_reviewers)||fresh.requested_reviewers.length!==0||
+      !Array.isArray(fresh.requested_teams)||fresh.requested_teams.length!==0||
       (action==="merge"&&!["clean","unstable"].includes(fresh.mergeable_state))) {
     log("Candidate, approval or base changed; no write");return "waiting";
   }
@@ -430,16 +513,34 @@ async function queue(api,repo,apply,log,options={}) {
   return "handoff";
 }
 
-function githubApi(repo, token) {
-  return async (path, options={}) => {
-    const response=await fetch("https://api.github.com/repos/"+repo+"/"+path,{
-      method:options.method||"GET",redirect:"error",
-      headers:{"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
-      body:options.body===undefined?undefined:JSON.stringify(options.body),
-      signal:AbortSignal.timeout(15000)
-    });
-    if (!response.ok||(options.expected&&response.status!==options.expected)) throw Error("GitHub API "+response.status+"; no automatic write retry");
-    return response.json();
+// A reconcile has a bounded request/deadline budget. Retry only safe GETs
+// after a short transient transport/server failure; never retry an ambiguous
+// update/merge, rate-limited request, authorization failure or conflict.
+function githubApi(repo,token,{fetcher=fetch,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),now=Date.now,maxRequests=400,timeoutMs=210000}={}) {
+  const deadline=now()+timeoutMs;
+  let count=0;
+  return async(path,options={})=>{
+    const method=options.method||"GET";
+    const attempts=method==="GET"?2:1;
+    for(let attempt=0;attempt<attempts;attempt++) {
+      if(++count>maxRequests||now()>=deadline) throw Error("Queue API budget exhausted; reconcile on next event");
+      let response;
+      try {
+        response=await fetcher("https://api.github.com/repos/"+repo+"/"+path,{
+          method,redirect:"error",
+          headers:{"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
+          body:options.body===undefined?undefined:JSON.stringify(options.body),
+          signal:AbortSignal.timeout(Math.max(1,Math.min(15000,deadline-now())))
+        });
+      } catch {
+        if(attempt+1<attempts){await sleep(350);continue;}
+        throw Error(method==="GET"?"GitHub read transport failed; reconcile on next event":"GitHub write outcome uncertain; reconcile on next event");
+      }
+      if([502,503,504].includes(response.status)&&attempt+1<attempts) {await sleep(350);continue;}
+      if(!response.ok||(options.expected&&response.status!==options.expected)) throw Error("GitHub API "+response.status+"; no automatic write retry");
+      return response.json();
+    }
+    throw Error("Queue API attempt bound exceeded");
   };
 }
 
@@ -465,7 +566,7 @@ async function mainEntry() {
   }
 }
 
-export { parseQueue, parseLedger, treeMap, delta, sameDelta, safeScope, delegatedScope, nativeScope, nativeRequest, authorizedCandidate, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, otherStatusGate, releaseGate, planCandidate, tick, queue };
+export { parseQueue, parseLedger, treeMap, delta, sameDelta, safeScope, delegatedScope, nativeScope, nativeRequest, authorizedCandidate, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, completeStatuses, otherStatusGate, reviewState, reviewGate, requiredEvidence, releaseEvidence, releaseGate, receipt, planCandidate, githubApi, tick, queue };
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   mainEntry().catch(error => { console.error(error.message); process.exitCode=1; });
 }

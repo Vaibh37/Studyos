@@ -62,7 +62,7 @@ jobs:
           (github.event.action != 'created' ||
            startsWith(github.event.comment.body, '/merge-queue '))))))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 6
     concurrency:
       group: studyos-current-main-merge-queue
       cancel-in-progress: false

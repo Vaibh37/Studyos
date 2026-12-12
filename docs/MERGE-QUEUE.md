@@ -155,6 +155,49 @@ No extra credentials, permissions, provider settings or branch protection
 changes are needed. Validate the new worker with the mock tests and a
 read-only reconcile, then a single low-risk docs pilot before routine use.
 
+## Evidence-grade reconciliation and operator pause
+
+The planner reads at most three candidates concurrently, but selects exactly
+one action in deterministic ledger order. Each mutation is still serialized.
+A candidate's latest matching required workflow run must succeed, with every
+named job present exactly once. Incomplete or duplicate status/check evidence
+fails closed. Stale branches are refreshed only after the previous required
+suites and review state pass; no pending CI is discarded merely to refresh.
+An outstanding requested reviewer/team or unresolved changes-requested review
+blocks the candidate. Comments do not erase a review decision, and another
+reviewer's approval cannot override it. Review-state evidence is read again
+before either mutation; ordinary GitHub protection remains authoritative.
+
+Actions summaries contain the candidate decision and gate-specific blockers.
+Machine-readable EVIDENCE and FINAL_EVIDENCE records bind the PR number,
+exact head and main SHA, authorization lane/ledger ID, SHA-256 digest of the
+complete reviewed tree delta, required workflow run IDs/attempts, and gate
+states. These are audit receipts, not signatures, durable release attestations
+or proof of hosted behavior. Review and preview content is never printed.
+
+The worker caps each invocation at 400 API requests and 210 seconds before
+starting another request, with per-request timeouts. It retries a transient
+GET transport/502/503/504 failure at most once. Rate limits, permission errors,
+conflicts and uncertain writes stop the reconciliation; never retry writes.
+The next native event re-reads actual PR/base state. This requires no extra
+write permission, hosted service, or long-running process.
+
+For immediate operational control, append one of these commands in issue #217
+as the owner:
+
+```
+/merge-queue pause
+/merge-queue resume
+```
+
+Pause stops both synchronization and merging, retains queued requests, and
+is rechecked immediately before a mutation. Resume does not restore a revoked
+grant or cancelled PR. Use the repository variable kill switch and cancel a
+running job for an emergency stop; a write already accepted by GitHub cannot
+be undone by a subsequent pause. Keep the ledger append-only: comments are
+mutable GitHub objects, not an immutable audit log. Do not delete historical
+pause, cancel or revocation commands.
+
 ## Activation (owner only, disabled by default)
 
 1. Land this PR with the existing required checks and separately review this
