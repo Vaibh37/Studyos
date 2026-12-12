@@ -1,5 +1,5 @@
 import test from "node:test";
-import { parseQueue, treeMap, delta, sameDelta, safeScope, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, tick, queue } from "./merge-queue.mjs";
+import { parseQueue, treeMap, delta, sameDelta, safeScope, delegatedScope, authorizedCandidate, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, tick, queue } from "./merge-queue.mjs";
 const OWNER=158248067;
 function ok(value,msg="assertion failed"){if(!value)throw Error(msg);}
 function eq(a,b){ok(JSON.stringify(a)===JSON.stringify(b),"expected "+JSON.stringify(b)+" got "+JSON.stringify(a));}
@@ -24,9 +24,10 @@ test("strict ruleset and no bypass required", ()=>{ok(verifyRules(rulesFixture))
 const queueRepo="Vaibh37/Studyos";
 const treeData=entries=>({truncated:false,tree:entries.map(([path,sha])=>({path,sha,mode:"100644",type:"blob"}))});
 const rulesFixture={id:28539155,source_type:"Repository",source:"Vaibh37/Studyos",updated_at:"2026-12-02T10:10:11.326+05:30",enforcement:"active",target:"branch",bypass_actors:[],current_user_can_bypass:"never",conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:[]}},rules:[{type:"pull_request",parameters:{allowed_merge_methods:["merge"]}},{type:"non_fast_forward"},{type:"deletion"},{type:"required_status_checks",parameters:{strict_required_status_checks_policy:true,do_not_enforce_on_create:false,required_status_checks:[{context:"security-checks",integration_id:15368},{context:"browser-journeys",integration_id:15368}]}}]};
-function queueFixture({behind=false,failed=false,changedApproval=false,uncertain=false,wrongDelta=false,closed=false,legacy=false,staleBase=false,divergedBase=false,changedBase=false,oldRunBase=false}={}) {
+function queueFixture({behind=false,failed=false,changedApproval=false,uncertain=false,wrongDelta=false,closed=false,legacy=false,staleBase=false,divergedBase=false,changedBase=false,oldRunBase=false,delegated=false,delegateRevoked=false,wrongAuthor=false,delegateOutsideScope=false}={}) {
   const base=behind?h3:h2;
-  const pr={number:7,state:"open",merged:false,draft:false,mergeable:true,mergeable_state:behind?"behind":"clean",head:{sha:h1,ref:"fix/a",repo:{full_name:queueRepo}},base:{sha:staleBase?(divergedBase?h4:h2):base,ref:"main",repo:{full_name:queueRepo}}};
+  const changedPath=delegated&&!delegateOutsideScope?"client/src/services/taskLibrary.js":"server/a.js";
+  const pr={user:wrongAuthor?{id:999,type:"User"}:owner,number:7,state:"open",merged:false,draft:false,mergeable:true,mergeable_state:behind?"behind":"clean",head:{sha:h1,ref:"fix/a",repo:{full_name:queueRepo}},base:{sha:staleBase?(divergedBase?h4:h2):base,ref:"main",repo:{full_name:queueRepo}}};
   const oldTree="5".repeat(40),headTree="6".repeat(40),baseTree="7".repeat(40);
   const writes=[],logs=[];
   let ledgerReads=0,prReads=0,merged=false;
@@ -42,7 +43,15 @@ function queueFixture({behind=false,failed=false,changedApproval=false,uncertain
     }
     if(path==="git/ref/heads/main")return {object:{sha:base}};
     if(path==="rulesets/28539155")return rulesFixture;
-    if(path.startsWith("issues/217/comments?"))return [{id:1,user:owner,body:changedApproval&&++ledgerReads>1?"/merge-queue cancel 7":"/merge-queue 7 "+h1}];
+    if(path.startsWith("issues/217/comments?")){
+      ledgerReads++;
+      if (delegated) return [
+        {id:1,user:owner,body:"/merge-queue delegate enable"},
+        {id:2,user:owner,body:"/merge-queue ready 7 "+h1},
+        ...(delegateRevoked&&ledgerReads>1?[{id:3,user:owner,body:"/merge-queue delegate disable"}]:[])
+      ];
+      return [{id:1,user:owner,body:changedApproval&&ledgerReads>1?"/merge-queue cancel 7":"/merge-queue 7 "+h1}];
+    }
     if(path.startsWith("pulls?state=open&"))return closed?[]:[{number:7}];
     if(path==="pulls/7") {prReads++;return merged?{...pr,state:"closed",merged:true,merge_commit_sha:h4}:changedBase&&prReads>1?{...pr,base:{...pr.base,sha:h4}}:pr;}
     if(staleBase&&path==="compare/"+base+"..."+pr.base.sha+"?per_page=1")return {behind_by:1,merge_base_commit:{sha:divergedBase?h2:pr.base.sha}};
@@ -50,9 +59,9 @@ function queueFixture({behind=false,failed=false,changedApproval=false,uncertain
     if(path==="git/commits/"+h1)return {tree:{sha:headTree}};
     if(path==="git/commits/"+h2)return {tree:{sha:oldTree}};
     if(behind&&path==="git/commits/"+h3)return {tree:{sha:baseTree}};
-    if(path==="git/trees/"+oldTree+"?recursive=1")return treeData([["server/a.js",h3]]);
-    if(path==="git/trees/"+headTree+"?recursive=1")return treeData([["server/a.js",h4]]);
-    if(path==="git/trees/"+baseTree+"?recursive=1")return treeData([["server/a.js",wrongDelta?h2:h3],["client/b.js",h1]]);
+    if(path==="git/trees/"+oldTree+"?recursive=1")return treeData([[changedPath,h3]]);
+    if(path==="git/trees/"+headTree+"?recursive=1")return treeData([[changedPath,h4]]);
+    if(path==="git/trees/"+baseTree+"?recursive=1")return treeData([[changedPath,wrongDelta?h2:h3],["client/b.js",h1]]);
     if(path.startsWith("actions/workflows/ip-ban-security-checks.yml/"))return {workflow_runs:[run(1)]};
     if(path.startsWith("actions/workflows/browser-e2e.yml/"))return {workflow_runs:[run(2)]};
     if(path.startsWith("actions/runs/")){const required=path.includes("/1/")?names.security:names.browser;return {total_count:required.length,jobs:required.map(name=>({name,status:"completed",conclusion:"success"}))};}
@@ -83,3 +92,71 @@ test("legacy CI cannot authorize a current-main merge",async()=>{const f=queueFi
 test("stale non-ancestor and changed base metadata cannot authorize a write",async()=>{for(const options of [{behind:true,staleBase:true,divergedBase:true},{behind:true,staleBase:true,changedBase:true}]){const f=queueFixture(options);await f.run(true);eq(f.writes,[]);}});
 test("old-base CI cannot authorize a current-main merge",async()=>{const f=queueFixture({oldRunBase:true});eq(await f.run(true),"waiting");eq(f.writes,[]);});
 test("legacy refresh does not ignore a failed security suite",async()=>{const f=queueFixture({behind:true,legacy:true,staleBase:true,failed:true});eq(await f.run(true),"idle");eq(f.writes,[]);});
+
+test("delegation is off by default; owner-only grant and exact readiness", ()=>{
+  const c=(id,body,user=owner)=>({id,body,user});
+  const ready="/merge-queue ready 7 "+h1;
+  eq(parseQueue([c(1,ready)]),[]);
+  eq(parseQueue([c(1,"/merge-queue delegate enable",{id:999,type:"User"}),c(2,ready)]),[]);
+  eq(parseQueue([c(1,"/merge-queue delegate enable",{id:OWNER,type:"Bot"}),c(2,ready)]),[]);
+  eq(parseQueue([c(1,"/merge-queue delegate enable"),c(2,ready,{id:9,type:"User"})]),[]);
+  eq(parseQueue([c(1,"/merge-queue delegate enable"),c(2,ready)]),[
+    {n:7,sha:h1,ciOnly:false,approval:2,delegated:true,grant:1}
+  ]);
+  eq(parseQueue([c(1,"/merge-queue delegate enable"),c(2,ready+" ci-only")]),[]);
+  eq(parseQueue([c(1,"/merge-queue delegate enable"),c(2,ready.slice(0,-1))]),[]);
+});
+test("revocation clears delegated entries, preserves manual ones, and does not resurrect them", ()=>{
+  const c=(id,body)=>({id,body,user:owner});
+  const prefix=[c(1,"/merge-queue delegate enable"),c(2,"/merge-queue ready 7 "+h1),c(3,"/merge-queue 8 "+h2)];
+  const revoked=[...prefix,c(4,"/merge-queue delegate disable"),c(5,"/merge-queue delegate enable")];
+  eq(parseQueue(revoked),[{n:8,sha:h2,ciOnly:false,approval:3}]);
+  eq(parseQueue([...revoked,c(6,"/merge-queue ready 7 "+h3)]),[
+    {n:8,sha:h2,ciOnly:false,approval:3},{n:7,sha:h3,ciOnly:false,approval:6,delegated:true,grant:5}
+  ]);
+  eq(parseQueue([...prefix,c(4,"/merge-queue cancel 7")]),[{n:8,sha:h2,ciOnly:false,approval:3}]);
+});
+test("delegated reports cannot replace manual owner approvals",()=>{
+  eq(parseQueue([{id:1,user:owner,body:"/merge-queue delegate enable\n/merge-queue 7 "+h1},{id:2,user:owner,body:"/merge-queue ready 7 "+h2}]),
+    [{n:7,sha:h1,ciOnly:false,approval:1}]);
+});
+test("delegated file scope is narrow and never permits deletions or mode changes",()=>{
+  const d=["client/src/pages/Notes.jsx",blob(h1),blob(h2)];
+  ok(delegatedScope([d,["ops/e2e/run.mjs",blob(h1),blob(h3)]]));
+  ok(delegatedScope([["client/src/services/taskLibrary.js",blob(h1),blob(h2)],["client/tests/taskLibrary.test.mjs",blob(h1),blob(h3)]]));
+  ok(!delegatedScope([["ops/e2e/run.mjs",blob(h1),blob(h3)]]));
+  for(const path of ["server/a.js","client/src/firebase.js","client/src/services/api.js","client/package.json",".github/workflows/browser-e2e.yml","ops/merge-queue.mjs","client/vercel.json","docs/MERGE-QUEUE.md","client/src/context/AuthContext.jsx"]) {
+    ok(!delegatedScope([d,[path,blob(h1),blob(h2)]]),path);
+  }
+  ok(!delegatedScope([[d[0],d[1],null]]));
+  ok(!delegatedScope([[d[0],d[1],"blob:100755:"+h2]]));
+  ok(!delegatedScope([[d[0],"blob:120000:"+h1,d[2]]]));
+  ok(!delegatedScope(Array.from({length:13},()=>d)));
+});
+test("delegated candidate still requires owner-authored PR",()=>{
+  ok(authorizedCandidate({user:owner},{delegated:true}));
+  ok(!authorizedCandidate({user:{id:999,type:"User"}},{delegated:true}));
+  ok(!authorizedCandidate({user:{id:OWNER,type:"Bot"}},{delegated:true}));
+  ok(!authorizedCandidate({},{delegated:true}));
+  ok(authorizedCandidate({},{}));
+});
+test("delegated ready entry merges only through ordinary gates",async()=>{
+  const f=queueFixture({delegated:true});
+  eq(await f.run(true),"merged");
+  eq(f.writes,[{path:"pulls/7/merge",options:{method:"PUT",body:{sha:h1,merge_method:"merge"}}}]);
+  for(const options of [{failed:true},{wrongAuthor:true},{delegateOutsideScope:true},{oldRunBase:true}]) {
+    const blocked=queueFixture({delegated:true,...options});
+    await blocked.run(true);
+    eq(blocked.writes,[]);
+  }
+});
+test("delegated entry syncs exact expected head; revocation before write stops both operations",async()=>{
+  const f=queueFixture({delegated:true,behind:true});
+  eq(await f.run(true),"waiting");
+  eq(f.writes,[{path:"pulls/7/update-branch",options:{method:"PUT",body:{expected_head_sha:h1},expected:202}}]);
+  for(const behind of [false,true]) {
+    const blocked=queueFixture({delegated:true,behind,delegateRevoked:true});
+    eq(await blocked.run(true),"waiting");
+    eq(blocked.writes,[]);
+  }
+});
