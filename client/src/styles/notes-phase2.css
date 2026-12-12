@@ -340,17 +340,6 @@
   margin-bottom: 15px;
 }
 
-.n3-tile-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  color: var(--color-text-secondary);
-  background: var(--color-surface-subtle);
-}
-
 .n3-tile-pin {
   color: var(--color-text-secondary);
 }
@@ -427,46 +416,6 @@
 }
 
 /* EMPTY STATE */
-
-.n3-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 300px;
-  padding: 32px 20px;
-  border: 1px dashed var(--color-border-strong);
-  border-radius: 14px;
-  background: var(--color-surface);
-  text-align: center;
-}
-
-.n3-empty-art {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: 17px;
-  border: 1px solid var(--color-border);
-  border-radius: 13px;
-  background: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
-}
-
-.n3-empty h3 {
-  margin: 0 0 6px;
-  font-size: 18px;
-  line-height: 1.3;
-  font-weight: 700;
-}
-
-.n3-empty p {
-  max-width: 240px;
-  margin: 0 0 17px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--color-text-muted);
-}
 
 /* DESKTOP EDITOR */
 
@@ -834,11 +783,6 @@
     margin-bottom: 12px;
   }
 
-  .n3-tile-icon {
-    width: 30px;
-    height: 30px;
-  }
-
   .n3-tile-title {
     font-size: 14px;
     line-height: 1.35;
@@ -858,11 +802,6 @@
   .n3-subject-tag {
     font-size: 10px;
     padding: 4px 6px;
-  }
-
-  .n3-empty {
-    min-height: 245px;
-    padding: 25px 16px;
   }
 
   /* MOBILE EDITOR SHEET */
@@ -1213,6 +1152,12 @@
   transition: background 120ms ease;
 }
 
+/* Keep small groups eager; only large compact libraries defer offscreen tiles. */
+.n3-clean .nr-note-group[data-defer-layout] > .n3-tile:nth-of-type(n + 25) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 57px;
+}
+
 .n3-clean .n3-tile::before {
   display: none;
 }
@@ -1234,10 +1179,6 @@
   right: 9px;
   width: auto;
   margin: 0;
-}
-
-.n3-clean .n3-tile-icon {
-  display: none;
 }
 
 .n3-clean .n3-tile-pin {
@@ -1708,35 +1649,6 @@ ul[data-type="taskList"] {
 }
 
 /* EMPTY STATES */
-
-.n3-clean .n3-empty {
-  min-height: 150px;
-  padding: 20px 10px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.n3-clean .n3-empty-art {
-  width: 35px;
-  height: 35px;
-  border: 0;
-  background: transparent;
-}
-
-.n3-clean .n3-empty-art svg {
-  width: 23px;
-  height: 23px;
-}
-
-.n3-clean .n3-empty h3 {
-  font-size: 14px;
-}
-
-.n3-clean .n3-empty p {
-  font-size: 12px;
-  line-height: 1.5;
-}
 
 .n3-clean .n3-empty-action {
   min-height: 34px;
