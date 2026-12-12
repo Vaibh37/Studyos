@@ -7,13 +7,20 @@ on:
       - '.github/workflows/merge-queue.yml'
       - 'docs/MERGE-QUEUE.md'
   workflow_run:
-    workflows: ['StudyOS security checks', 'StudyOS browser journeys']
+    workflows:
+      - StudyOS security checks
+      - StudyOS browser journeys
+      - StudyOS isolated route performance baseline
+      - StudyOS isolated large-history route profile
+      - StudyOS paired startup performance
+      - StudyOS paired task rendering performance
+      - StudyOS production monitor
     types: [completed]
   status:
   push:
     branches: [main]
   issue_comment:
-    types: [created]
+    types: [created, edited, deleted]
   workflow_dispatch:
     inputs:
       apply:
@@ -52,9 +59,10 @@ jobs:
           github.event.state != 'pending') ||
          (github.event_name == 'issue_comment' && github.event.issue.number == 217 &&
           github.event.comment.user.id == 158248067 &&
-          startsWith(github.event.comment.body, '/merge-queue ')))))
+          (github.event.action != 'created' ||
+           startsWith(github.event.comment.body, '/merge-queue '))))))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 6
     concurrency:
       group: studyos-current-main-merge-queue
       cancel-in-progress: false
@@ -86,7 +94,7 @@ jobs:
           permission-issues: read
           permission-checks: read
           permission-statuses: read
-      - name: Reconcile approved queue
+      - name: Reconcile native merge queue
         env:
           MERGE_QUEUE_TOKEN: ${{ steps.app.outputs.token }}
           MERGE_QUEUE_APP_TOKEN: ${{ steps.app.outputs.token != '' && steps.app.outputs.app-slug == 'studyos-ci' }}
