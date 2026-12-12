@@ -1,7 +1,8 @@
 # StudyOS event-driven merge queue (opt-in)
 
 This queue removes idle orchestration time, not validation. It processes
-owner-approved same-repository PRs targeting main, in approval order. A
+owner-approved or standing-delegation ready entries for same-repository PRs
+targeting main, in ledger order. A
 completed security/browser run, Vercel final status, new approval or main push
 wakes the worker. A ten-minute recovery schedule covers delayed/coalesced
 events. There is no npm install, resident server, polling sleep or candidate
@@ -10,7 +11,7 @@ checkout in the privileged worker. The required suites still run in parallel.
 ## Safety contract
 
 - Only the repository owner (GitHub user ID 158248067) can authorize an exact
-  reviewed head by commenting on coordination issue #217. Use one command per
+  reviewed head or standing delegation by commenting on coordination issue #217. Use one command per
   line, with no surrounding Markdown fence: `/merge-queue PR_NUMBER HEAD_SHA`.
   Cancel with `/merge-queue cancel PR_NUMBER`; a fresh approval replaces the old
   one and goes to the end. Review the entire intended diff first. Do not approve
@@ -48,6 +49,154 @@ checkout in the privileged worker. The required suites still run in parallel.
   different writer. Network errors stop the worker; the next event reconciles
   state before another attempt. No direct push to main, release promotion,
   provider setting change or claim that a merge means a live deployment.
+
+## Standing delegation (optional, disabled by default)
+
+After this policy is reviewed and merged, the owner can grant standing
+authorization once by posting this command on coordination issue #217:
+
+```
+/merge-queue delegate enable
+```
+
+An authorized maintainer/assistant using the owner's linked GitHub account
+can then submit an exact-head **release-readiness report** without asking the
+owner for another comment:
+
+```
+/merge-queue ready PR_NUMBER HEAD_SHA
+```
+
+This is not blanket auto-merge for any green PR. The ready report is a
+maintainer's attestation that the diff, relevant tests, applicable preview
+interactions and any performance/independent-review gates have been checked.
+Never enqueue a draft, experiment, failed gate, unverified preview or an
+unreviewed scope. A GitHub API action and a human using the same owner account
+are not distinguishable by the ledger; the standing grant explicitly trusts
+the authorized assistant acting through that account. Do not share credentials.
+
+The worker independently requires the owner-authored same-repository PR,
+the exact-head delta, current-base CI, successful Vercel preview and every
+existing ruleset/extra-check gate. A ready report cannot waive checks or
+request a CI-only exemption. The initial allowlist is limited to Notes,
+Focus and Tasks page/style/library changes and their named test/evidence
+files; a delegated change must include a related runtime file, may touch at
+most 12 files, and cannot delete files or introduce executable file modes.
+Backend, auth, database, security, dependency, provider, workflow, queue and
+other out-of-scope changes still require ordinary review/approval. The
+privileged policy itself is not eligible for either queue lane. Extend the
+allowlist only through a separately reviewed policy PR. The allowlist limits
+blast radius; passing automated tests is not a security or semantic review.
+
+Both lanes share the single serialized worker, existing app permissions,
+strict protected main ruleset, and expected-head checks. No new GitHub App,
+token permissions, repository variable, or workflow trigger is required.
+Ready entries are tied to the active grant and exact head. Revoking the
+grant clears pending delegated entries while leaving manual approvals intact:
+
+```
+/merge-queue delegate disable
+```
+
+A later enable does not revive cancelled delegated entries. Use the existing
+`/merge-queue cancel PR_NUMBER` to remove an individual pending entry.
+After a new authored commit, revalidate and submit its new exact head;
+the existing safe base-only synchronization proof may carry the report
+forward without changing its reviewed file delta. Manual approvals cannot
+be overwritten by a delegated report.
+
+Before routine use: run the merge-queue tests, inspect a read-only reconcile
+with a single low-risk ready entry, and then verify its real merge, main CI,
+and applicable deployment smoke checks. The usual global queue kill switch
+remains `STUDYOS_MERGE_QUEUE_ENABLED=false`. No approval is created or
+activation performed merely by merging this document.
+
+## Native advancement and optional auto-admission
+
+The GitHub-native worker is the scheduler. No external polling assistant is
+required to advance admitted candidates. It scans past blocked or pending
+entries to select the first fully validated current-main merge. If none is
+ready, it refreshes at most one conflict-free stale candidate, and defers
+refresh when a current candidate is still validating. This avoids unnecessary
+preview builds and repeated CI. Required checks, extra performance workflow
+completions, Vercel final status, owner ledger changes, main pushes and the
+existing recovery schedule wake the worker. Each real merge hands off to the
+fresh main-push worker. The privileged worker refuses writes from a stale
+trusted main snapshot, rechecks release evidence before the final authority
+read and records candidate reasons in the Actions job summary. It does not
+automatically retry failed jobs or mutate candidate code.
+
+A second, **optional native admission lane** can be enabled by the owner after
+standing delegation and the reviewed policy are active:
+
+```
+/merge-queue native enable
+```
+
+Owner-authored non-draft same-repository PRs on branches named
+`auto-merge/docs/SHORT-NAME` are discovered automatically without a per-PR
+comment. Admission requires the complete tree delta to consist solely of
+README.md, docs/USER-GUIDE.md, docs/KEYBOARD-SHORTCUTS.md or docs/FAQ.md,
+at most four ordinary non-executable files, no deletions. Existing strict
+current-base CI, extra checks, successful Vercel status, branch protection
+and expected-head checks still apply. This scope contains no runtime or
+operational/security policy changes, so no hosted feature interaction is
+inferred or waived. The standing delegated runtime lane continues to require
+a truthful exact-head release-readiness report, including applicable preview
+and performance gates; green CI cannot automatically attest those checks.
+Do not rename existing runtime branches to attempt native admission.
+
+Disable native admission with `/merge-queue native disable`; disabling
+standing delegation also disables native admission. `/merge-queue cancel PR_NUMBER`
+suppresses automatic rediscovery, even after a native grant is re-enabled.
+A subsequent explicit reviewed approval or ready report clears cancellation.
+Manual ledger requests take precedence over automatic discovery.
+No extra credentials, permissions, provider settings or branch protection
+changes are needed. Validate the new worker with the mock tests and a
+read-only reconcile, then a single low-risk docs pilot before routine use.
+
+## Evidence-grade reconciliation and operator pause
+
+The planner reads at most three candidates concurrently, but selects exactly
+one action in deterministic ledger order. Each mutation is still serialized.
+A candidate's latest matching required workflow run must succeed, with every
+named job present exactly once. Incomplete or duplicate status/check evidence
+fails closed. Stale branches are refreshed only after the previous required
+suites and review state pass; no pending CI is discarded merely to refresh.
+An outstanding requested reviewer/team or unresolved changes-requested review
+blocks the candidate. Comments do not erase a review decision, and another
+reviewer's approval cannot override it. Review-state evidence is read again
+before either mutation; ordinary GitHub protection remains authoritative.
+
+Actions summaries contain the candidate decision and gate-specific blockers.
+Machine-readable EVIDENCE and FINAL_EVIDENCE records bind the PR number,
+exact head and main SHA, authorization lane/ledger ID, SHA-256 digest of the
+complete reviewed tree delta, required workflow run IDs/attempts, and gate
+states. These are audit receipts, not signatures, durable release attestations
+or proof of hosted behavior. Review and preview content is never printed.
+
+The worker caps each invocation at 400 API requests and 210 seconds before
+starting another request, with per-request timeouts. It retries a transient
+GET transport/502/503/504 failure at most once. Rate limits, permission errors,
+conflicts and uncertain writes stop the reconciliation; never retry writes.
+The next native event re-reads actual PR/base state. This requires no extra
+write permission, hosted service, or long-running process.
+
+For immediate operational control, append one of these commands in issue #217
+as the owner:
+
+```
+/merge-queue pause
+/merge-queue resume
+```
+
+Pause stops both synchronization and merging, retains queued requests, and
+is rechecked immediately before a mutation. Resume does not restore a revoked
+grant or cancelled PR. Use the repository variable kill switch and cancel a
+running job for an emergency stop; a write already accepted by GitHub cannot
+be undone by a subsequent pause. Keep the ledger append-only: comments are
+mutable GitHub objects, not an immutable audit log. Do not delete historical
+pause, cancel or revocation commands.
 
 ## Activation (owner only, disabled by default)
 

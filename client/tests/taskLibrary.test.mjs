@@ -46,7 +46,11 @@ const oldStats = (tasks, todayKey) => {
   return {
     total: tasks.length, pending: tasks.length - completed, completed,
     dueToday: tasks.filter(task => !task.completed && dateKey(task.dueDate) === todayKey).length,
-    overdue: tasks.filter(task => !task.completed && task.dueDate && dateKey(task.dueDate) < todayKey).length,
+    // Unlike the legacy counter, an unparseable deadline belongs to No deadline.
+    overdue: tasks.filter(task => {
+      const key = dateKey(task.dueDate);
+      return !task.completed && Boolean(key) && key < todayKey;
+    }).length,
   };
 };
 const defaults = { searchQuery: "", priorityFilter: "all", subjectFilter: "all", activeView: "all", todayKey: "2026-11-30" };
@@ -208,4 +212,26 @@ test("large deadline groups reveal a stable ordered prefix, with no loss of reta
   const small=tasks.slice(0,12);
   assert.equal(visibleTaskRows(small),small,"Small groups retain the original array");
   assert.equal(tasks.length,10000,"Rendering does not mutate the complete library");
+});
+
+test("invalid deadlines are unassigned, not overdue, and agree with deadline sections", async () => {
+  const { groupTasksByDeadline } = await import("../src/services/taskLibrary.js");
+  const todayKey = "2026-12-12";
+  const tasks = [
+    { _id: "invalid", dueDate: "invalid" },
+    { _id: "empty", dueDate: "" },
+    { _id: "missing", dueDate: null },
+    { _id: "past", dueDate: "2026-12-11" },
+    { _id: "today", dueDate: "2026-12-12T23:30:00Z" },
+    { _id: "future", dueDate: "2026-12-13" },
+    { _id: "completed", dueDate: "2026-12-10", completed: true },
+  ].map(task => Object.freeze({ completed: false, ...task }));
+  const stats = getTaskStats(buildTaskLibrary(tasks), todayKey);
+  const groups = new Map(groupTasksByDeadline(tasks, todayKey).map(group => [group.id, group.tasks]));
+  assert.equal(stats.overdue, 1);
+  assert.equal(stats.overdue, groups.get("overdue").length);
+  assert.equal(stats.dueToday, groups.get("today").length);
+  assert.deepEqual(groups.get("anytime").map(task => task._id), ["invalid", "empty", "missing"]);
+  assert.equal(stats.pending, 6);
+  assert.equal(stats.completed, 1);
 });
