@@ -62,7 +62,6 @@ export function buildTaskLibrary(tasks) {
       task,
       completed,
       dueDateKey: getTaskDateKey(dueDate),
-      hasDueDate: Boolean(dueDate),
       createdAt,
       priority: normalizeTaskPriority(task.priority),
       subjectId: getTaskSubjectId(task.subjectId),
@@ -84,7 +83,7 @@ export function getTaskStats(library, todayKey) {
       continue;
     }
     if (entry.dueDateKey === todayKey) dueToday++;
-    if (entry.hasDueDate && entry.dueDateKey < todayKey) overdue++;
+    if (entry.dueDateKey && entry.dueDateKey < todayKey) overdue++;
   }
   return { total: library.total, pending: library.total - completed, completed, dueToday, overdue };
 }

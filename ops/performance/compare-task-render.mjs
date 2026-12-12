@@ -39,8 +39,10 @@ const blocks = await Promise.all(files.map(async file => {
       for (const field of fields) assert(Number.isFinite(row[field]), field);
       assert(row.routeReadyMs > 0);
       assert.equal(row.taskRowsRendered+row.taskRowsRemaining,expectedTasks,"Every task is visible or explicitly disclosed");
-      if(variant==="base" || fixture.size==="small") assert.equal(row.taskRowsRendered,expectedTasks);
-      else assert(row.taskRowsRendered>0 && row.taskRowsRendered<=500,"Initial render bound");
+      if (fixture.size === "small") assert.equal(row.taskRowsRendered, expectedTasks);
+      else if (variant === "candidate" || row.taskRowsRemaining > 0) {
+        assert(row.taskRowsRendered > 0 && row.taskRowsRendered <= 500, "Initial render bound");
+      } else assert.equal(row.taskRowsRendered, expectedTasks);
       assert.equal(row.apiStarted,3,"Task and subject reads plus existing background read");
     }
   }
@@ -56,6 +58,17 @@ for (const block of blocks) {
   for (const key of settings) assert.equal(block.meta[key], reference[key], key);
   assert.deepEqual(block.fixture,blocks[0].fixture);
 }
+// Main may already contain bounded task rendering. Require stable initial
+// counts in each variant; a comparison against a bounded base must not
+// increase the number of mounted rows or change the disclosed total.
+for (const variant of ["base", "candidate"]) {
+  const counts = new Set(blocks.filter(block => block.variant === variant)
+    .flatMap(block => block.samples.map(row => row.taskRowsRendered)));
+  assert.equal(counts.size, 1, "Initial task render count must be stable");
+}
+const baseCount = blocks.find(block => block.variant === "base").samples[0].taskRowsRendered;
+const candidateCount = blocks.find(block => block.variant === "candidate").samples[0].taskRowsRendered;
+assert(candidateCount <= baseCount, "Candidate must not mount more initial task rows");
 const revisions = Object.fromEntries(["base","candidate"].map(variant => {
   const commits = new Set(blocks.filter(block => block.variant === variant).map(block => block.meta.commit));
   assert.equal(commits.size, 1);
