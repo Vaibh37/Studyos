@@ -62,7 +62,6 @@ export function buildTaskLibrary(tasks) {
       task,
       completed,
       dueDateKey: getTaskDateKey(dueDate),
-      hasDueDate: Boolean(dueDate),
       createdAt,
       priority: normalizeTaskPriority(task.priority),
       subjectId: getTaskSubjectId(task.subjectId),
