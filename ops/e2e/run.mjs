@@ -1074,7 +1074,8 @@ async function noteTileJourney() {
     await search.fill("Fixture note 118");
     assert.equal(await tiles.count(), 1);
     assert.equal(await page.locator(".nr-note-group[data-defer-layout]").count(), 0);
-    assert.equal(await tiles.locator(".n3-tile-icon").count(), 1);
+    assert.equal(await tiles.first().evaluate(el => getComputedStyle(el).contentVisibility), "visible");
+    assert.equal(await tiles.locator(".n3-tile-icon").count(), 0);
     await search.fill("");
     assert.equal(await tiles.count(), 120);
     const offscreen = tile("118");

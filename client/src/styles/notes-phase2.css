@@ -340,17 +340,6 @@
   margin-bottom: 15px;
 }
 
-.n3-tile-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  color: var(--color-text-secondary);
-  background: var(--color-surface-subtle);
-}
-
 .n3-tile-pin {
   color: var(--color-text-secondary);
 }
@@ -834,11 +823,6 @@
     margin-bottom: 12px;
   }
 
-  .n3-tile-icon {
-    width: 30px;
-    height: 30px;
-  }
-
   .n3-tile-title {
     font-size: 14px;
     line-height: 1.35;
@@ -1240,10 +1224,6 @@
   right: 9px;
   width: auto;
   margin: 0;
-}
-
-.n3-clean .n3-tile-icon {
-  display: none;
 }
 
 .n3-clean .n3-tile-pin {
