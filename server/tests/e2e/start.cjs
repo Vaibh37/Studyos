@@ -3,6 +3,7 @@
 const { randomUUID } = require("node:crypto");
 const http = require("node:http");
 if (process.env.STUDYOS_E2E !== "isolated-local-only") throw Error("Isolated E2E opt-in required");
+const historyProfile = process.env.STUDYOS_HISTORY_PROFILE === "isolated-local-only";
 // Do not inherit provider credentials, production database URLs or .env files.
 const safeEnv = Object.fromEntries(["PATH", "HOME", "SystemRoot", "TMPDIR", "TEMP"].filter(k => process.env[k]).map(k => [k, process.env[k]]));
 for (const key of Object.keys(process.env)) delete process.env[key];
@@ -67,6 +68,16 @@ async function run() {
   if (process.send) {
     const BannedIp = require("../../models/BannedIp");
     process.on("message", async message => {
+      if (historyProfile && message?.action === "seed-synthetic-history") {
+        try {
+          const { seedHistory } = require("./historyFixture.cjs");
+          const counts = await seedHistory(message.userId, message.size, namespace + "_study");
+          process.send?.({ id:message.id, ok:true, counts });
+        } catch {
+          process.send?.({ id:message.id, ok:false });
+        }
+        return;
+      }
       if (!["ban-loopback", "unban-loopback"].includes(message?.action)) return;
       try {
         if (mongoose.connection.name !== namespace + "_study") throw Error("Unexpected database");

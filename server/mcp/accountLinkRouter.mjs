@@ -9,7 +9,7 @@ const {validAuthToken}=authToken;
 // Mongo collections and exact provider configuration. It never accepts an
 // MCP OAuth access token as a Firebase browser credential.
 export function createAccountLinkRouter({
-  verifyFirebaseIdToken,verifyAppCheckToken,appIds,clock=Date.now,...consentOptions
+  verifyFirebaseIdToken,verifyAppCheckToken,appIds,clock=Date.now,mutationApprovalForSession,...consentOptions
 }){
   if(typeof verifyFirebaseIdToken!=="function"||typeof verifyAppCheckToken!=="function"||
      !Array.isArray(appIds)||!appIds.length||appIds.some(id=>typeof id!=="string"||!id)||
@@ -48,16 +48,16 @@ export function createAccountLinkRouter({
     }catch{return error(res,401,"Could not verify your StudyOS session.");}
   });
   router.use(rateLimit({windowMs:60000,limit:12,keyGenerator:req=>"account:"+sessions.get(req).uid,standardHeaders:"draft-8",legacyHeaders:false}));
-  function action(path,method,fields,{fresh=false}={}){
+  function action(path,operation,fields,{fresh=false,optional=[]}={}){
     router.post(path,async(req,res)=>{
       if (fresh && clock() - sessions.get(req).auth_time * 1000 > 300000) {
         return error(res,401,"Sign in to StudyOS again.");
       }
       const body=req.body;
       if(!body||Object.getPrototypeOf(body)!==Object.prototype||
-         Object.keys(body).length!==fields.length||fields.some(k=>!Object.hasOwn(body,k)))return error(res,400,"Invalid connection request.");
+         Object.keys(body).some(key=>!fields.includes(key)&&!optional.includes(key))||fields.some(k=>!Object.hasOwn(body,k)))return error(res,400,"Invalid connection request.");
       try{
-        return res.json(await consent[method](req,body));
+        return res.json(await operation(req,body));
       }catch{
         // Do not expose OAuth codes, identity proofs, credentials or provider
         // errors to the browser, telemetry, or model.
@@ -65,11 +65,15 @@ export function createAccountLinkRouter({
       }
     });
   }
-  action("/start","start",[],{fresh:true});
-  action("/complete","complete",["code","state"],{fresh:true});
-  action("/approve","approve",["approvalId","confirmed"],{fresh:true});
-  action("/disconnect","disconnect",["grantId"]);
-  action("/status","status",[]);
+  action("/start",consent.start,[],{fresh:true});
+  action("/complete",consent.complete,["code","state"],{fresh:true});
+  action("/approve",consent.approve,["approvalId","confirmed"],{fresh:true,optional:["allowTaskWrites","allowWorkspaceReads","allowWorkspaceWrites"]});
+  action("/disconnect",consent.disconnect,["grantId"]);
+  action("/status",async req=>({...await consent.status(req),...(consentOptions.taskWrites?{taskWritesAvailable:true,directTaskWrites:consentOptions.directOwnerTaskWrites===true}:{})}),[]);
+  if(mutationApprovalForSession){
+    action("/pending-writes",req=>mutationApprovalForSession.list(sessions.get(req)),[]);
+    action("/approve-write",(req,body)=>mutationApprovalForSession.approve(sessions.get(req),body),["id","digest","confirmed"],{fresh:true});
+  }
   router.use((err,req,res,next)=>{
     if(res.headersSent)return next(err);
     return error(res,err?.type==="entity.too.large"?413:400,"Invalid connection request.");

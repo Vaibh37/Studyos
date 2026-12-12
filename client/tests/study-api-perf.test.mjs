@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createStudyApiClient } from "../src/services/studyApiClient.js";
+import { copyParsedJson } from "../src/services/copyParsedJson.js";
 
 const tasks = "/api/tasks";
 const response = (value, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => value });
 const deferred = () => { let resolve, reject; const promise = new Promise((res, rej) => { resolve = res; reject = rej; }); return { resolve, reject, promise }; };
 const account = (token) => ({ uid: token, getIdToken: async () => token });
-function fixture({ fetcher, now, user = account("alice"), isOnline = () => true } = {}) {
+function fixture({ fetcher, now, user = account("alice"), isOnline = () => true, cacheOptions, offline, nativeJson = false } = {}) {
   let current = user, calls = [];
   const client = createStudyApiClient({
     apiUrl: "https://example.invalid", getUser: () => current, getAppCheckToken: async () => "app-check",
@@ -14,7 +15,7 @@ function fixture({ fetcher, now, user = account("alice"), isOnline = () => true 
       calls.push({ path: url.split(".invalid")[1], ...options });
       return fetcher ? fetcher(url, options, calls.length) : response([{ id: calls.length }]);
     },
-    isOnline, sleep: async () => {}, cacheOptions: { ttl: 20_000, now },
+    isOnline, offline, nativeJson, sleep: async () => {}, cacheOptions: { ttl: 20_000, now, ...cacheOptions },
   });
   return { ...client, calls, changeUser: user => { current = user; client.setStudyDataScope(user); } };
 }
@@ -31,14 +32,46 @@ test("duplicate study reads share one request, cache results, clone values and i
   assert.equal(f.calls[0].cache,"no-store");
 });
 
+test("Calendar uses separate projections and reuses full snapshots without polluting them", async () => {
+  const f = fixture({ fetcher: url => response([{ shape: url.split(".invalid")[1] }]) });
+  const calendar = { view: "calendar" };
+  const [first, second] = await Promise.all([f.readStudyData(tasks, calendar), f.readStudyData(tasks, calendar)]);
+  assert.deepEqual(first, [{ shape: tasks + "?view=calendar" }]);
+  assert.deepEqual(second, first);
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(await f.readStudyData(tasks), [{ shape: tasks }]);
+  f.invalidateStudyData();
+  const full = f.readStudyData(tasks);
+  assert.deepEqual(await f.readStudyData(tasks, calendar), await full);
+  assert.deepEqual(f.calls.map(call => call.path), [tasks + "?view=calendar", tasks, tasks]);
+  f.changeUser(account("bob"));
+  await f.readStudyData(tasks, calendar);
+  assert.equal(f.calls.at(-1).headers.Authorization, "Bearer bob");
+});
+
+test("Calendar preserves full online and offline snapshots when offline workspace is enabled", async () => {
+  let online = true;
+  const stored = [];
+  const f = fixture({ isOnline: () => online, offline: {
+    enabled: () => true,
+    remember: async (_user, path, rows) => { stored.push(path); return rows; },
+    read: async (_user, path) => [{ path }],
+  } });
+  await f.readStudyData(tasks, { view: "calendar" });
+  assert.deepEqual(stored, [tasks]);
+  assert.equal(f.calls[0].path, tasks);
+  online = false;
+  assert.deepEqual(await f.readStudyData(tasks, { view: "calendar" }), [{ path: tasks }]);
+  assert.equal(f.calls.length, 1);
+});
+
 test("cold and coalesced private reads clone only once per consumer, without sharing nested values", async () => {
   // Use the real Response JSON parser: the cache owns each newly parsed value.
   const payload = [{ _id: "private", content: "Lecture notes", subjectId: { _id: "math", name: "Math" } }];
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(payload)) });
-  const originalClone = globalThis.structuredClone;
   let clones = 0;
-  globalThis.structuredClone = value => { clones++; return originalClone(value); };
-  try {
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(JSON.stringify(payload)),
+    cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
+  {
     const path = "/api/notes";
     const cold = await f.readStudyData(path);
     assert.equal(clones, 1, "The cold response itself is the private canonical cache value");
@@ -59,12 +92,12 @@ test("cold and coalesced private reads clone only once per consumer, without sha
     pair[1][0].content = "peer change";
     assert.deepEqual(await f.readStudyData(path), payload);
     assert.equal(clones, 5);
-  } finally { globalThis.structuredClone = originalClone; }
+  }
 });
 
 test("JSON clone fallback still isolates nested cached responses and coalesced consumers", async () => {
   const payload = [{ _id: "private", subjectId: { _id: "math" } }];
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(payload)) });
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(JSON.stringify(payload)) });
   const originalClone = globalThis.structuredClone;
   globalThis.structuredClone = undefined;
   try {
@@ -239,11 +272,10 @@ test("cold Dashboard uses one authenticated request and populates all three exis
 
 test("cold bundled Dashboard clones each returned list once per caller", async () => {
   const expected = bundle("cold");
-  const f = fixture({ fetcher: () => new Response(JSON.stringify(expected)) });
-  const originalClone = globalThis.structuredClone;
   let clones = 0;
-  globalThis.structuredClone = value => { clones++; return originalClone(value); };
-  try {
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(JSON.stringify(expected)),
+    cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
+  {
     const first = await f.readDashboardData();
     assert.deepEqual(first, expected);
     assert.equal(clones, 3, "One independent copy of each list, not two");
@@ -252,7 +284,7 @@ test("cold bundled Dashboard clones each returned list once per caller", async (
     assert.deepEqual(second, expected);
     assert.equal(clones, 6);
     assert.equal(f.calls.length, 1);
-  } finally { globalThis.structuredClone = originalClone; }
+  }
 });
 
 test("Dashboard reuses warm resources and requests only the remaining cold list when possible", async () => {
@@ -404,4 +436,180 @@ test("Settings discards counts and does not fall back across an account change",
       [countsPath, "Bearer alice"], [countsPath, "Bearer bob"],
     ]);
   }
+});
+
+const overviewPaths = { tasks: "/api/tasks", subjects: "/api/subjects",
+  sessions: "/api/study-sessions", notes: "/api/notes?view=summary" };
+const overviewPath = "/api/dashboard/overview";
+const overview = marker => ({
+  tasks: [{ id: marker + "-task" }], subjects: [{ id: marker + "-subject" }],
+  sessions: [{ id: marker + "-session" }], notes: [{
+    _id: marker + "-note", subjectId: null, subjectName: "", pinned: false,
+    createdAt: "2026-12-01", updatedAt: "2026-12-01"
+  }]
+});
+test("cold analytics pages make one authenticated request instead of four, with identical results", async t => {
+  const data = overview("alice");
+  const get = path => path === overviewPath ? data :
+    data[Object.keys(overviewPaths).find(key => overviewPaths[key] === path)];
+  const make = () => fixture({ fetcher: url => response(get(url.split(".invalid")[1])) });
+  const baseline = make(), candidate = make();
+  const old = Object.fromEntries(await Promise.all(Object.entries(overviewPaths).map(async ([key,path]) =>
+    [key, await baseline.readStudyData(path)])));
+  const next = await candidate.readOverviewData();
+  assert.deepEqual(next, old);
+  assert.deepEqual(next, data);
+  assert.equal(baseline.calls.length, 4);
+  assert.deepEqual(candidate.calls.map(call => call.path), [overviewPath]);
+  assert.equal(candidate.calls[0].headers.Authorization, "Bearer alice");
+  assert.equal(candidate.calls[0].headers["X-Firebase-AppCheck"], "app-check");
+  assert.equal(candidate.calls[0].cache, "no-store");
+  next.tasks[0].id = "changed";
+  assert.deepEqual(await candidate.readOverviewData(), data);
+  assert.equal(candidate.calls.length, 1);
+  await candidate.readOverviewData({ fresh: true });
+  assert.equal(candidate.calls.length, 2);
+  t.diagnostic("Cold analytics private-data HTTP requests: 4 -> 1 (75% reduction; mocked transport, not elapsed time)");
+});
+test("partial overview reads only missing resources, not the complete bundle", async () => {
+  const data = overview("alice");
+  const f = fixture({ fetcher: url => response(data[Object.keys(overviewPaths).find(key => overviewPaths[key] === url.split(".invalid")[1])]) });
+  await f.readStudyData(tasks);
+  await f.readStudyData("/api/subjects");
+  assert.deepEqual(await f.readOverviewData(), data);
+  assert.deepEqual(f.calls.map(call => call.path).sort(), Object.values(overviewPaths).sort());
+});
+test("overview fallback on 404 only; malformed and denied results never enter the cache", async () => {
+  const data = overview("alice");
+  const fallback = fixture({ fetcher: url => {
+    const path = url.split(".invalid")[1];
+    return path === overviewPath ? response({},404) :
+      response(data[Object.keys(overviewPaths).find(key => overviewPaths[key] === path)]);
+  } });
+  assert.deepEqual(await fallback.readOverviewData(), data);
+  assert.equal(fallback.calls.length, 5);
+  for (const status of [401, 403, 429, 500]) {
+    const f = fixture({ fetcher: () => response({message:"Denied"},status) });
+    await assert.rejects(f.readOverviewData(), /Denied/);
+    assert.equal(f.calls.length, 1);
+  }
+  const f = fixture({ fetcher: () => response({tasks:[]}) });
+  await assert.rejects(f.readOverviewData(), /incomplete study overview data/);
+  await assert.rejects(f.readOverviewData(), /incomplete study overview data/);
+  assert.equal(f.calls.length, 2);
+});
+test("overview excludes note bodies and isolates editor caches and account changes", async () => {
+  const data = overview("alice");
+  const fullNote = {...data.notes[0], title:"private title", content:"private body"};
+  const f = fixture({ fetcher: url => response(url.endsWith(overviewPath) ? {...data, notes:[fullNote]} : [fullNote]) });
+  assert.deepEqual(await f.readOverviewData(), data);
+  assert.deepEqual(await f.readStudyData("/api/notes"), [fullNote]);
+  assert.equal(f.calls.length, 2);
+  const old = deferred(), started = deferred();
+  const switcher = fixture({fetcher: (_url,_opts,n) => {
+    if (n === 1) { started.resolve(); return old.promise; }
+    return response(overview("bob"));
+  }});
+  const first = switcher.readOverviewData(), rejected = assert.rejects(first, /sign-in changed/);
+  await started.promise;
+  switcher.changeUser(account("bob"));
+  assert.deepEqual(await switcher.readOverviewData(), overview("bob"));
+  old.resolve(response(data)); await rejected;
+  assert.deepEqual(await switcher.readOverviewData(), overview("bob"));
+});
+test("overview reads invalidate on mutation and respect opt-in offline snapshots", async () => {
+  const data = overview("alice");
+  const f = fixture({ fetcher: (_url,opts,n) => opts.method === "PATCH" ? response({id:"saved"}) : response(overview(n === 1 ? "old" : "new")) });
+  await f.readOverviewData();
+  await f.apiRequest(tasks + "/1", {method:"PATCH",body:"{}"});
+  assert.deepEqual(await f.readOverviewData(), overview("new"));
+  assert.equal(f.calls.length, 3);
+  let requests = 0;
+  const user = account("alice");
+  const local = createStudyApiClient({
+    apiUrl:"https://example.invalid", getUser:()=>user, getAppCheckToken:async()=>null,
+    isOnline:()=>false, fetcher:async()=>{requests++;throw Error("unexpected network")},
+    offline:{ enabled:()=>true, read:async(_user,path)=>data[Object.keys(overviewPaths).find(key=>overviewPaths[key]===path)] }
+  });
+  assert.deepEqual(await local.readOverviewData(), data);
+  assert.equal(requests, 0);
+});
+
+
+test("native JSON cache copies preserve special keys, nested isolation and exact numeric values", async () => {
+  const body = '[{"_id":"fixture","__proto__":{"owned":true},"constructor":{"x":2},"negativeZero":-0,"overflow":1e400,"nested":[null,{"name":"keep"}]}]';
+  const expected = JSON.parse(body);
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(body) });
+  const [first, second] = await Promise.all([f.readStudyData(tasks), f.readStudyData(tasks)]);
+  assert.deepEqual(first, structuredClone(expected));
+  assert.deepEqual(second, expected);
+  assert.equal(Object.getPrototypeOf(first[0]), Object.prototype);
+  assert.equal(Object.hasOwn(first[0], "__proto__"), true);
+  assert.equal(({}).owned, undefined);
+  first[0].__proto__.owned = false;
+  first[0].nested[1].name = "changed";
+  assert.deepEqual(await f.readStudyData(tasks), expected);
+  assert.deepEqual(second, expected);
+  assert(Object.is(second[0].negativeZero, -0));
+  assert.equal(second[0].overflow, Infinity);
+});
+
+test("offline overlays and injected non-JSON data retain full structured-clone behavior", async () => {
+  const shared = { x: 1 };
+  const row = { _id: "fixture", left: shared, right: shared, date: new Date(0) };
+  row.self = row;
+  const copyJson = () => { throw Error("Unexpected JSON copy of non-JSON graph"); };
+  const custom = fixture({ fetcher: () => response([row]), cacheOptions: { copyJson } });
+  const a = await custom.readStudyData(tasks);
+  assert.equal(a[0].self, a[0]);
+  assert.equal(a[0].left, a[0].right);
+  assert(a[0].date instanceof Date);
+  a[0].left.x = 5;
+  assert.equal((await custom.readStudyData(tasks))[0].left.x, 1);
+  const offline = fixture({ nativeJson: true, fetcher: () => new Response('[{"_id":"offline"}]'), cacheOptions: { copyJson },
+    offline: { enabled: () => true, remember: async (_user, _path, rows) => {
+      // The same object identity can acquire richer offline state.
+      rows[0].date = new Date(0);
+      rows[0].self = rows[0];
+      return rows;
+    } } });
+  const b = await offline.readStudyData(tasks);
+  assert(b[0].date instanceof Date);
+  assert.equal(b[0].self, b[0]);
+});
+
+test("native overview note metadata is independently copied without leaking note bodies", async () => {
+  const data = overview("alice");
+  data.notes[0].content = "Never retain this on the metadata path";
+  let clones = 0;
+  const f = fixture({ nativeJson: true, fetcher: () => new Response(JSON.stringify(data)),
+    cacheOptions: { copyJson: value => { clones++; return copyParsedJson(value); } } });
+  const first = await f.readOverviewData();
+  assert.equal(clones, 4);
+  assert.equal(first.notes[0].content, undefined);
+  first.notes[0].subjectName = "changed";
+  const second = await f.readNoteSummaries();
+  assert.equal(clones, 5);
+  assert.equal(second[0].subjectName, "");
+  assert.equal(second[0].content, undefined);
+  assert.equal(f.calls.length, 1);
+});
+
+
+test("default fetch transport uses owned JSON copies without inspecting response provenance per row", async () => {
+  const originalFetch = globalThis.fetch;
+  let copies = 0;
+  globalThis.fetch = async () => new Response('[{"_id":"fixture","nested":{"x":1}}]');
+  try {
+    const client = createStudyApiClient({
+      apiUrl: "https://example.invalid", getUser: () => user,
+      getAppCheckToken: async () => "synthetic-app-check",
+      cacheOptions: { copyJson: rows => { copies++; return copyParsedJson(rows); } },
+    });
+    const user = account("alice");
+    const first = await client.readStudyData(tasks);
+    first[0].nested.x = 9;
+    assert.deepEqual(await client.readStudyData(tasks), [{ _id: "fixture", nested: { x: 1 } }]);
+    assert.equal(copies, 2);
+  } finally { globalThis.fetch = originalFetch; }
 });

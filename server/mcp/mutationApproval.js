@@ -3,6 +3,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { toolDefinitions } = require("./accountTools");
 const writes = new Set(toolDefinitions.filter(t => !t.annotations.readOnlyHint).map(t => t.name));
 const lifetime = 5 * 60 * 1000;
+const mutationApprovalCollection = "mcpMutationApprovals";
 
 // Store the operation exactly as validated by the account runner, without
 // credentials. Sort object keys; array ordering remains significant.
@@ -36,21 +37,35 @@ function createMongoApprovalStore(collection) {
       await collection.createIndex({expiresAt:1}, {expireAfterSeconds:0});
       await collection.createIndex({uid:1,status:1});
     },
-    async request(row, now) {
+    async request(row, now, session) {
+      if (session) {
+        // The caller holds the matching grant's write lock in this transaction.
+        await collection.deleteOne({digest:row.digest, expiresAt:{$lte:now}}, {session});
+        await collection.updateOne({digest:row.digest}, {$setOnInsert:row}, {upsert:true,session});
+        return;
+      }
       try {
         await collection.updateOne({digest:row.digest, expiresAt:{$lte:now}}, {$set:row}, {upsert:true});
       } catch (e) { if (e?.code !== 11000) throw e; }
     },
-    async pending(uid, now) {
-      return collection.find({uid,status:"pending",expiresAt:{$gt:now}}).project({_id:0,id:1,digest:1,tool:1,args:1,expiresAt:1}).sort({expiresAt:1}).limit(20).toArray();
+    async pending(uid, now, grantId) {
+      return collection.find({uid,status:"pending",expiresAt:{$gt:now},...(grantId?{grantId}:{})}).project({_id:0,id:1,digest:1,tool:1,args:1,expiresAt:1}).sort({expiresAt:1}).limit(20).toArray();
     },
-    async approve(uid,id,digest,now) {
-      const r = await collection.updateOne({uid,id,digest,status:"pending",expiresAt:{$gt:now}}, {$set:{status:"approved",approvedAt:now}});
+    async approve(uid,id,digest,now,grantId) {
+      const r = await collection.updateOne({uid,id,digest,status:"pending",expiresAt:{$gt:now},...(grantId?{grantId}:{})}, {$set:{status:"approved",approvedAt:now}});
       return r.modifiedCount === 1;
     },
-    async consume(uid,digest,now) {
-      const r = await collection.updateOne({uid,digest,status:"approved",expiresAt:{$gt:now}}, {$set:{status:"consumed",consumedAt:now},$unset:{args:""}});
+    async consume(uid,digest,now,session) {
+      const r = await collection.updateOne({uid,digest,status:"approved",expiresAt:{$gt:now}}, {$set:{status:"consumed",consumedAt:now},$unset:{args:""}},{session});
       return r.modifiedCount === 1;
+    },
+    async consumedReceipt({uid,digest},now,session) {
+      return collection.findOne({uid,digest,status:"consumed",expiresAt:{$gt:now}},
+        {projection:{_id:0,taskId:1,verified:1},session});
+    },
+    async recordReceipt({uid,grantId,digest,tool},taskId,now,session) {
+      await collection.replaceOne({uid,digest},{uid,grantId,digest,tool,...(taskId?{taskId}:{}),verified:true,status:"consumed",
+        consumedAt:now,expiresAt:new Date(now.getTime()+lifetime)},{upsert:true,session});
     }
   };
 }
@@ -73,21 +88,37 @@ function createMutationApprovalGate({store, verifyBrowserUser, clock=Date.now}) 
     return new Date(value);
   }
   return Object.freeze({
-    async confirmMutation(context) {
+    async executeOnce(context,session,save) {
+      // The matching grant is locked in the same transaction as the save.
       const row=operation(context), now=time();
-      if (await store.consume(row.uid,row.digest,now) === true) return true;
-      await store.request({...row,id:randomUUID(),status:"pending",expiresAt:new Date(now.getTime()+lifetime)},now);
+      const previous=await store.consumedReceipt(row,now,session);
+      if(previous)return previous.taskId||previous.verified
+        ? {status:200,data:{saved:true,...(previous.taskId?{taskId:previous.taskId}:{}),replayed:true}}
+        : {status:409,data:{}};
+      const result=await save();
+      if(result.status>=200&&result.status<300){
+        if(result.data?.saved!==true)throw Error("Write receipt requires a saved result");
+        const taskId=["create_task","update_task"].includes(context.tool)?String(result.data.item?._id):undefined;
+        if(taskId&&!/^[a-f0-9]{24}$/.test(taskId))throw Error("Invalid saved task ID");
+        await store.recordReceipt(row,taskId,now,session);
+      }
+      return result;
+    },
+    async confirmMutation(context,session) {
+      const row=operation(context), now=time();
+      if (await store.consume(row.uid,row.digest,now,session) === true) return true;
+      await store.request({...row,id:randomUUID(),status:"pending",expiresAt:new Date(now.getTime()+lifetime)},now,session);
       return false;
     },
-    async listPending(request) {
-      return store.pending(await browserUid(request),time());
+    async listPending(request,grantId) {
+      return store.pending(await browserUid(request),time(),grantId);
     },
-    async approve(request,{id,digest}={}) {
+    async approve(request,{id,digest}={},grantId) {
       const uid=await browserUid(request);
       if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) ||
           typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return false;
-      return await store.approve(uid,id,digest,time()) === true;
+      return await store.approve(uid,id,digest,time(),grantId) === true;
     }
   });
 }
-module.exports = { createMutationApprovalGate, createMongoApprovalStore };
+module.exports = { mutationApprovalCollection, createMutationApprovalGate, createMongoApprovalStore };

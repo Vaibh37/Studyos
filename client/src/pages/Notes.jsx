@@ -26,6 +26,7 @@ import {
   X,
   AlertCircle,
   StickyNote,
+  MoreHorizontal,
 } from "../components/icons";
 import { offlineEnabled } from "../services/offlinePreference";
 import apiRequest, { readStudyData, invalidateStudyData, runOfflineSync } from "../services/api";
@@ -33,8 +34,8 @@ import { createLocalId, localDb } from "../services/localDb";
 import { useAuth } from "../context/AuthContext";
 import { buildNoteLibrary, createNoteTileDateLabeler, idOf, updatedNoteLabel, words } from "../services/noteLibrary";
 import StudySelect from "../components/StudySelect";
-import "../styles/mobile/mobile-notes.css";
 import "../styles/notes-phase2.css";
+import "../styles/mobile/native-notes.css";
 
 const NoteRecallDialog = lazy(() => loadModuleWithDeadline(() => import("../components/NoteRecallDialog")));
 const DocumentStudy = lazy(() => loadModuleWithDeadline(() => import("../components/DocumentStudy")));
@@ -114,6 +115,7 @@ const NoteLibrary = memo(function NoteLibrary({ visibleNotes, subjectsById, sele
         group.items.length > 0 ? (
           <div
             className="nr-note-group"
+            data-note-group={group.label}
             key={group.label}
           >
 
@@ -168,6 +170,14 @@ export default function Notes() {
   const [subjectId, setSubjectId] = useState("");
 
   const [search, setSearch] = useState("");
+  const [librarySearchOpen, setLibrarySearchOpen] = useState(false);
+  const [libraryOptionsOpen, setLibraryOptionsOpen] = useState(false);
+  const [editorMenuOpen, setEditorMenuOpen] = useState(false);
+  const [toolbarHost, setToolbarHost] = useState(null);
+  const [historyHost, setHistoryHost] = useState(null);
+  const [modeHost, setModeHost] = useState(null);
+  const searchInputRef = useRef(null);
+  const editorLayerRef = useRef(null);
   const [subjectFilter, setSubjectFilter] = useState("all");
   const [sortBy, setSortBy] = useState("updated");
 
@@ -229,6 +239,7 @@ export default function Notes() {
   );
 
   const selectNote = (note) => {
+    setEditorMenuOpen(false);
     selectedNoteRef.current = note;
     setSelectedNote(note);
 
@@ -564,6 +575,7 @@ export default function Notes() {
       confirmDelete
     ) return;
 
+    setEditorMenuOpen(false);
     if (idOf(selectedNote?._id) === idOf(note._id)) {
       setEditorOpen(
         window.matchMedia("(max-width: 900px)").matches
@@ -611,6 +623,14 @@ export default function Notes() {
       if (!saved) return;
     }
 
+    setEditorMenuOpen(false);
+    setEditorOpen(false);
+  };
+
+  const finishEditor = async () => {
+    if (savingRef.current || deleting || refreshing) return;
+    if (dirty && !(await saveNote())) return;
+    setEditorMenuOpen(false);
     setEditorOpen(false);
   };
 
@@ -853,6 +873,34 @@ export default function Notes() {
   }, [editorOpen, mobileLayout]);
 
   useEffect(() => {
+    if (mobileLayout && librarySearchOpen) searchInputRef.current?.focus();
+  }, [mobileLayout, librarySearchOpen]);
+
+  useLayoutEffect(() => {
+    if (!editorOpen || !mobileLayout || !editorLayerRef.current) return;
+    const layer = editorLayerRef.current;
+    const viewport = window.visualViewport;
+    const update = () => {
+      // Let CSS follow ordinary layout resizes immediately; use visual
+      // viewport dimensions only for occlusion/panning within that layout.
+      layer.style.setProperty("--n3-viewport-height", viewport && viewport.height < window.innerHeight - 1 ? `${viewport.height}px` : "100dvh");
+      layer.style.setProperty("--n3-viewport-top", `${viewport?.offsetTop ?? 0}px`);
+      layer.style.setProperty("--n3-viewport-left", `${viewport?.offsetLeft ?? 0}px`);
+      layer.style.setProperty("--n3-viewport-width", viewport && viewport.width < window.innerWidth - 1 ? `${viewport.width}px` : "100%");
+      layer.style.setProperty("--n3-dock-inset", viewport && window.innerHeight - viewport.height > 100 ? "0px" : "env(safe-area-inset-bottom, 0px)");
+    };
+    update();
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    return () => {
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [editorOpen, mobileLayout]);
+
+  useEffect(() => {
     const onKey = (event) => {
       if (
         (event.ctrlKey || event.metaKey) &&
@@ -941,6 +989,21 @@ export default function Notes() {
   }, []);
 
   const pristineLibrary = !loading && !refreshing && notes.length === 0 && !selectedNote && !error;
+  const libraryBusy = creating || saving || loading || refreshing || deleting;
+  const filtersActive = subjectFilter !== "all" || sortBy !== "updated";
+  const editorSubjectPicker = (
+    <StudySelect
+      className="n3-editor-select"
+      value={subjectId}
+      onChange={value => changeField("subjectId", String(value))}
+      options={editorSubjectOptions}
+      ariaLabel="Choose note subject"
+    />
+  );
+  const noteTimestamp = selectedNote?.updatedAt || selectedNote?.createdAt;
+  const formattedTimestamp = mobileLayout && noteTimestamp && Number.isFinite(Date.parse(noteTimestamp))
+    ? new Date(noteTimestamp).toLocaleString("en-IN", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })
+    : "Just now";
 
   return (
     <div className="n3-page n3-clean">
@@ -957,7 +1020,7 @@ export default function Notes() {
           </p>
         </div>
 
-        <div className="n3-header-actions">
+        {!mobileLayout && <div className="n3-header-actions">
           <button type="button" className="n3-new n3-pdf-trigger" onClick={()=>void openDocument()} disabled={creating||saving||loading||refreshing||deleting}><BookOpen size={17}/><span>Read PDF</span></button>
         {!pristineLibrary && <button
           className="n3-new"
@@ -971,8 +1034,29 @@ export default function Notes() {
             {creating ? "Creating…" : "New note"}
           </span>
         </button>}
-        </div>
+        </div>}
       </header>
+
+      {mobileLayout && (
+        <div className="n3-mobile-library-actions" role="group" aria-label="Notes actions">
+          <button type="button" aria-label="Read PDF" onClick={() => void openDocument()} disabled={libraryBusy}>
+            <BookOpen size={23} />
+          </button>
+          <button type="button" aria-label={librarySearchOpen || search ? "Close note search" : "Open note search"} aria-expanded={librarySearchOpen || Boolean(search)}
+            aria-controls="n3-find-notes"
+            onClick={() => {
+              if (librarySearchOpen || search) { setLibrarySearchOpen(false); setSearch(""); }
+              else setLibrarySearchOpen(true);
+            }}>
+            {librarySearchOpen || search ? <X size={23} /> : <Search size={23} />}
+          </button>
+          <button type="button" className={filtersActive ? "is-filtered" : ""} aria-label="Note filters and options"
+            aria-expanded={libraryOptionsOpen} aria-controls="n3-find-notes"
+            onClick={() => setLibraryOptionsOpen(open => !open)}>
+            <MoreHorizontal size={26} />
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="n3-error" role="alert">
@@ -1031,7 +1115,8 @@ export default function Notes() {
       </div>
 
       <section
-        className="n3-controls"
+        id="n3-find-notes"
+        className={`n3-controls${mobileLayout ? ` n3-mobile-controls${librarySearchOpen || search ? " is-search-open" : ""}${libraryOptionsOpen ? " is-options-open" : ""}` : ""}`}
         aria-label="Find notes"
       >
         <label className="n3-search">
@@ -1039,6 +1124,7 @@ export default function Notes() {
 
           <input
             type="search"
+            ref={searchInputRef}
             value={search}
             onChange={(event) =>
               setSearch(event.target.value)
@@ -1073,6 +1159,11 @@ export default function Notes() {
           options={sortOptions}
           ariaLabel="Sort notes"
         />
+        {mobileLayout && libraryOptionsOpen && (
+          <div className="n3-mobile-option-actions">
+            <button type="button" onClick={() => void loadNotes(true)} disabled={libraryBusy || dirty}><RefreshCw size={19} /> Refresh</button>
+          </div>
+        )}
       </section>
 
 
@@ -1091,7 +1182,7 @@ export default function Notes() {
               icon={<BookOpen size={24} />}
               title={notes.length ? "No matching notes" : "Your ideas start here"}
               description={notes.length ? "Try another keyword or subject." : "Write something down and find it here anytime."}
-              action={pristineLibrary && (
+              action={pristineLibrary && !mobileLayout && (
                 <button className="n3-new n3-empty-action" type="button" aria-label="New note" disabled={creating || saving || deleting} onClick={createNote}>
                   <Plus size={17} /> {creating ? "Creating…" : "Create your first note"}
                 </button>
@@ -1107,6 +1198,12 @@ export default function Notes() {
           )}
         </section>
 
+        {mobileLayout && (
+          <button className="n3-mobile-fab" type="button" aria-label="New note" onClick={createNote} disabled={libraryBusy}>
+            {creating ? <RefreshCw size={26} className="n3-spin" /> : <Plus size={29} />}
+          </button>
+        )}
+
         {!selectedNote && !pristineLibrary && (
           <div className="nr-no-document">
             <BookOpen size={30} />
@@ -1117,6 +1214,7 @@ export default function Notes() {
 
         {selectedNote && (editorOpen || !mobileLayout) && (
           <div
+            ref={editorLayerRef}
             className={`n3-editor-layer${
               editorOpen ? " is-open" : ""
             }`}
@@ -1165,7 +1263,27 @@ export default function Notes() {
                   )}
                 </span>
 
-                <div className="n3-editor-tools">
+                {mobileLayout && (
+                  <>
+                    <div className="n3-mobile-history" ref={setHistoryHost} />
+                    <button type="button" className="n3-mobile-icon" aria-label="More note actions"
+                      aria-expanded={editorMenuOpen} aria-controls="n3-editor-options"
+                      onClick={() => setEditorMenuOpen(open => !open)}>
+                      <MoreHorizontal size={24} />
+                    </button>
+                    <button type="button" className="n3-mobile-icon n3-mobile-done" aria-label="Done, save and close note"
+                      onClick={finishEditor} disabled={saving || deleting || refreshing || draftRecovery?.needsRefresh || draftRecovery?.missing}>
+                      <Check size={25} />
+                    </button>
+                  </>
+                )}
+                <div id="n3-editor-options" className={`n3-editor-tools${mobileLayout ? ` n3-mobile-editor-tools${editorMenuOpen ? " is-open" : ""}` : ""}`}>
+                  {mobileLayout && (
+                    <div className="n3-mobile-subject">
+                      <span>Subject</span>
+                      {editorSubjectPicker}
+                    </div>
+                  )}
                   <button className="n3-recall-trigger" type="button" onClick={() => setRecallOpen({ scope: draftScope, title, content, uid: firebaseUser?.uid })} aria-label="Create flashcards from note" title="Create flashcards from note" disabled={!content.trim()}>
                     <Cards size={19} /><span>Recall</span>
                   </button>
@@ -1189,6 +1307,7 @@ export default function Notes() {
                     ) : (
                       <Pin size={19} />
                     )}
+                    {mobileLayout && <span>{selectedNote.pinned ? "Unpin note" : "Pin note"}</span>}
                   </button>
 
                   <button
@@ -1202,39 +1321,41 @@ export default function Notes() {
                     title="Delete"
                   >
                     <Trash2 size={19} />
+                    {mobileLayout && <span>Delete note</span>}
                   </button>
+                  {mobileLayout && <button type="button" onClick={() => saveNote()} disabled={!dirty || saving || draftRecovery?.needsRefresh || draftRecovery?.missing}>
+                    <Save size={19} /><span>Save note</span>
+                  </button>}
                 </div>
               </div>
 
-              <div className="n3-editor-scroll">
+              <div className="n3-editor-scroll" onPointerDown={() => { if (mobileLayout && editorMenuOpen) setEditorMenuOpen(false); }}>
                 <input
                   className="n3-title-input"
                   ref={titleInputRef}
                   type="text"
                   maxLength={160}
                   value={title}
-                  placeholder="Untitled note"
+                  placeholder={mobileLayout ? "Title" : "Untitled note"}
                   onChange={event => changeField("title", event.target.value)}
                   aria-label="Note title"
                 />
 
                 <div className="n3-note-meta">
-                  <StudySelect
-                    className="n3-editor-select"
-                    value={subjectId}
-                    onChange={value => changeField("subjectId", String(value))}
-                    options={editorSubjectOptions}
-                    ariaLabel="Choose note subject"
-                  />
-
-                  <span>
-                    <Clock3 size={14} />
-
-                    {updatedNoteLabel(
-                      selectedNote.updatedAt ||
-                        selectedNote.createdAt
-                    )}
-                  </span>
+                  {mobileLayout ? (
+                    <>
+                      <span>{formattedTimestamp}</span>
+                      <span className="n3-mobile-character-count">{content.length.toLocaleString("en-IN")} characters</span>
+                    </>
+                  ) : (
+                    <>
+                      {editorSubjectPicker}
+                      <span>
+                        <Clock3 size={14} />
+                        {updatedNoteLabel(noteTimestamp)}
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 {firstDocumentSource(content)&&<button className="n3-source-link" type="button" onClick={()=>void openDocument(firstDocumentSource(content))}><BookOpen size={15}/> Open PDF source</button>}
@@ -1274,16 +1395,36 @@ export default function Notes() {
                       value={content}
                       onChange={value => changeField("content", value)}
                       onOpenSource={intent=>void openDocument(intent)}
+                      mobile={mobileLayout}
+                      toolbarHost={toolbarHost}
+                      historyHost={historyHost}
+                      modeHost={modeHost}
                     />
                   </Suspense>
                   </RecoveryBoundary>
 
                 </div>
 
-                <NoteCounts content={content} />
+                {!mobileLayout && <NoteCounts content={content} />}
               </div>
 
-              <div className="n3-editor-footer">
+              {mobileLayout && (
+                <div className="n3-mobile-editor-dock">
+                  {(error && dirty || draftRecovery || selectedNote._offlinePending || selectedNote._offlineConflict) && (
+                    <div className="n3-mobile-save-hint" role="status">
+                      {error && dirty ? error : draftRecovery ? "Recovered draft: review or save from note actions." : selectedNote._offlineConflict ? "Sync conflict: review the note." : "Saved on this device · syncs when connected"}
+                    </div>
+                  )}
+                  <div className="n3-mobile-dock-row">
+                    <div className="n3-mobile-format-host" ref={setToolbarHost} />
+                    <button type="button" className="n3-mobile-icon" aria-label="Read PDF from note editor" onClick={() => void openDocument()} disabled={libraryBusy}>
+                      <BookOpen size={22} />
+                    </button>
+                    <div className="n3-mobile-mode-host" ref={setModeHost} />
+                  </div>
+                </div>
+              )}
+              {!mobileLayout && <div className="n3-editor-footer">
                 <span
                   className={`n3-footer-hint${error && dirty ? " is-error" : ""}`}
                 >
@@ -1304,7 +1445,7 @@ export default function Notes() {
                     ? "Saving…"
                     : "Save note"}
                 </button>
-              </div>
+              </div>}
             </DialogSurface>
           </div>
         )}

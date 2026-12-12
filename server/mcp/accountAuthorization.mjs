@@ -1,6 +1,8 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import accountTools from "./accountTools.js";
+import grants from "./accountGrantStore.js";
 const { scopes: knownScopes } = accountTools;
+const grantExpiresAt=(grant,owner)=>grants.isPersistentGrant(grant,owner)?Infinity:grant.expiresAt;
 
 // Resource-server verification only. It does not issue tokens, automatically
 // link accounts, or accept Firebase ID tokens from MCP clients.
@@ -24,13 +26,13 @@ const initialAuth0ReadScopes=new Set(["studyos:overview:read","studyos:tasks:rea
 const auth0IdentityScopes = new Set(["openid", "profile", "email", "address", "phone",
   "name", "given_name", "family_name", "nickname", "email_verified", "picture", "created_at", "identities"]);
 
-function accessScopes(scope, auth0ReadOnly) {
+function accessScopes(scope, auth0Scopes) {
   if (typeof scope !== "string" || scope.length > 1024) return null;
   const scopes = scope.split(" ");
   if (new Set(scopes).size !== scopes.length) return null;
-  if (!auth0ReadOnly) return safeScopes(scopes) ? scopes : null;
+  if (!auth0Scopes) return safeScopes(scopes) ? scopes : null;
   const permissions = scopes.filter(value => !auth0IdentityScopes.has(value));
-  return permissions.length && permissions.every(value => initialAuth0ReadScopes.has(value)) ? permissions : null;
+  return permissions.length && permissions.every(value => auth0Scopes.has(value)) ? permissions : null;
 }
 
 function matchesAudience(audience, resource, issuer, auth0ReadOnly) {
@@ -54,33 +56,43 @@ function requireConfig({issuer,resource,jwksUrl,clientIds,lookupGrant,checkToken
       new Set(clientIds).size!==clientIds.length||typeof lookupGrant!=="function"||(revocationPolicy==="introspection"&&typeof checkTokenActive!=="function")||
       typeof getFirebaseUser!=="function"||typeof clock!=="function")throw Error("MCP account authorization configuration is incomplete");
 }
-function matchingGrant(g,claims,permissions,config,at){
+function matchingGrant(g,claims,permissions,config,at,persistentOwner){
   return g&&g.revokedAt==null&&g.issuer===config.issuer&&g.resource===config.resource&&g.subject===claims.sub&&
     g.clientId===claims.client_id&&nonempty(g.uid,128)&&nonempty(g.id,128)&&
     Number.isSafeInteger(g.authorizedAt)&&g.authorizedAt<=at&&
-    Number.isSafeInteger(g.expiresAt)&&g.expiresAt>at&&
+    Number.isSafeInteger(g.expiresAt)&&grantExpiresAt(g,persistentOwner)>at&&
     claims.iat > Math.floor(g.authorizedAt / 1000) &&
     safeScopes(g.scopes) && permissions.every(scope => g.scopes.includes(scope));
 }
 export function createAccountAuthorization({
   issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,
-  clock=Date.now,keyResolver,revocationPolicy="introspection"
+  clock=Date.now,keyResolver,revocationPolicy="introspection",allowedSubject,taskWrites=false,persistentOwner,workspaceAccess=false,findRenewedAccess
 }){
   const config={issuer,resource,jwksUrl,clientIds,lookupGrant,checkTokenActive,getFirebaseUser,clock,revocationPolicy};
   requireConfig(config);
   const clients=new Set(clientIds);
+  const auth0Scopes=revocationPolicy==="auth0-read-only-grant"
+    ? new Set([...initialAuth0ReadScopes,...(taskWrites?["studyos:tasks:write"]:[]),
+      ...(workspaceAccess?[accountTools.workspaceReadScope,accountTools.workspaceWriteScope]:[])]) : null;
   // The production resolver is pinned to the configured HTTPS location. JWT
   // headers cannot choose a JWKS URL. Injection is for offline signed tests.
   const keys=keyResolver??createRemoteJWKSet(new URL(jwksUrl),{timeoutDuration:3000,cooldownDuration:30000,cacheMaxAge:600000});
   const verified=new WeakSet();
+  function principalForGrant(g,permissions,expiresAt){
+    const principal=Object.freeze({uid:g.uid,issuer,audience:resource,subject:g.subject,clientId:g.clientId,
+      grantId:g.id,authorizedAt:g.authorizedAt,grantScopes:Object.freeze([...g.scopes]),
+      scopes:Object.freeze([...permissions]),expiresAt:Math.min(expiresAt,grantExpiresAt(g,persistentOwner))});
+    verified.add(principal);
+    return principal;
+  }
   async function active(p){
     if(!p||!verified.has(p)||p.expiresAt<=clock())return false;
     // An explicit link record must still exist and match on EVERY call.
     const g=await lookupGrant({issuer,subject:p.subject,clientId:p.clientId,resource});
     if(!g||g.id!==p.grantId||g.uid!==p.uid||g.revokedAt!=null||g.authorizedAt!==p.authorizedAt||
        g.issuer!==issuer||g.resource!==resource||g.subject!==p.subject||g.clientId!==p.clientId||
-       !safeScopes(g.scopes)||!sameScopeSet(g.scopes,p.grantScopes)||!Number.isSafeInteger(g.expiresAt)||g.expiresAt<=clock())return false;
-    if(revocationPolicy==="auth0-read-only-grant"&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return false;
+       !safeScopes(g.scopes)||!sameScopeSet(g.scopes,p.grantScopes)||!Number.isSafeInteger(g.expiresAt)||grantExpiresAt(g,persistentOwner)<=clock())return false;
+    if(auth0Scopes&&g.scopes.some(s=>!auth0Scopes.has(s)))return false;
     // Firebase account existence, disablement and session invalidation are
     // checked separately from external OAuth token verification.
     const user=await getFirebaseUser(p.uid);
@@ -91,21 +103,36 @@ export function createAccountAuthorization({
     const revokedAt = Date.parse(user.tokensValidAfterTime);
     return Number.isFinite(revokedAt) && Math.floor(p.authorizedAt / 1000) > Math.floor(revokedAt / 1000);
   }
-  async function verifyAccessToken(token){
+  async function renewablePrincipal(row,expiresAt){
+    if(!findRenewedAccess||!persistentOwner||row?.uid!==persistentOwner.uid||row.subject!==persistentOwner.subject||
+      !clients.has(row.clientId)||!safeScopes(row.scopes)||!row.scopes.every(s=>auth0Scopes?.has(s)))return null;
+    const g=await lookupGrant({issuer,resource,subject:row.subject,clientId:row.clientId});
+    if(!g||g.id!==row.grantId||g.uid!==row.uid||g.authorizedAt!==row.authorizedAt||!safeScopes(g.scopes)||
+      !row.scopes.every(s=>g.scopes.includes(s)))return null;
+    const principal=principalForGrant(g,row.scopes,expiresAt);
+    return await active(principal)?principal:null;
+  }
+  async function resolveAccessToken(token, missingGrantResult = null){
     try{
       if(!nonempty(token,4096)||/\s/.test(token))return null;
       const at=clock();
+      if(findRenewedAccess&&token.startsWith("sos-access_")){
+        const row=await findRenewedAccess(token);
+        if(!Number.isSafeInteger(row?.accessExpiresAt)||row.accessExpiresAt<=at||row.accessExpiresAt-at>600000)return null;
+        return await renewablePrincipal(row,row.accessExpiresAt);
+      }
       const {payload,protectedHeader}=await jwtVerify(token,keys,{
         issuer,audience:resource,algorithms:["RS256"],requiredClaims:["iss","sub","aud","exp","iat","jti","client_id","scope"],
         currentDate:new Date(at),clockTolerance:0,maxTokenAge:"10m"
       });
       const auth0ReadOnly = revocationPolicy === "auth0-read-only-grant";
-      const permissions = accessScopes(payload.scope, auth0ReadOnly);
+      const permissions = accessScopes(payload.scope, auth0Scopes);
       // Accept RFC 9068 access tokens bound to the configured resource.
       if(!["at+jwt","application/at+jwt"].includes(protectedHeader.typ)||
         protectedHeader.jku!==undefined||protectedHeader.x5u!==undefined||
         !matchesAudience(payload.aud,resource,issuer,auth0ReadOnly)||
-        !nonempty(payload.sub,256)||!nonempty(payload.jti,256)||!clients.has(payload.client_id)||
+        !nonempty(payload.sub,256)||(allowedSubject!==undefined&&payload.sub!==allowedSubject)||
+        !nonempty(payload.jti,256)||!clients.has(payload.client_id)||
         !Number.isSafeInteger(payload.iat)||!Number.isSafeInteger(payload.exp)||
         payload.iat*1000>at||payload.exp*1000<=at||payload.exp-payload.iat>600||
         !permissions)return null;
@@ -116,19 +143,20 @@ export function createAccountAuthorization({
       // privileges, fake introspection result, or fallback on provider failure.
       if(!auth0ReadOnly&&await checkTokenActive(token,payload)!==true)return null;
       const g=await lookupGrant({issuer,subject:payload.sub,clientId:payload.client_id,resource});
-      if(!matchingGrant(g,payload,permissions,config,at))return null;
-      if(auth0ReadOnly&&g.scopes.some(s=>!initialAuth0ReadScopes.has(s)))return null;
-      const principal=Object.freeze({
-        uid:g.uid,issuer,audience:resource,subject:payload.sub,clientId:payload.client_id,
-        grantId:g.id,authorizedAt:g.authorizedAt,grantScopes:Object.freeze([...g.scopes]),
-        scopes:Object.freeze(permissions),expiresAt:Math.min(payload.exp*1000,g.expiresAt)
-      });
-      verified.add(principal);
+      if (!g) return missingGrantResult;
+      if(!matchingGrant(g,payload,permissions,config,at,persistentOwner))return null;
+      if(auth0Scopes&&g.scopes.some(s=>!auth0Scopes.has(s)))return null;
+      const principal=principalForGrant(g,permissions,payload.exp*1000);
       return await active(principal)?principal:null;
     }catch{return null;}
   }
   async function verifyActiveAccount(principal){try{return await active(principal);}catch{return false;}}
-  return Object.freeze({verifyAccessToken,verifyActiveAccount});
+  return Object.freeze({
+    verifyAccessToken: token => resolveAccessToken(token),
+    resolveAccessToken,
+    verifyActiveAccount,
+    async verifyRenewalGrant(record){return !!await renewablePrincipal(record,clock()+600000);},
+  });
 }
 export function protectedResourceMetadata({issuer,resource,allowedScopes=knownScopes}){
   issuerOrigin(issuer);

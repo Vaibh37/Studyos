@@ -2,7 +2,8 @@
 // A failed storage read, an unknown preference or Global Privacy Control all
 // fail closed. Never collect workspace or sign-in page visits.
 export const ANALYTICS_PREFERENCE_KEY = "studyos_optional_analytics_v1";
-export const allowedAnalyticsPaths = new Set(["/", "/privacy", "/terms", "/contact"]);
+import { allowedAnalyticsPaths } from "./analyticsPaths.js";
+export { allowedAnalyticsPaths };
 
 export function analyticsAllowed(storage, globalPrivacyControl = false) {
   if (globalPrivacyControl) return false;

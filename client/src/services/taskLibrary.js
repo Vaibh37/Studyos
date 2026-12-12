@@ -21,13 +21,18 @@ export const getTaskDateKey = value => {
 
 // Date-only deadlines are stored as UTC dates; formatting must not shift
 // them to yesterday (or tomorrow) in the viewer’s local time zone.
+let taskDateLocale, taskDateFormatter;
 export function formatTaskDueDate(value, locale) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(locale, {
-    timeZone: "UTC", day: "numeric", month: "short",
-  });
+  const options = { timeZone: "UTC", day: "numeric", month: "short" };
+  if (typeof locale !== "string") return date.toLocaleDateString(locale, options);
+  if (!taskDateFormatter || taskDateLocale !== locale) {
+    taskDateFormatter = new Intl.DateTimeFormat(locale, options);
+    taskDateLocale = locale;
+  }
+  return taskDateFormatter.format(date);
 }
 
 function compareEntries(first, second) {
@@ -134,4 +139,15 @@ export function groupTasksByDeadline(tasks, todayKey) {
     groups[index].tasks.push(task);
   }
   return groups.filter(group => group.tasks.length);
+}
+
+
+// Render a prefix of each already-filtered, ordered group. Explicitly retained
+// rows keep their original identity and sorted position even if a mutation
+// moves them outside the prefix. Never truncate the underlying task library.
+export const TASK_RENDER_BATCH = 100;
+export function visibleTaskRows(tasks, limit = TASK_RENDER_BATCH, retained = new Set()) {
+  if (tasks.length <= limit) return tasks;
+  if (!retained.size) return tasks.slice(0, limit);
+  return tasks.filter((task, index) => index < limit || retained.has(String(task._id)));
 }

@@ -161,17 +161,26 @@ router.get(
         filter.title = { $regex: searchPattern };
       }
 
-      const tasks =
-        await Task.find(
-          filter
-        ).sort({
-          completed: 1,
-          dueDate: 1,
-          createdAt: -1,
-        });
+      const calendarView = req.query.view === "calendar";
+      if (calendarView) {
+        filter.dueDate = { $ne: null };
+        // Only exclude a native true flag here. Mongoose still casts legacy
+        // completion flags and deadlines before the final Calendar filter.
+        filter.$expr = { $ne: ["$completed", true] };
+      }
+      const query = Task.find(filter).sort({
+        completed: 1,
+        dueDate: 1,
+        createdAt: -1,
+      });
+      if (calendarView) {
+        query.select("_id title dueDate dueTime subjectName priority completed");
+        res.set("Cache-Control", "no-store");
+      }
+      const tasks = await query;
 
       res.status(200).json(
-        tasks
+        calendarView ? tasks.filter(task => task.dueDate && !task.completed) : tasks
       );
     } catch (error) {
       logError("GET TASKS ERROR:", error);
@@ -198,11 +207,11 @@ const saveExamPlan = async (req, res) => {
       if (typeof subjectId !== "string" || !mongoose.isObjectIdOrHexString(subjectId)) {
         return res.status(400).json({ message: "Invalid subject ID." });
       }
-      subject = await Subject.findOne({ _id: subjectId, userId: uid });
+      subject = await Subject.findOne({ _id: subjectId, userId: uid }).session(req.mcpSession ?? null);
       if (!subject) return res.status(404).json({ message: "Subject not found." });
     }
     const ids = items.map(row => examTaskId(uid, row.examPlan.planId, row.examPlan.item));
-    const existing = await Task.find({ _id: { $in: ids }, userId: uid }).lean();
+    const existing = await Task.find({ _id: { $in: ids }, userId: uid }).session(req.mcpSession ?? null).lean();
     const byId = new Map(existing.map(row => [String(row._id), row]));
     // Reject reuse of a plan item key for different content.
     for (let i = 0; i < items.length; i++) {
@@ -223,13 +232,13 @@ const saveExamPlan = async (req, res) => {
           } },
           upsert: true, timestamps: false,
         },
-      })), { ordered: false });
+      })), { ordered: false, session: req.mcpSession });
     } catch (error) {
       // Concurrent identical retries can race on the primary key. Verify
       // the committed result below; any missing item still requires retry.
-      if (error.code !== 11000) throw error;
+      if (req.mcpSession || error.code !== 11000) throw error;
     }
-    const tasks = await Task.find({ _id: { $in: ids }, userId: uid }).lean();
+    const tasks = await Task.find({ _id: { $in: ids }, userId: uid }).session(req.mcpSession ?? null).lean();
     const committed = new Map(tasks.map(row => [String(row._id), row]));
     if (tasks.length !== items.length || items.some((row,i) =>
       Object.keys(row.examPlan).some(k => committed.get(ids[i])?.examPlan?.[k] !== row.examPlan[k]))) {
@@ -237,6 +246,7 @@ const saveExamPlan = async (req, res) => {
     }
     return res.status(201).json({ tasks });
   } catch (error) {
+    if (req.mcpSession) throw error;
     logError("EXAM PLAN CREATE ERROR:", error);
     return res.status(500).json({ message: "Could not confirm plan save. Retry the same plan." });
   }
@@ -284,7 +294,7 @@ router.patch("/exam-plan/:planId", examPlanWriteLimiter, async (req, res) => {
 // CREATE TASK
 // =========================================================
 
-const createTask = async (req, res) => {
+const createTaskHandler = (Task, Subject) => async (req, res) => {
     try {
       const {
         title,
@@ -409,7 +419,7 @@ const createTask = async (req, res) => {
               userId:
                 req.user.uid,
             }
-          );
+          ).session(req.mcpSession ?? null);
 
         if (
           !selectedSubject
@@ -432,7 +442,7 @@ const createTask = async (req, res) => {
         return res.status(400).json({ message: "Invalid exam plan metadata." });
       }
       const task =
-        await Task.create({
+        await new Task({
           ...(examPlan ? { examPlan } : {}),
           userId:
             req.user.uid,
@@ -465,12 +475,13 @@ const createTask = async (req, res) => {
 
           completedAt:
             null,
-        });
+        }).save({ session: req.mcpSession ?? null });
 
       res.status(201).json(
         task
       );
     } catch (error) {
+      if (req.mcpSession) throw error;
       logError("CREATE TASK ERROR:", error);
 
       res.status(500).json({
@@ -479,13 +490,14 @@ const createTask = async (req, res) => {
       });
     }
 };
+const createTask = createTaskHandler(Task, Subject);
 router.post("/", createTask);
 
 // =========================================================
 // UPDATE TASK
 // =========================================================
 
-const updateTask = async (req, res) => {
+const updateTaskHandler = (Task, Subject) => async (req, res) => {
     try {
       const { id } =
         req.params;
@@ -513,7 +525,7 @@ const updateTask = async (req, res) => {
 
           userId:
             req.user.uid,
-        });
+        }).session(req.mcpSession ?? null);
 
       if (!task) {
         return res
@@ -631,7 +643,7 @@ const updateTask = async (req, res) => {
                 userId:
                   req.user.uid,
               }
-            );
+            ).session(req.mcpSession ?? null);
 
           if (!subject) {
             return res
@@ -762,7 +774,7 @@ const updateTask = async (req, res) => {
       } catch (saveError) {
         if (!(saveError instanceof mongoose.Error.VersionError) &&
             !(saveError instanceof mongoose.Error.DocumentNotFoundError)) throw saveError;
-        if (!await Task.exists(ownerFilter)) {
+        if (!await Task.exists(ownerFilter).session(req.mcpSession ?? null)) {
           return res.status(404).json({ message: "Task not found" });
         }
         return res.status(409).json({
@@ -774,6 +786,7 @@ const updateTask = async (req, res) => {
         task
       );
     } catch (error) {
+      if (req.mcpSession) throw error;
       logError("UPDATE TASK ERROR:", error);
 
       res.status(500).json({
@@ -782,6 +795,7 @@ const updateTask = async (req, res) => {
       });
     }
 };
+const updateTask = updateTaskHandler(Task, Subject);
 router.patch("/:id", updateTask);
 
 // =========================================================
@@ -852,3 +866,6 @@ module.exports =
 
 // Internal domain handlers. The public router retains Firebase authentication.
 module.exports.accountMcpHandlers = Object.freeze({ createTask, updateTask, saveExamPlan });
+module.exports.createScopedTaskHandlers = (Task, Subject) => ({
+  createTask: createTaskHandler(Task, Subject), updateTask: updateTaskHandler(Task, Subject),
+});

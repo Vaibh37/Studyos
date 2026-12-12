@@ -1,10 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createReadOnlyAccountTransport} from "./accountTransport.mjs";
+import {createAccountTransport} from "./accountTransport.mjs";
 import accountTools from "../accountTools.js";
 const resource="https://studyos-fixture.example.test/mcp/account";
 const issuer="https://studyos-fixture.us.auth0.com/";
 const metadataUrl="https://studyos-fixture.example.test/.well-known/oauth-protected-resource/mcp/account";
+async function rpcPayload(response) {
+  const body = await response.text();
+  const json = response.headers.get("content-type")?.includes("text/event-stream")
+    ? body.split("\n").find(line => line.startsWith("data: ")).slice(6)
+    : body;
+  return JSON.parse(json);
+}
 test("official SDK transport exposes only scoped reads and preserves live runner authorization",async()=>{
   const hits=[],active={value:true},token="synthetic-account-token";
   const run=accountTools.createAccountToolRunner({issuer,resource,metadataUrl,
@@ -12,11 +19,10 @@ test("official SDK transport exposes only scoped reads and preserves live runner
     verifyActiveAccount:async()=>active.value,
     data:{async read(name,args,uid){hits.push({name,args,uid});return {status:200,data:{items:[]}};},async write(){throw Error("No writes permitted");}}
   });
-  const transport=createReadOnlyAccountTransport({issuer,resource,run});
+  const transport=createAccountTransport({issuer,resource,run});
   const call=async(method,params={},bearer,extra={})=>{
     const response=await transport.fetch(new Request(resource,{method:"POST",headers:{"content-type":"application/json","accept":"application/json, text/event-stream","mcp-protocol-version":"2025-11-25",...(bearer?{authorization:"Bearer "+bearer}:{}),...extra},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}));
-    const raw=await response.text();
-    const payload=response.headers.get("content-type")?.includes("text/event-stream")?JSON.parse(raw.split("\n").find(x=>x.startsWith("data: ")).slice(6)):JSON.parse(raw);
+    const payload=await rpcPayload(response);
     return {status:response.status,payload};
   };
   try{
@@ -56,6 +62,7 @@ test("read-only runtime is explicitly configured and serves only the selected HT
     STUDYOS_MCP_WEB_APP_ID:"fixture-app",FRONTEND_URL:"https://studyos.example.test"
   };
   assert.equal(readAccountMcpConfig(env).resource,resource);
+  assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_DIRECT_OWNER_TASK_WRITES:"true"}),/owner rollout/);
   assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_CLIENT_ID:env.STUDYOS_MCP_CHATGPT_CLIENT_ID}));
   assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_LINK_REDIRECT_URI:"https://other.example.test/mcp-link"}));
   assert.throws(()=>readAccountMcpConfig({...env,STUDYOS_MCP_RESOURCE:resource+"/other"}));
@@ -83,4 +90,120 @@ test("read-only runtime is explicitly configured and serves only the selected HT
   const denied=response();await serveAccountMcp(runtime,{...req,headers:{...req.headers,host:"wrong.example.test"}},denied);
   assert.equal(denied.code,403);
   const disabled=response();await serveAccountMcp(null,req,disabled);assert.equal(disabled.code,503);
+});
+
+test("registration discovery publishes schemas but cannot link or read accounts", async () => {
+  const { createAccountMcpDiscoveryRuntime } = await import("../accountRuntime.mjs");
+  const env = {
+    STUDYOS_MCP_DISCOVERY_ENABLED: "true",
+    STUDYOS_MCP_ISSUER: issuer,
+    STUDYOS_MCP_RESOURCE: resource,
+  };
+  assert.equal(createAccountMcpDiscoveryRuntime({}), null);
+  assert.equal(createAccountMcpDiscoveryRuntime({ ...env, STUDYOS_MCP_READ_ONLY_ENABLED: "true" }), null);
+  assert.throws(() => createAccountMcpDiscoveryRuntime({ ...env, STUDYOS_MCP_ISSUER: issuer + "path" }));
+  const discovery = createAccountMcpDiscoveryRuntime(env);
+  const call = async (method, params, authorization) => {
+    const response = await discovery.transport.fetch(new Request(resource, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-11-25",
+        ...(authorization ? { authorization } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    }));
+    assert.equal(response.status, 200);
+    return (await rpcPayload(response)).result;
+  };
+  try {
+    assert.equal(discovery.linkRouter, undefined);
+    const metadata = await discovery.transport.fetch(new Request(metadataUrl));
+    assert.equal(metadata.status, 200);
+    assert.deepEqual((await metadata.json()).authorization_servers, [issuer]);
+    const { tools } = await call("tools/list");
+    assert.deepEqual(tools.map(tool => tool.name).sort(), ["get_task", "get_workspace_overview", "list_tasks"]);
+    assert.ok(tools.every(tool => tool._meta.securitySchemes[0].type === "oauth2"));
+    for (const [name, scope] of [["list_tasks", "studyos:tasks:read"], ["get_workspace_overview", "studyos:overview:read"]]) {
+      const request = { name, arguments: {} };
+      const challenge = await call("tools/call", request);
+      assert.equal(challenge.isError, true);
+      assert.deepEqual(challenge.structuredContent, { status: 401 });
+      assert.deepEqual(challenge._meta["mcp/www_authenticate"], [
+        `Bearer resource_metadata="${metadataUrl}", scope="${scope}", error="invalid_token", error_description="StudyOS account authorization required"`,
+      ]);
+      const denied = await call("tools/call", request, "Bearer synthetic-registration-test");
+      assert.equal(denied.isError, true);
+      assert.deepEqual(denied.structuredContent, { status: 503 });
+      assert.equal(denied._meta, undefined);
+    }
+  } finally {
+    await discovery.close();
+  }
+});
+
+test("synthetic account verification requires a separate database and an exact two-account allowlist", async () => {
+  const { createAccountMcpRuntime, readAccountMcpConfig, mcpSyntheticDatabaseName } =
+    await import("../accountRuntime.mjs");
+  const base = {
+    STUDYOS_MCP_READ_ONLY_ENABLED: "true",
+    STUDYOS_MCP_ISSUER: issuer,
+    STUDYOS_MCP_RESOURCE: resource,
+    STUDYOS_MCP_CHATGPT_CLIENT_ID: "fixture-mcp",
+    STUDYOS_MCP_LINK_CLIENT_ID: "fixture-link",
+    STUDYOS_MCP_LINK_REDIRECT_URI: "https://studyos.example.test/mcp-link",
+    STUDYOS_MCP_WEB_APP_ID: "fixture-app",
+    FRONTEND_URL: "https://studyos.example.test",
+  };
+  const env = { ...base, STUDYOS_MCP_TEST_FIREBASE_UIDS: "fixture-a,fixture-b" };
+  assert.deepEqual(readAccountMcpConfig(env).testUids, ["fixture-a", "fixture-b"]);
+  const ownerEnv = {
+    STUDYOS_MCP_OWNER_FIREBASE_UID: "fixture-owner",
+    STUDYOS_MCP_OWNER_AUTH0_SUBJECT: "auth0|fixture-owner",
+  };
+  const owner = readAccountMcpConfig({ ...base, ...ownerEnv });
+  assert.equal(owner.ownerUid, "fixture-owner");
+  assert.equal(owner.ownerSubject, "auth0|fixture-owner");
+  assert.equal(owner.testUids, undefined);
+  assert.deepEqual(readAccountMcpConfig({ ...env, ...ownerEnv }), owner);
+  for (const invalid of [
+    { STUDYOS_MCP_OWNER_FIREBASE_UID: "fixture-owner" },
+    { STUDYOS_MCP_OWNER_AUTH0_SUBJECT: "auth0|fixture-owner" },
+    { ...ownerEnv, STUDYOS_MCP_OWNER_AUTH0_SUBJECT: "fixture@example.test" },
+  ]) {
+    assert.throws(() => readAccountMcpConfig({ ...base, ...invalid }), /owner rollout/);
+  }
+  for (const invalid of ["", "fixture-a", "fixture-a,fixture-a", "fixture-a/other,fixture-b"]) {
+    assert.throws(() => readAccountMcpConfig({ ...base, STUDYOS_MCP_TEST_FIREBASE_UIDS: invalid }), /distinct Firebase/);
+  }
+  const mongoClient = { withSession() {} };
+  const calls = [];
+  const db = {
+    databaseName: "production",
+    async command() { return { setName: "fixture", logicalSessionTimeoutMinutes: 30 }; },
+    collection() { assert.fail("Synthetic mode cannot create collections in the normal database"); },
+  };
+  const testDatabase = {
+    client: mongoClient,
+    databaseName: mcpSyntheticDatabaseName,
+    collection(name) {
+      calls.push(name);
+      return { async createIndex() {} };
+    },
+  };
+  const setup = {
+    env, db, mongoClient, testDatabase, data: {},
+    firebaseAuth: { verifyIdToken() {}, getUser() {} },
+    verifyAppCheckToken() {},
+  };
+  await assert.rejects(() => createAccountMcpRuntime({ ...setup, data: undefined }), /isolated database/);
+  await assert.rejects(() => createAccountMcpRuntime({ ...setup, testDatabase: db }), /isolated database/);
+  await assert.rejects(() => createAccountMcpRuntime({ ...setup, env: base }), /explicit test accounts/);
+  const runtime = await createAccountMcpRuntime(setup);
+  try {
+    assert.deepEqual(calls.sort(), ["mcpAccountGrants", "mcpLinkConsent"]);
+  } finally {
+    await runtime.close();
+  }
 });

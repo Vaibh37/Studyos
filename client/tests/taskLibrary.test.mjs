@@ -6,6 +6,8 @@ import {
   buildTaskSubjectData,
   filterTaskLibrary,
   getTaskStats,
+  visibleTaskRows,
+  TASK_RENDER_BATCH,
 } from "../src/services/taskLibrary.js";
 
 // The previous Tasks page's filter-then-sort behavior, independent of the index.
@@ -185,4 +187,25 @@ test("deadline sections preserve row identity and ordering, with completed work 
   assert.equal(groups[4].tasks[0], completed);
   assert.deepEqual(groupTasksByDeadline([], "2026-11-30"), []);
   assert.deepEqual(groupTasksByDeadline([late, today], "2026-12-01").map(g => g.id), ["overdue"]);
+});
+
+
+test("large deadline groups reveal a stable ordered prefix, with no loss of retained rows", () => {
+  const tasks = Object.freeze(Array.from({length: 10000}, (_,i)=>Object.freeze({_id:String(i), title:"Task "+i})));
+  const retained = new Set(["99","500","9999"]);
+  const initial = visibleTaskRows(tasks);
+  assert.equal(initial.length,TASK_RENDER_BATCH);
+  assert.deepEqual(initial,tasks.slice(0,100));
+  const shown = visibleTaskRows(tasks,100,retained);
+  assert.deepEqual(shown,[...tasks.slice(0,100),tasks[500],tasks[9999]]);
+  shown.forEach(task=>assert.equal(task,tasks[Number(task._id)]));
+  const inserted = [{_id:"new"},...tasks];
+  const after = visibleTaskRows(inserted,100,retained);
+  assert(after.includes(tasks[99]),"Retained draft stays visible after insertion");
+  assert(after.includes(tasks[9999]));
+  assert.deepEqual(visibleTaskRows(tasks,200,retained),[...tasks.slice(0,200),tasks[500],tasks[9999]]);
+  assert.equal(visibleTaskRows(tasks,Infinity,retained),tasks);
+  const small=tasks.slice(0,12);
+  assert.equal(visibleTaskRows(small),small,"Small groups retain the original array");
+  assert.equal(tasks.length,10000,"Rendering does not mutate the complete library");
 });

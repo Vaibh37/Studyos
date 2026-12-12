@@ -15,6 +15,9 @@ import {
 import {
   BookOpen,
   CheckCircle2,
+  Clock3,
+  Settings,
+  X,
   MoreHorizontal,
   Pause,
   Play,
@@ -233,7 +236,7 @@ const formatStudyTime =
 
 const formatSessionDate =
   (
-    value, todayKey
+    value, todayKey, formatters
   ) => {
     const date =
       new Date(
@@ -251,37 +254,21 @@ const formatSessionDate =
     if (
       isToday(date, todayKey)
     ) {
-      return `Today · ${date.toLocaleTimeString(
-        "en-IN",
-        {
-          hour:
-            "2-digit",
-
-          minute:
-            "2-digit",
-        }
-      )}`;
+      formatters.time ??= new Intl.DateTimeFormat("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      return `Today · ${formatters.time.format(date)}`;
     }
 
-    return date.toLocaleDateString(
-      "en-IN",
-      {
-        day:
-          "numeric",
-
-        month:
-          "short",
-
-        year:
-          "numeric",
-
-        hour:
-          "2-digit",
-
-        minute:
-          "2-digit",
-      }
-    );
+    formatters.history ??= new Intl.DateTimeFormat("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return formatters.history.format(date);
   };
 
 
@@ -2798,6 +2785,28 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
 
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [openSessionMenu, setOpenSessionMenu] = useState(null);
+  const [mobileLayout, setMobileLayout] = useState(() => window.matchMedia("(max-width: 900px)").matches);
+  const [mobilePanel, setMobilePanel] = useState(null);
+  const closeMobilePanel = () => {
+    setOpenSessionMenu(null);
+    setMobilePanel(null);
+  };
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 900px)");
+    const update = () => {
+      setMobileLayout(query.matches);
+      if (!query.matches) { setMobilePanel(null); setOpenSessionMenu(null); }
+    };
+    query.addEventListener("change", update);
+    update();
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  // An automatically completed session takes priority over secondary panels.
+  useEffect(() => {
+    if (completion || zenOpen) { setMobilePanel(null); setOpenSessionMenu(null); }
+  }, [completion, zenOpen]);
 
   useEffect(() => {
     if (openSessionMenu === null) return;
@@ -2830,6 +2839,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
     if (previousView.current === view) return;
     previousView.current = view;
     setZenOpen(false);
+    setMobilePanel(null);
     setOpenSessionMenu(null);
     setSessionToDelete(null);
     if (hydrated && view !== "background") {
@@ -2867,82 +2877,8 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
   const canRecoverSession = !isGuest && Boolean(activeRunId) && status === "paused" && canSavePersonal;
   const onSavePersonal = canRecoverSession ? () => finishSession(false, null, true) : null;
 
-  return <>
-    {RoomPanel && <RoomPanel {...{
-      isGuest, uid: firebaseUser?.uid, groups, loading, hydrated, status, remainingSeconds, elapsedSeconds,
-      subjectOptions, selectedSubjectId, setSelectedSubjectId: changeFocusSubject, activeSubjectName,
-      plannedMinutes, chooseDuration, customDuration, customUnit, handleCustomDuration, handleCustomUnit,
-      savingSession, startingSession, startSession, pauseSession, resumeSession, finishSession,
-      onSavePersonal, error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion, completionActions,
-      roomView: view === "study-rooms", onRoomActive,
-    }} />}
-    {view === "focus" && <div className="v2f-page v2f-clean">
-
-      <header className="v2f-header">
-        <div>
-          <h1>Focus</h1>
-          <p>Make time for deep work.</p>
-        </div>
-
-        <div className="v2f-header-actions">
-          <button
-            type="button"
-            className="v2f-refresh"
-            disabled={refreshing}
-            onClick={refreshData}
-            aria-label="Refresh study sessions"
-            title="Refresh study sessions"
-          >
-            <RefreshCw size={16} className={refreshing ? "v2f-spin" : ""} />
-          </button>
-          <button
-            type="button"
-            className="v2f-zen-trigger"
-            disabled={loading || !hydrated || savingSession || startingSession}
-            onClick={() => setZenOpen(true)}
-            aria-label="Enter Zen mode"
-            aria-haspopup="dialog"
-          >
-            <span className="v2f-zen-symbol" aria-hidden="true">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
-                <path d="M20.5 15.1A8.9 8.9 0 0 1 8.9 3.5 9 9 0 1 0 20.5 15.1Z" fill="currentColor" />
-              </svg>
-            </span>
-            <span className="v2f-zen-copy">
-              <span className="v2f-zen-label">Zen mode</span>
-              <span className="v2f-zen-note">Distraction-free</span>
-            </span>
-          </button>
-        </div>
-      </header>
-
-      {message && (
-        <div className="v2f-message is-success" role="status">
-          <CheckCircle2 size={17} />
-          <span>{message}</span>
-        </div>
-      )}
-
-      {error && (
-        <div className="v2f-message is-error" role="alert">
-          <div>
-            <strong>Something went wrong</strong>
-            <span>{error}</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setError("")}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {loading ? (
-        <WorkspaceSkeleton kind="focus" />
-      ) : (
-        <>
+  // Reuse the exact same controls and history component across breakpoints.
+  const focusStatistics = (
           <section className="v2f-stats" aria-label="Focus statistics">
 
             <FocusStat
@@ -2966,35 +2902,8 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
             />
 
           </section>
-
-          <section
-            className="v2f-workspace"
-            aria-label="Focus timer"
-          >
-            <div className="v2f-timer-card">
-              {linkedTaskId && <div className="v2f-linked-task">
-                <span><small>WORKING ON</small><strong>{linkedTask?.title || (linkedTaskResult ? "Linked task unavailable" : "Loading linked task…")}</strong></span>
-                {status === "idle" && <button type="button" onClick={() => setLinkedTaskId(null)}>Unlink</button>}
-              </div>}
-
-              <div className="v2f-config">
-
-                <div className="v2f-config-block">
-                  <span className="v2f-config-label">
-                    Subject
-                  </span>
-
-                  <StudySelect
-                    value={selectedSubjectId}
-                    onChange={changeFocusSubject}
-                    options={subjectOptions}
-                    placeholder="General Study"
-                    className="v2f-subject-select"
-                    disabled={status !== "idle"}
-                    ariaLabel="Choose Focus subject"
-                  />
-                </div>
-
+  );
+  const sharingControl = (
                 <div className="v2f-config-block">
 
                   <span className="v2f-config-label">
@@ -3020,101 +2929,8 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                   )}
 
                 </div>
-              </div>
-
-              <div className="v2f-timer-area">
-                <div className="v2f-ring">
-
-                  <svg
-                    className="v2f-ring-svg"
-                    viewBox="0 0 120 120"
-                    aria-hidden="true"
-                  >
-
-                    <circle
-                      className="v2f-ring-track"
-                      cx="60"
-                      cy="60"
-                      r="52"
-                      pathLength="100"
-                    />
-
-                    <circle
-                      className="v2f-ring-progress"
-                      cx="60"
-                      cy="60"
-                      r="52"
-                      pathLength="100"
-                      strokeDasharray="100"
-                      strokeDashoffset={100 - progressPercent}
-                    />
-
-                  </svg>
-
-                  <div className="v2f-ring-content">
-
-                    <span className={`v2f-status is-${status}`}>
-                      <span />
-                      {timerStatusLabel()}
-                    </span>
-
-                    <strong
-                      ref={zenAnchorRef}
-                      className={`v2f-time${
-                        remainingSeconds >= 3600 ? " is-long" : ""
-                      }`}
-                    >
-                      {formatTimer(remainingSeconds)}
-                    </strong>
-
-                    <span
-                      className="v2f-timer-subject"
-                      title={
-                        status === "idle"
-                          ? undefined
-                          : activeSubjectName
-                      }
-                    >
-                      {status === "idle"
-                        ? `${formatSessionDuration(plannedMinutes)} session`
-                        : activeSubjectName}
-                    </span>
-
-                  </div>
-                </div>
-              </div>
-
-              <div
-                className="v2f-duration-row"
-                role="group"
-                aria-label="Session duration"
-              >
-
-                <div className="v2f-presets">
-
-                  {PRESET_DURATIONS.map((minutes) => (
-                    <button
-                      key={minutes}
-                      type="button"
-                      disabled={status !== "idle"}
-                      className={
-                        plannedMinutes === minutes &&
-                        customDuration === ""
-                          ? "is-active"
-                          : ""
-                      }
-                      aria-pressed={
-                        plannedMinutes === minutes &&
-                        customDuration === ""
-                      }
-                      onClick={() => chooseDuration(minutes)}
-                    >
-                      {minutes} min
-                    </button>
-                  ))}
-
-                </div>
-
+  );
+  const customDurationControl = (
                 <div className="v2f-custom">
                   <input
                     type="number"
@@ -3147,6 +2963,236 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                     ))}
                   </div>
                 </div>
+  );
+  const focusHistory = (
+          <FocusHistory
+            sessions={sessions}
+            todayKey={getDateKey(new Date())}
+            showAllSessions={showAllSessions}
+            openSessionMenu={openSessionMenu}
+            setShowAllSessions={setShowAllSessions}
+            setOpenSessionMenu={setOpenSessionMenu}
+            setSessionToDelete={setSessionToDelete}
+          />
+  );
+
+  return <>
+    {RoomPanel && <RoomPanel {...{
+      isGuest, uid: firebaseUser?.uid, groups, loading, hydrated, status, remainingSeconds, elapsedSeconds,
+      subjectOptions, selectedSubjectId, setSelectedSubjectId: changeFocusSubject, activeSubjectName,
+      plannedMinutes, chooseDuration, customDuration, customUnit, handleCustomDuration, handleCustomUnit,
+      savingSession, startingSession, startSession, pauseSession, resumeSession, finishSession,
+      onSavePersonal, error, message, setError, zenAnchorRef, zenOpen, setZenOpen, completion, setCompletion, completionActions,
+      roomView: view === "study-rooms", onRoomActive,
+    }} />}
+    {view === "focus" && <div className={`v2f-page v2f-clean${mobileLayout ? " v2f-native" : ""}`}>
+
+      <header className="v2f-header">
+        <div>
+          <h1>Focus</h1>
+          {!mobileLayout && <p>Make time for deep work.</p>}
+        </div>
+
+        <div className="v2f-header-actions">
+          {mobileLayout && <button type="button" className="v2f-mobile-icon"
+            aria-label="Focus history" title="Focus history" aria-haspopup="dialog"
+            disabled={loading} onClick={() => setMobilePanel("history")}><Clock3 size={23} /></button>}
+          {!mobileLayout && <button
+            type="button"
+            className="v2f-refresh"
+            disabled={refreshing}
+            onClick={refreshData}
+            aria-label="Refresh study sessions"
+            title="Refresh study sessions"
+          >
+            <RefreshCw size={16} className={refreshing ? "v2f-spin" : ""} />
+          </button>}
+          <button
+            type="button"
+            className={mobileLayout ? "v2f-mobile-icon v2f-zen-compact" : "v2f-zen-trigger"}
+            disabled={loading || !hydrated || savingSession || startingSession}
+            onClick={() => setZenOpen(true)}
+            aria-label="Enter Zen mode"
+            aria-haspopup="dialog"
+          >
+            <span className="v2f-zen-symbol" aria-hidden="true">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+                <path d="M20.5 15.1A8.9 8.9 0 0 1 8.9 3.5 9 9 0 1 0 20.5 15.1Z" fill="currentColor" />
+              </svg>
+            </span>
+            {!mobileLayout && <span className="v2f-zen-copy">
+              <span className="v2f-zen-label">Zen mode</span>
+              <span className="v2f-zen-note">Distraction-free</span>
+            </span>}
+          </button>
+          {mobileLayout && <button type="button" className="v2f-mobile-icon" aria-label="Focus settings"
+            title="Focus settings" aria-haspopup="dialog" disabled={loading}
+            onClick={() => setMobilePanel("settings")}><Settings size={23} /></button>}
+        </div>
+      </header>
+
+      {message && (
+        <div className="v2f-message is-success" role="status">
+          <CheckCircle2 size={17} />
+          <span>{message}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="v2f-message is-error" role="alert">
+          <div>
+            <strong>Something went wrong</strong>
+            <span>{error}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setError("")}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <WorkspaceSkeleton kind="focus" />
+      ) : (
+        <>
+          {!mobileLayout && focusStatistics}
+
+          <section
+            className="v2f-workspace"
+            aria-label="Focus timer"
+          >
+            <div className="v2f-timer-card">
+              {linkedTaskId && <div className="v2f-linked-task">
+                <span><small>WORKING ON</small><strong>{linkedTask?.title || (linkedTaskResult ? "Linked task unavailable" : "Loading linked task…")}</strong></span>
+                {status === "idle" && <button type="button" onClick={() => setLinkedTaskId(null)}>Unlink</button>}
+              </div>}
+
+              <div className="v2f-config">
+
+                <div className="v2f-config-block">
+                  {!mobileLayout && <span className="v2f-config-label">Subject</span>}
+
+                  <StudySelect
+                    value={selectedSubjectId}
+                    onChange={changeFocusSubject}
+                    options={subjectOptions}
+                    placeholder="General Study"
+                    className="v2f-subject-select"
+                    disabled={status !== "idle"}
+                    ariaLabel="Choose Focus subject"
+                  />
+                </div>
+
+                {!mobileLayout && sharingControl}
+              </div>
+
+              {mobileLayout && status === "idle" && selectedShareGroupId && <button
+                type="button" className="v2f-live-preflight" onClick={() => setMobilePanel("settings")}>
+                Sharing live in {shareGroupOptions.find(option => String(option.value) === String(selectedShareGroupId))?.label || "study group"}
+              </button>}
+              <div className="v2f-timer-area">
+                <div className="v2f-ring">
+
+                  {!mobileLayout && <svg
+                    className="v2f-ring-svg"
+                    viewBox="0 0 120 120"
+                    aria-hidden="true"
+                  >
+
+                    <circle
+                      className="v2f-ring-track"
+                      cx="60"
+                      cy="60"
+                      r="52"
+                      pathLength="100"
+                    />
+
+                    <circle
+                      className="v2f-ring-progress"
+                      cx="60"
+                      cy="60"
+                      r="52"
+                      pathLength="100"
+                      strokeDasharray="100"
+                      strokeDashoffset={100 - progressPercent}
+                    />
+
+                  </svg>}
+
+                  <div className="v2f-ring-content">
+
+                    {(!mobileLayout || status !== "idle") && <span className={`v2f-status is-${status}`}>
+                      <span />
+                      {timerStatusLabel()}
+                    </span>}
+
+                    <strong
+                      ref={zenAnchorRef}
+                      className={`v2f-time${
+                        remainingSeconds >= 3600 ? " is-long" : ""
+                      }`}
+                    >
+                      {formatTimer(remainingSeconds)}
+                    </strong>
+
+                    {mobileLayout && <div className="v2f-mobile-progress" role="progressbar" aria-label="Session progress"
+                      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPercent)}>
+                      <span style={{ width: `${Math.max(0, Math.min(100, progressPercent))}%` }} />
+                    </div>}
+                    {!mobileLayout && <span
+                      className="v2f-timer-subject"
+                      title={
+                        status === "idle"
+                          ? undefined
+                          : activeSubjectName
+                      }
+                    >
+                      {status === "idle"
+                        ? `${formatSessionDuration(plannedMinutes)} session`
+                        : activeSubjectName}
+                    </span>}
+
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className="v2f-duration-row"
+                role="group"
+                aria-label="Session duration"
+              >
+
+                <div className="v2f-presets">
+
+                  {PRESET_DURATIONS.map((minutes) => (
+                    <button
+                      key={minutes}
+                      type="button"
+                      disabled={status !== "idle"}
+                      className={
+                        plannedMinutes === minutes &&
+                        customDuration === ""
+                          ? "is-active"
+                          : ""
+                      }
+                      aria-pressed={
+                        plannedMinutes === minutes &&
+                        customDuration === ""
+                      }
+                      onClick={() => chooseDuration(minutes)}
+                    >
+                      {mobileLayout ? `${minutes}m` : `${minutes} min`}
+                    </button>
+                  ))}
+
+                </div>
+
+                {mobileLayout ? <button type="button" className="v2f-custom-trigger"
+                  aria-haspopup="dialog" aria-pressed={customDuration !== ""}
+                  disabled={status !== "idle"} onClick={() => setMobilePanel("custom")}>Custom</button> : customDurationControl}
 
               </div>
 
@@ -3164,7 +3210,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                       Start focus
                     </button>
 
-                    <button
+                    {!mobileLayout && <button
                       type="button"
                       className="v2f-secondary-action v2f-reset"
                       onClick={resetIdleTimer}
@@ -3172,7 +3218,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                       aria-label="Reset timer"
                     >
                       <RotateCcw size={17} />
-                    </button>
+                    </button>}
                   </>
                 )}
 
@@ -3239,7 +3285,7 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
               </div>
 
               {status === "idle" ? (
-                <p className="v2f-persistence-note">
+                !mobileLayout && <p className="v2f-persistence-note">
                   Your timer stays active when you leave this page.
                 </p>
               ) : (
@@ -3257,12 +3303,12 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
                       : "Private session"}
                   </span>
 
-                  <span>
+                  {!mobileLayout && <span>
                     {formatStudyTime(elapsedSeconds)} /
                     {" "}{formatSessionDuration(plannedMinutes)}
                     {" "}&middot;{" "}
                     {Math.round(progressPercent)}%
-                  </span>
+                  </span>}
 
                 </div>
               )}
@@ -3270,16 +3316,43 @@ function Focus({ RoomPanel = null, view = "focus", onRoomActive }) {
             </div>
           </section>
 
-          <FocusHistory
-            sessions={sessions}
-            todayKey={getDateKey(new Date())}
-            showAllSessions={showAllSessions}
-            openSessionMenu={openSessionMenu}
-            setShowAllSessions={setShowAllSessions}
-            setOpenSessionMenu={setOpenSessionMenu}
-            setSessionToDelete={setSessionToDelete}
-          />
+          {!mobileLayout && focusHistory}
         </>
+      )}
+
+      {mobileLayout && mobilePanel && !loading && !completion && !zenOpen && (
+        <div className="v2f-mobile-panel-overlay" data-dialog-backdrop
+          onMouseDown={event => { if (event.target === event.currentTarget) closeMobilePanel(); }}>
+          <DialogSurface className={`v2f-mobile-panel is-${mobilePanel}`}
+            aria-labelledby="v2f-mobile-panel-title" onDismiss={closeMobilePanel}
+            initialFocus={mobilePanel === "custom" ? "input" : ".v2f-panel-close"}>
+            <header className="v2f-panel-header">
+              <h2 id="v2f-mobile-panel-title">{mobilePanel === "history" ? "Focus history" : mobilePanel === "custom" ? "Custom duration" : "Focus settings"}</h2>
+              <button type="button" className="v2f-mobile-icon v2f-panel-close" aria-label="Close Focus panel" onClick={closeMobilePanel}><X size={23} /></button>
+            </header>
+            <div className="v2f-panel-body">
+              {mobilePanel === "history" && <>
+                {focusStatistics}
+                {focusHistory}
+              </>}
+              {mobilePanel === "settings" && <>
+                {sharingControl}
+                <button type="button" className="v2f-panel-action" onClick={refreshData} disabled={refreshing}>
+                  <RefreshCw size={18} className={refreshing ? "v2f-spin" : ""} /> Refresh study sessions
+                </button>
+                <button type="button" className="v2f-panel-action" onClick={() => { resetIdleTimer(); closeMobilePanel(); }} disabled={status !== "idle"}>
+                  <RotateCcw size={18} /> Reset timer
+                </button>
+                <p className="v2f-panel-hint">Your timer stays active when you leave this page.</p>
+              </>}
+              {mobilePanel === "custom" && <>
+                {customDurationControl}
+                <button type="button" className="v2f-primary-action v2f-panel-done" onClick={closeMobilePanel}
+                  disabled={customDuration !== "" && parseCustomDuration(customDuration, customUnit) === null}>Done</button>
+              </>}
+            </div>
+          </DialogSurface>
+        </div>
       )}
 
       {zenOpen && !completion && (
@@ -3422,6 +3495,7 @@ const FocusHistory = memo(function FocusHistory({
   setShowAllSessions, setOpenSessionMenu, setSessionToDelete,
 }) {
   const visibleSessions = showAllSessions ? sessions : sessions.slice(0, 3);
+  const dateFormatters = {};
   return (
     <section
       className="v2f-history"
@@ -3479,7 +3553,7 @@ const FocusHistory = memo(function FocusHistory({
                 </strong>
                 <span>
                   {formatSessionDate(
-                    session.endedAt || session.startedAt, todayKey
+                    session.endedAt || session.startedAt, todayKey, dateFormatters
                   )}
                 </span>
               </div>

@@ -507,6 +507,45 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
       headers: { Authorization: "Bearer " + alice },
     })).headers.get("Cache-Control"), "no-store");
 
+    const calendarDate = new Date("2026-12-02T12:00:00Z");
+    const calendarTasks = await Task.collection.insertMany([
+      { userId: alice, title: "Legacy flag missing", dueDate: calendarDate },
+      { userId: alice, title: "Legacy date and flag", dueDate: calendarDate.toISOString(), completed: "false" },
+      { userId: alice, title: "Legacy completed", dueDate: calendarDate, completed: "true" },
+      { userId: alice, title: "Completed", dueDate: calendarDate, completed: true },
+      { userId: alice, title: "Invalid date", dueDate: "invalid" },
+      { userId: bob, title: "Other account", dueDate: calendarDate },
+    ]);
+    const calendarEvent = await Event.collection.insertOne({
+      userId: alice, title: "Revised event", date: calendarDate, type: "study", __v: 3,
+    });
+    const calendarSession = await StudySession.collection.insertOne({
+      userId: alice, endedAt: calendarDate, durationSeconds: "600",
+    });
+    const pick = (row, fields) => Object.fromEntries(fields.filter(key => Object.hasOwn(row, key))
+      .map(key => [key, row[key]]));
+    const calendarFields = {
+      "/api/tasks": ["_id", "title", "dueDate", "dueTime", "subjectName", "priority", "completed"],
+      "/api/events": ["_id", "title", "date", "type", "__v"],
+      "/api/study-sessions": ["_id", "subjectName", "startedAt", "endedAt", "durationSeconds"],
+    };
+    for (const [path, fields] of Object.entries(calendarFields)) {
+      const full = (await call(alice, path)).body;
+      const expected = path === "/api/tasks" ? full.filter(row => row.dueDate && !row.completed) : full;
+      const result = await call(alice, path + "?view=calendar&userId=" + bob);
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body, expected.map(row => pick(row, fields)), path);
+      assert.equal((await call("guest", path + "?view=calendar")).status, 401);
+      const response = await fetch(base + path + "?view=calendar", {
+        headers: { Authorization: "Bearer " + alice },
+      });
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      await response.body.cancel();
+    }
+    await Task.deleteMany({ _id: { $in: Object.values(calendarTasks.insertedIds) } });
+    await Event.deleteOne({ _id: calendarEvent.insertedId });
+    await StudySession.deleteOne({ _id: calendarSession.insertedId });
+
     // No unauthorized mutation reached another account's records.
     assert.equal((await Note.countDocuments({ userId: alice })), 1);
     assert.equal((await Subject.findById(subjectId)).name, "Alice private subject");
@@ -544,6 +583,25 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     console.info(`Analytics notes (101 records): ${before} -> ${after} uncompressed JSON bytes`);
     assert(after < before / 100, "Metadata view must reduce fixture response size by at least 99%");
     assert.equal((await call(alice, "/api/notes/" + noteId)).body.content, "Alice confidential content");
+
+    // Real MongoDB and HTTP parity for the fixed overview bundle.
+    const overviewPath = "/api/dashboard/overview";
+    assert.equal((await call("guest", overviewPath)).status, 401);
+    for (const [owner, other] of [[alice, bob], [bob, alice]]) {
+      const expected = Object.fromEntries(await Promise.all(
+        Object.entries({tasks:"/api/tasks", subjects:"/api/subjects",
+          sessions:"/api/study-sessions", notes:summaryPath}).map(async ([key,path]) => {
+            const result = await call(owner,path);
+            assert.equal(result.status,200);
+            return [key,result.body];
+          })));
+      const combined = await call(owner, overviewPath + "?userId=" + other + "&collection=notes");
+      assert.equal(combined.status, 200);
+      assert.deepEqual(combined.body, expected);
+      assert(combined.body.notes.every(row => Object.keys(row).every(field => fields.has(field))));
+      assert.equal((await fetch(base + overviewPath, {headers:{Authorization:"Bearer " + owner}})).headers.get("Cache-Control"),"no-store");
+    }
+    console.info("Overview parity: four authenticated list requests -> one; note metadata and owner isolation preserved");
 
     // Settings counts must not return full notes/tasks or leak another owner.
     // Include legacy schema-cast dates and missing/null completion flags.
@@ -744,6 +802,25 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     assert.equal(await grantStore.eraseUser(bob),0);
     assert.equal(await grantStore.eraseUser(alice),1);
 
+    const pinnedCollection=mongoose.connection.db.collection("mcp_test_persistent_owner");
+    const baseConfig={issuer,resource,clientIds:[clientId],clock:()=>grantClock};
+    const persistentOwner={uid:alice,subject:externalSubject};
+    const pinned=createAccountGrantStore(pinnedCollection,{...baseConfig,persistentOwner});
+    const standard=createAccountGrantStore(pinnedCollection,baseConfig);
+    await pinned.ensureIndexes();
+    const originalExpiry=grantClock+60000;
+    const original=await standard.linkFromConsent({...consent,expiresAt:originalExpiry});
+    await standard.linkFromConsent({...consent,uid:bob,subject:"synthetic-bob",expiresAt:originalExpiry});
+    await pinned.retainActiveOwnerLink();
+    grantClock=originalExpiry+1;
+    assert.deepEqual(await pinned.listForUser(alice),[{id:original.id,authorizedAt:original.authorizedAt,scopes:["studyos:tasks:write"],expiresAt:null}]);
+    assert.deepEqual(await pinned.listForUser(bob),[]);
+    assert.equal(await standard.lookupGrant(request),null);
+    assert.equal((await pinned.lookupGrant(request)).id,original.id);
+    assert.equal(await pinned.disconnect(alice,original.id),true);
+    await pinned.retainActiveOwnerLink();
+    assert.equal(await pinned.lookupGrant(request),null);
+
 
 
   } finally {
@@ -752,6 +829,102 @@ test("private notes, tasks, subjects, events and sessions enforce owner scope wi
     if (opened) {
       await mongoose.connection.dropDatabase();
       await mongoose.disconnect();
+    }
+  }
+});
+
+
+test("Settings task counts preserve legacy casting and compare selective hydration against the exact former read", async () => {
+  if (process.env.STUDYOS_TEST_MONGO_URI !== "mongodb://127.0.0.1:27017/studyos_security_ci") {
+    throw new Error("Refusing task count benchmark outside isolated CI MongoDB");
+  }
+  const { randomUUID } = require("node:crypto");
+  const { performance } = require("node:perf_hooks");
+  const { readTaskCounts } = require("../utils/taskCounts");
+  const dbName = "studyos_task_counts_" + randomUUID().replaceAll("-", "");
+  const uri = "mongodb://127.0.0.1:27017/" + dbName;
+  let opened = false;
+
+  async function baseline(userId) {
+    const tasks = await Task.find({ userId }).select({ _id: 0, dueDate: 1, completed: 1 });
+    let pendingDeadlines = 0;
+    for (const task of tasks) {
+      if (!task.completed && task.dueDate instanceof Date && Number.isFinite(task.dueDate.getTime())) pendingDeadlines++;
+    }
+    return { tasks: tasks.length, pendingDeadlines };
+  }
+
+  try {
+    await mongoose.connect(uri, { autoIndex: false, autoCreate: false });
+    opened = true;
+    assert.equal(mongoose.connection.name, dbName);
+    await Task.createCollection();
+    await Task.createIndexes();
+
+    const day = new Date("2026-12-03T00:00:00Z");
+    const dates = [undefined, null, day, "2026-12-03", "invalid", "", 1796256000000, 0, true, { unexpected: 1 }];
+    const flags = [undefined, null, false, true, "false", "true", "no", "yes", 0, 1, 2, "invalid", { unexpected: 1 }];
+    const edgeRows = [];
+    for (const dueDate of dates) {
+      for (const completed of flags) {
+        edgeRows.push({ userId: "legacy-owner", title: "Synthetic legacy task",
+          ...(dueDate !== undefined && { dueDate }),
+          ...(completed !== undefined && { completed }) });
+      }
+    }
+    await Task.collection.insertMany(edgeRows.map(row => ({ ...row })));
+    const legacyRows = await Task.find({ userId: "legacy-owner" }).select({ _id: 0, dueDate: 1, completed: 1 });
+    const legacyRaw = await Task.find({ userId: "legacy-owner" }).select({ _id: 0, dueDate: 1, completed: 1 }).lean();
+    assert.equal(legacyRows.length, edgeRows.length);
+    assert.equal(legacyRaw.length, edgeRows.length);
+    assert.deepEqual(await readTaskCounts("legacy-owner"), await baseline("legacy-owner"));
+
+    // Check each scalar combination individually so offsetting classification
+    // mistakes cannot accidentally preserve only the aggregate count.
+    for (const [i, row] of edgeRows.entries()) {
+      await Task.collection.insertOne({ ...row, userId: "edge-" + i });
+      assert.deepEqual(await readTaskCounts("edge-" + i), await baseline("edge-" + i),
+        "Legacy scalar combination " + i);
+    }
+
+    assert.deepEqual(await readTaskCounts("no-such-owner"), { tasks: 0, pendingDeadlines: 0 });
+    const owner = "large-history-owner";
+    const records = Array.from({ length: 10000 }, (_, i) => ({
+      userId: owner, title: "Synthetic task",
+      dueDate: i % 100 === 0 ? "2026-12-03" : i % 5 === 0 ? null : day,
+      completed: i % 100 === 0 ? "false" : i % 3 === 0,
+    }));
+    await Task.collection.insertMany(records);
+    await Task.collection.insertOne({ userId: "other-owner", title: "Other owner's deadline", dueDate: day, completed: false });
+    const expected = await baseline(owner);
+    assert.equal(expected.tasks, 10000);
+    assert.deepEqual(await readTaskCounts(owner), expected);
+    const results = { before: [], after: [] };
+    for (let i = 0; i < 7; i++) {
+      const variants = i % 2 ? [["after", readTaskCounts], ["before", baseline]] : [["before", baseline], ["after", readTaskCounts]];
+      for (const [label, run] of variants) {
+        const start = performance.now();
+        const output = await run(owner);
+        const elapsed = performance.now() - start;
+        assert.deepEqual(output, expected);
+        results[label].push(elapsed);
+      }
+    }
+    const median = values => [...values].sort((a,b) => a-b)[3];
+    console.info("STUDYOS_TASK_COUNTS_AB " + JSON.stringify({
+      rows: 10000, legacyCombinations: edgeRows.length, node: process.version,
+      mongoose: mongoose.version, before: results.before, after: results.after,
+      medianBeforeMs: median(results.before), medianAfterMs: median(results.after),
+    }));
+    // No flaky elapsed-time assertion: inspect all actual samples before merge.
+    // Existing route-level owner isolation, no-store and legacy tests remain.
+  } finally {
+    if (opened) {
+      try {
+        assert.equal(mongoose.connection.name, dbName);
+        assert.match(dbName, /^studyos_task_counts_[a-f0-9]{32}$/);
+        await mongoose.connection.dropDatabase();
+      } finally { await mongoose.disconnect(); }
     }
   }
 });

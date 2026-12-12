@@ -8,6 +8,7 @@ import { flashcardDeckDeletionJourney } from "./flashcardDeckDeletion.mjs";
 import { guestMigrationSnapshotJourney } from "./guestMigrationSnapshot.mjs";
 import { guestFocusCompletionJourney } from "./guestFocusCompletion.mjs";
 import { guestTaskUpdatesJourney } from "./guestTaskUpdates.mjs";
+import { boundedTaskRenderingJourney } from "./boundedTaskRendering.mjs";
 import { guestCalendarConflictsJourney } from "./guestCalendarConflicts.mjs";
 import { offlineWorkspaceJourney } from "./offlineWorkspaceJourney.mjs";
 import { documentStudyJourney } from "./documentStudyJourney.mjs";
@@ -586,7 +587,23 @@ async function privacyJourney() {
   await page.getByRole("link", { name: "Return to StudyOS" }).click();
   await page.waitForURL(WEB + "/");
   await context.close();
-  console.log("PASS mobile privacy controls, preference persistence and page-not-found recovery");
+  const privateVisit = await newPage(true);
+  try {
+    await privateVisit.context.addInitScript(() => {
+      localStorage.setItem("studyos_guest_mode", "true");
+      localStorage.setItem("studyos_onboarding_v1:guest", "completed");
+      localStorage.setItem("studyos_optional_analytics_v1", "allow");
+    });
+    await go(privateVisit.page, "/app/tasks", "Tasks");
+    assert.equal(await privateVisit.page.locator("script[data-sdkn]").count(), 0,
+      "Public analytics must not load on a private route even with consent");
+    const assets = await privateVisit.page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
+    assert(!assets.some(url => /\/assets\/OptionalAnalytics-[^/]+\.js(?:\?|$)/.test(url)),
+      "Workspace must not request the public analytics controller");
+    await go(privateVisit.page, "/privacy", "Privacy Policy");
+    await privateVisit.page.locator("script[data-sdkn]").waitFor({ state: "attached" });
+  } finally { await privateVisit.context.close(); }
+  console.log("PASS mobile privacy controls, preference persistence, public-only analytics loading and page-not-found recovery");
 }
 
 async function flashcardClockJourney() {
@@ -710,6 +727,19 @@ async function focusHistoryJourney() {
           return original.call(this, locale, options);
         };
       }
+      const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...originalFormat,
+        get() {
+          const format = originalFormat.get.call(this);
+          const { locale, hour, minute } = this.resolvedOptions();
+          if (locale !== "en-IN" || hour !== "2-digit" || minute !== "2-digit") return format;
+          return (...args) => {
+            window.__focusHistoryDateFormats++;
+            return format(...args);
+          };
+        },
+      });
     });
     await go(page, "/app/focus", "Focus");
     await visible(page.getByText("No study sessions yet", { exact: true }));
@@ -742,9 +772,12 @@ async function focusHistoryJourney() {
     assert.equal(await rows.count(), 3);
     await button(page, "View all").click();
     assert.equal(await rows.count(), 60);
+    assert(await page.evaluate(() => window.__focusHistoryDateFormats) >= 60,
+      "The date-format probe must observe the expanded history");
     const first = rows.first();
     await visible(first.getByText("History 0", { exact: true }));
     assert.match(await first.locator(".v2f-history-copy span").textContent(), /^Today · /);
+    const historyFixture = await context.storageState({ indexedDB: true });
 
     // Move the calendar close to midnight before starting a real guest timer.
     await page.clock.setSystemTime(new Date("2026-11-30T23:59:00Z"));
@@ -780,6 +813,30 @@ async function focusHistoryJourney() {
     assert.equal(await rows.count(), 3);
     await visible(button(page, "Pause"));
     console.log("PASS Focus countdown skips unchanged expanded history, refreshes midnight labels, preserves actions and deletes the correct guest session");
+
+    const mobileHistory = await newPage(true, { storageState: historyFixture, timezoneId: "UTC" });
+    try {
+      const mobilePage = mobileHistory.page;
+      await go(mobilePage, "/app/focus", "Focus");
+      await button(mobilePage, "Focus history").click();
+      const history = mobilePage.getByRole("region", { name: "Study history", exact: true });
+      const mobileRows = history.locator(".v2f-history-item");
+      await button(history, "View all").click();
+      assert.equal(await mobileRows.count(), 60);
+      const secondLastAction = button(mobileRows.nth(58), "Session actions");
+      const lastAction = button(mobileRows.last(), "Session actions");
+      await secondLastAction.focus();
+      await mobilePage.keyboard.press("Tab");
+      assert(await lastAction.evaluate(element => element === document.activeElement));
+      const close = button(mobilePage, "Close Focus panel");
+      await mobilePage.keyboard.press("Tab");
+      assert(await close.evaluate(element => element === document.activeElement));
+      await mobilePage.keyboard.press("Shift+Tab");
+      assert(await lastAction.evaluate(element => element === document.activeElement));
+      await mobilePage.keyboard.press("Enter");
+      await button(mobileRows.last(), "Delete session").click({ trial: true });
+      console.log("PASS mobile Focus keeps distant session actions reachable and clickable by keyboard");
+    } finally { await mobileHistory.context.close(); }
   } finally { await context.close(); }
 }
 
@@ -791,14 +848,28 @@ async function calendarGridJourney() {
       localStorage.setItem("studyos_guest_mode", "true");
       localStorage.setItem("studyos_onboarding_v1:guest", "completed");
       window.__calendarDateFormats = 0;
+      const isCalendarDate = (locale, options) => locale === "en-IN" && options?.weekday === "long" &&
+        options?.month === "long" && options?.year === "numeric" && options?.day === "numeric";
       const original = Date.prototype.toLocaleDateString;
       Date.prototype.toLocaleDateString = function (locale, options) {
-        if (locale === "en-IN" && options?.weekday === "long" &&
-            options?.month === "long" && options?.year === "numeric" && options?.day === "numeric") {
+        if (isCalendarDate(locale, options)) {
           window.__calendarDateFormats++;
         }
         return original.call(this, locale, options);
       };
+      const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...originalFormat,
+        get() {
+          const format = originalFormat.get.call(this);
+          const options = this.resolvedOptions();
+          if (!isCalendarDate(options.locale, options)) return format;
+          return (...args) => {
+            window.__calendarDateFormats++;
+            return format(...args);
+          };
+        },
+      });
     });
     await go(page, "/app/calendar", "Calendar");
     await visible(page.getByText("Nothing scheduled", { exact: true }));
@@ -890,12 +961,28 @@ async function noteTileJourney() {
         if (match) window.__noteTileReads.push(match[1]);
         return trim.apply(this, args);
       };
+      const isNoteDate = (locale, options) => locale === "en-IN" &&
+        options?.day === "numeric" && options?.month === "short" && !options?.year && !options?.weekday;
       const format = Date.prototype.toLocaleDateString;
       Date.prototype.toLocaleDateString = function (locale, options) {
-        if (locale === "en-IN" && options?.day === "numeric" && options?.month === "short" &&
-            !options?.year && !options?.weekday) window.__noteTileDateFormats++;
+        if (isNoteDate(locale, options)) window.__noteTileDateFormats++;
         return format.call(this, locale, options);
       };
+      // The optimized labeler shares Intl.DateTimeFormat. Count format
+      // operations, not constructor calls, so both paths retain this guard.
+      const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...originalFormat,
+        get() {
+          const bound = originalFormat.get.call(this);
+          const options = this.resolvedOptions();
+          if (!isNoteDate(options.locale, options)) return bound;
+          return (...args) => {
+            window.__noteTileDateFormats++;
+            return bound(...args);
+          };
+        }
+      });
     });
     await go(page, "/app/notes", "Notes");
     await visible(page.getByText("Your ideas start here", { exact: true }));
@@ -1317,6 +1404,7 @@ async function accountCalendarConflictsJourney({ context, page: first }) {
     await button(first, "Save changes").click();
     const missing = await retry;
     assert.equal(missing.status(), 404);
+    assert.equal(missing.request().postDataJSON().expectedRevision, 1);
     await visible(first.locator(".v2c-message.is-error").getByText(/no longer exists/));
     assert.equal(await title(first).inputValue(), "Draft after cloud deletion");
     await button(first, "Cancel").click();
@@ -1500,15 +1588,35 @@ async function journeys(part = "all") {
     await go(a, "/app/notes", "Notes");
     await responseFor(a, "POST", /^\/api\/notes$/, () => button(a, "New note").click());
     await saveNote(a, note, body);
-    // A cold authenticated Notes read should deep-clone the parsed list once,
-    // not once for the cache and again for the editor. Observe the real browser
-    // response containing this exact private fixture, not unrelated cloning.
+    // Count independent copies of the actual freshly parsed response,
+    // not unrelated array operations on returned editor/library state.
+    // Retain the one-copy-per-reader guard for both clone implementations.
     await a.addInitScript(noteTitle => {
-      window.__noteResponseClones = 0;
+      window.__noteResponseCopies = 0;
+      window.__noteNativeClones = 0;
+      const canonical = new WeakSet();
+      const json = Response.prototype.json;
+      Response.prototype.json = async function (...args) {
+        const value = await json.apply(this, args);
+        if (Array.isArray(value) && value.some(row => row?.title === noteTitle && typeof row.content === "string")) {
+          canonical.add(value);
+        }
+        return value;
+      };
+      const map = Array.prototype.map;
+      Array.prototype.map = function (...args) {
+        const result = map.apply(this, args);
+        if (canonical.has(this) && result.length === this.length &&
+            result.every((row, i) => row !== this[i] && row?._id === this[i]?._id && row?.content === this[i]?.content)) {
+          window.__noteResponseCopies++;
+        }
+        return result;
+      };
       const clone = window.structuredClone;
       window.structuredClone = function (value, ...args) {
-        if (Array.isArray(value) && value.some(row => row?.title === noteTitle && typeof row.content === "string")) {
-          window.__noteResponseClones++;
+        if (canonical.has(value)) {
+          window.__noteResponseCopies++;
+          window.__noteNativeClones++;
         }
         return clone.call(this, value, ...args);
       };
@@ -1516,8 +1624,10 @@ async function journeys(part = "all") {
     await a.reload({ waitUntil: "domcontentloaded" });
     await a.getByRole("button", { name: new RegExp(note) }).click();
     await visible(a.locator('[contenteditable="true"][aria-label="Note content"]').getByText(body, { exact: true }));
-    assert.equal(await a.evaluate(() => window.__noteResponseClones), 1,
-      "Cold Notes should deep-clone the freshly parsed list just once");
+    assert.deepEqual(await a.evaluate(() => ({
+      copies: window.__noteResponseCopies, native: window.__noteNativeClones
+    })), { copies: 1, native: 0 },
+    "Cold native JSON Notes must make one independent response copy without a full structuredClone");
     await saveNote(a, changedNote, body + " revised");
     // A memoized library click must still see the most recent unsaved draft.
     const secondNote = label("E2E scratch note"), secondBody = label("Temporary note content");
@@ -1633,19 +1743,29 @@ async function journeys(part = "all") {
     }
 
 
-    // Both analytics pages need note counts/links, never the rich note content.
+    // Cold documents use one combined read, preserving note metadata only.
     for (const [path, heading] of [["/app/progress", "Progress"], ["/app/subjects", "Subjects"]]) {
-      const summary = await responseFor(a, "GET", /^\/api\/notes$/, () => go(a, path, heading));
-      assert.equal(new URL(summary.url()).searchParams.get("view"), "summary");
-      const rows = await summary.json();
-      assert.equal(rows.length, 1);
-      assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
-      if (heading === "Progress") {
-        const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
-        await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
-      }
+      const reads = [];
+      const record = request => {
+        const url = new URL(request.url());
+        if (url.origin === API && request.method() === "GET" &&
+          ["/api/dashboard/overview", "/api/tasks", "/api/subjects", "/api/study-sessions", "/api/notes"].includes(url.pathname)) reads.push(url.pathname);
+      };
+      a.on("request", record);
+      try {
+        const summary = await responseFor(a, "GET", /^\/api\/dashboard\/overview$/, () => go(a, path, heading));
+        const rows = (await summary.json()).notes;
+        assert.equal(rows.length, 1);
+        assert(rows.every(row => !Object.hasOwn(row, "content") && !Object.hasOwn(row, "title")));
+        await a.locator("#workspace-main .ws-skeleton").first().waitFor({state:"hidden"});
+        if (heading === "Progress") {
+          const notesPanel = a.locator(".sp-summary-panel").filter({ has: exact(a, "heading", "Notes") });
+          await visible(notesPanel.locator(".sp-metric").filter({ hasText: "Total" }).getByText("1", { exact: true }));
+        }
+        assert.deepEqual(reads, ["/api/dashboard/overview"]);
+      } finally { a.off("request", record); }
     }
-    console.log("PASS Progress and Subjects request only note metadata");
+    console.log("PASS cold Progress and Subjects use one private-data request and only note metadata");
 
     const settingsReads = [];
     const recordSettings = request => {
@@ -1814,6 +1934,10 @@ async function journeys(part = "all") {
   console.log("PASS group live-sharing clock advances and clears on finish");
   const composer = page => page.getByRole("textbox", { name: "Message " + group });
   async function openBundledChat(page) {
+    // The Groups page loads its own membership list independently of the
+    // Open chat link. Finish that legitimate read before measuring Chat
+    // entry, rather than attributing delayed auth/token work to Chat.
+    await visible(page.locator(".v2g-member-list").getByText("You", { exact: true }));
     const reads = [];
     const messagesPath = "/api/groups/" + created._id + "/messages";
     const membersPath = "/api/groups/" + created._id + "/members";
@@ -2365,16 +2489,24 @@ async function journeys(part = "all") {
   await assertNoOverflow(m);
   await exact(nav, "link", "Focus").click();
   await visible(exact(m, "heading", "Focus"));
+  await button(m, "Custom").click();
+  await visible(m.getByRole("dialog", { name: "Custom duration", exact: true }));
   const mobileUnit = m.getByRole("group", { name: "Custom duration unit" });
   await visible(button(mobileUnit, "Minutes"));
   await visible(button(mobileUnit, "Hours"));
   await button(mobileUnit, "Hours").click();
   assert.equal(await button(mobileUnit, "Hours").getAttribute("aria-pressed"), "true");
   await m.getByRole("spinbutton", { name: "Custom duration in hours" }).fill("2");
+  await button(m, "Done").click();
   await visible(m.getByText("2:00:00", { exact: true }));
-  await visible(m.getByText("2 hr session", { exact: true }));
   await assertNoOverflow(m);
-  await button(m, "Reset timer").click();
+  assert.equal(await m.getByLabel("Focus statistics", { exact: true }).count(), 0);
+  await button(m, "Focus settings").click();
+  const focusSettings = m.getByRole("dialog", { name: "Focus settings", exact: true });
+  await visible(focusSettings);
+  await visible(focusSettings.getByRole("combobox", { name: "Choose live sharing group" }));
+  await button(focusSettings, "Reset timer").click();
+  await absent(focusSettings);
   console.log("PASS mobile task flow, native settings navigation, custom Focus hours and viewport checks");
 
   // Synthetic mobile account only: ensure the confirmed Settings reset uses
@@ -2444,6 +2576,7 @@ try {
     await guestFocusCompletionJourney({ newPage, WEB, root });
     await guestMigrationSnapshotJourney({ newPage, WEB, root });
     await guestTaskUpdatesJourney({ newPage, WEB });
+    await boundedTaskRenderingJourney({newPage,WEB});
     await guestNoteConflictsJourney({ newPage, WEB });
   }
   if (enabled("guest-documents")) {

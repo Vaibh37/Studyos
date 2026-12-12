@@ -44,6 +44,7 @@ try {
     await page.goto(WEB + "/app/notes");
     await page.locator(".n3-tile").filter({ hasText: "Cell biology" }).click();
     const trigger = page.getByRole("button", { name: "Create flashcards from note" });
+    if (viewport.width < 900) await page.getByRole("button", { name: "More note actions" }).click();
     await visible(trigger);
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "Turn notes into flashcards" });
@@ -88,6 +89,7 @@ try {
       // still exercises the narrow viewport.
       await page.setViewportSize(viewport);
       await page.locator(".n3-tile").filter({ hasText: "Cell biology" }).click();
+      await page.getByRole("button", { name: "More note actions" }).click();
       await visible(trigger);
     }
     assert.equal((await readStore("flashcardDecks")).length, 0);

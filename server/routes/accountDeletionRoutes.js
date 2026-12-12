@@ -25,6 +25,8 @@ const { deleteStoredObject } = require("../services/r2Storage");
 const { revokeMemberGroupAccess, disconnectAccountSockets } = require("../utils/groupRoomAccess");
 const { accountGrantCollection } = require("../mcp/accountGrantStore");
 const { createLinkConsentStore, linkConsentCollection } = require("../mcp/accountLinkConsent.mjs");
+const { mutationApprovalCollection } = require("../mcp/mutationApproval");
+const { renewalCollection } = require("../mcp/accountRenewal.mjs");
 
 const router = express.Router();
 
@@ -185,6 +187,16 @@ router.delete("/", firebaseAuth, async (req, res) => {
       );
     }
 
+    // A task transaction either commits before grant deletion or loses
+    // its active grant and stops. Delete study records after that boundary.
+    const db = mongoose.connection.db;
+    const consent = createLinkConsentStore(db.collection(linkConsentCollection));
+    await consent.ensureIndexes();
+    await consent.blockForAccountDeletion(uid);
+    await db.collection(accountGrantCollection).deleteMany({ uid });
+    await db.collection(mutationApprovalCollection).deleteMany({ uid });
+    await db.collection(renewalCollection).deleteMany({ uid });
+
     const models = [
       Task, Subject, Note, FlashcardDeck, Event,
       StudySession, VisitStreak, LeaderboardProfile, FocusRun
@@ -193,13 +205,6 @@ router.delete("/", firebaseAuth, async (req, res) => {
     for (const model of models) {
       await model.deleteMany({ userId: uid });
     }
-
-    // Clean up grants even if the MCP feature flag was turned off after use.
-    const db = mongoose.connection.db;
-    const consent = createLinkConsentStore(db.collection(linkConsentCollection));
-    await consent.ensureIndexes();
-    await consent.blockForAccountDeletion(uid);
-    await db.collection(accountGrantCollection).deleteMany({ uid });
 
     // Firebase is deleted last so earlier failures can be retried.
     await adminAuth.deleteUser(uid);

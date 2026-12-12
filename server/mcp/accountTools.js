@@ -54,9 +54,17 @@ register("edit_flashcard","Edit flashcard","Edit a card using the current revisi
 register("rename_flashcard_deck","Rename flashcard deck","Rename one of your own decks using its current revision.","flashcards","write",obj({deckId:key,revision:rev,name:str(80)},["deckId","revision","name"]),{destructive:true});
 register("review_flashcard","Record flashcard review","Record the real user's rating for a due or new card with StudyOS's existing scheduler and current deck revision. Never invent ratings or batch-review.","flashcards","write",obj({deckId:key,revision:rev,cardId:key,rating:en("again","hard","good","easy")},["deckId","revision","cardId","rating"]));
 const planMeta=obj({planId:{type:"string",pattern:"^[a-zA-Z0-9-]{16,80}$"},name:str(100),examDate:day,dailyMinutes:int(20,240),topic:int(0,29),item:int(0,59),kind:en("learn","review"),minutes:int(10,120)},["planId","name","examDate","dailyMinutes","topic","item","kind","minutes"]);
-register("save_exam_plan","Save exam plan","Save a complete validated StudyOS exam-plan batch after approval. Use one learn and one recall item per topic and a stable unique planId for identical retries.","tasks","write",obj({subjectId:nullable(oid),items:arr(obj({title:str(200),dueDate:day,examPlan:planMeta},["title","dueDate","examPlan"]),2,60)},["items"]),{idempotent:true});
+register("save_exam_plan","Save exam plan","Save a complete validated exam plan when requested. Use one learn and one recall item per topic and a stable unique planId for identical retries.","tasks","write",obj({subjectId:nullable(oid),items:arr(obj({title:str(200),dueDate:day,examPlan:planMeta},["title","dueDate","examPlan"]),2,60)},["items"]),{idempotent:true});
 const byName=new Map(catalog.map(t=>[t.name,t]));
-const scopes=Object.freeze([...new Set(catalog.map(t=>t.requiredScope))].sort());
+const workspaceReadScope="studyos:workspace:read";
+const workspaceWriteScope="studyos:workspace:write";
+const baseToolNames=new Set(["get_workspace_overview","list_tasks","get_task","create_task","update_task"]);
+const workspaceToolScope=name=>{
+  const tool=byName.get(name);
+  if(!tool||baseToolNames.has(name))return undefined;
+  return tool.access==="read"?workspaceReadScope:workspaceWriteScope;
+};
+const scopes=Object.freeze([...new Set([...catalog.map(t=>t.requiredScope),workspaceReadScope,workspaceWriteScope])].sort());
 const validDay=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 function valid(s,v){
   if(s.anyOf)return s.anyOf.some(x=>valid(x,v));
@@ -70,27 +78,49 @@ function valid(s,v){
 }
 const err=(message,status=400,meta)=>({isError:true,content:[{type:"text",text:message}],structuredContent:{status},...(meta?{_meta:meta}:{})});
 const ok=data=>({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});
-function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,issuer,resource,metadataUrl,now=Date.now,confirmMutation=async()=>false}){
+const accountLinkRequired = Symbol("StudyOS account link required");
+function accountOAuthChallenge(status, scope, metadataUrl) {
+  const reason = status === 401 ? "invalid_token" : "insufficient_scope";
+  const message = status === 401 ? "Connect your StudyOS account." : "Grant the required StudyOS permission.";
+  return err(message, status, {
+    "mcp/www_authenticate": [
+      `Bearer resource_metadata="${metadataUrl}", scope="${scope}", error="${reason}", error_description="StudyOS account authorization required"`,
+    ],
+  });
+}
+function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,issuer,resource,metadataUrl,accountLinkUrl,now=Date.now,confirmMutation=async()=>false,executeMutation,workspaceAccess=false}){
   if(typeof verifyAccessToken!=="function"||typeof verifyActiveAccount!=="function"||!data||typeof data.read!=="function"||typeof data.write!=="function"||![issuer,resource,metadataUrl].every(s=>typeof s==="string"&&s.startsWith("https://")&&!/["\r\n]/.test(s)))throw new Error("Account MCP needs trusted authorization and a configured account gateway");
   function challenge(status,scope){
-    return err(status===401?"Connect your StudyOS account.":"Grant the required StudyOS permission.",status,{"mcp/www_authenticate":["Bearer resource_metadata=\""+metadataUrl+"\", scope=\""+scope+"\", error=\""+(status===401?"invalid_token":"insufficient_scope")+"\", error_description=\"StudyOS account authorization required\""]});
+    return accountOAuthChallenge(status,scope,metadataUrl);
   }
   return async function run(name,args,bearer){
     const row=byName.get(name);
     if(!row)return err("Unknown StudyOS account tool.",404);
-    if(typeof bearer!=="string"||bearer.length<16||bearer.length>4096||/\s/.test(bearer))return challenge(401,row.requiredScope);
-    let p;try{p=await verifyAccessToken(bearer);}catch{return challenge(401,row.requiredScope);}
-    if(!p||typeof p.uid!=="string"||!p.uid||p.uid.length>128||p.issuer!==issuer||p.audience!==resource||!Number.isSafeInteger(p.expiresAt)||p.expiresAt<=now()||!Array.isArray(p.scopes)||!p.scopes.every(s=>scopes.includes(s)))return challenge(401,row.requiredScope);
-    if(!p.scopes.includes(row.requiredScope))return challenge(403,row.requiredScope);
-    try{if(!await verifyActiveAccount(p))return challenge(401,row.requiredScope);}catch{return challenge(401,row.requiredScope);}
+    const requiredScope=(workspaceAccess&&workspaceToolScope(name))||row.requiredScope;
+    if(typeof bearer!=="string"||bearer.length<16||bearer.length>4096||/\s/.test(bearer))return challenge(401,requiredScope);
+    let p;try{p=await verifyAccessToken(bearer);}catch{return challenge(401,requiredScope);}
+    if (p === accountLinkRequired) {
+      return err(accountLinkUrl ? "Authorize this connection in StudyOS at " + accountLinkUrl + "." :
+        "Authorize this connection in StudyOS.", 403);
+    }
+    if(!p||typeof p.uid!=="string"||!p.uid||p.uid.length>128||p.issuer!==issuer||p.audience!==resource||!Number.isSafeInteger(p.expiresAt)||p.expiresAt<=now()||!Array.isArray(p.scopes)||!p.scopes.every(s=>scopes.includes(s)))return challenge(401,requiredScope);
+    if(!p.scopes.includes(requiredScope))return challenge(403,requiredScope);
+    try{if(!await verifyActiveAccount(p))return challenge(401,requiredScope);}catch{return challenge(401,requiredScope);}
     if(!valid(row.definition.inputSchema,args))return err("Invalid or out-of-range tool arguments.");
     if(args.from&&args.to&&(Date.parse(args.from)>Date.parse(args.to)||Date.parse(args.to)-Date.parse(args.from)>89*86400000))return err("Choose an ordered date range of at most 90 days.");
     if(row.access==="write"&&["update_task","update_note","update_calendar_event"].includes(name)&&Object.keys(args).length<=2)return err("Provide at least one field to update.");
     // A model-supplied flag cannot authorize mutations. Production confirmation
     // must be tied to the exact verified principal, tool and arguments.
-    if(row.access==="write"){try{if(!await confirmMutation({principal:p,tool:name,args}))return err("StudyOS write confirmation is required.",403);}catch{return err("StudyOS write confirmation could not be verified.",403);}}
     try{
-      const result=await data[row.access](name,args,p.uid);
+      let result;
+      if(row.access==="write"){
+        const operation={principal:p,tool:name,args};
+        if(executeMutation)result=await executeMutation(operation);
+        else if(await confirmMutation(operation))result=await data.write(name,args,p.uid);
+        if(!result)return err(accountLinkUrl&&executeMutation?
+          "Open "+accountLinkUrl+" and select Check connections, then Check pending changes. After approving, retry the exact same operation once.":
+          "StudyOS write confirmation is required.",403);
+      }else result=await data.read(name,args,p.uid);
       if(!result||!Number.isInteger(result.status))return err("Could not verify this operation.",500);
       if(result.status<200||result.status>=300){
         const messages={400:"Invalid StudyOS request.",404:"Item not found in your account.",409:"Conflict. Refresh the current record before retrying.",429:"Too many requests."};
@@ -101,4 +131,4 @@ function createAccountToolRunner({verifyAccessToken,verifyActiveAccount,data,iss
     }catch{return err("StudyOS could not confirm this operation. Inspect current data before retrying.",500);}
   };
 }
-module.exports={toolDefinitions:Object.freeze(catalog.map(t=>t.definition)),scopes,createAccountToolRunner};
+module.exports={toolDefinitions:Object.freeze(catalog.map(t=>t.definition)),scopes,workspaceReadScope,workspaceWriteScope,workspaceToolScope,accountOAuthChallenge,accountLinkRequired,createAccountToolRunner};

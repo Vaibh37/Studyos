@@ -171,6 +171,7 @@ const app =
 app.disable("x-powered-by");
 let accountMcpRuntime=null;
 const accountMcpEnabled=process.env.STUDYOS_MCP_READ_ONLY_ENABLED==="true";
+const accountMcpDiscoveryEnabled = process.env.STUDYOS_MCP_DISCOVERY_ENABLED === "true";
 
 // =========================================
 // TRUST RENDER REVERSE PROXY
@@ -343,6 +344,11 @@ if(accountMcpEnabled){
   app.use("/api/mcp-link",(req,res,next)=>accountMcpRuntime
     ? accountMcpRuntime.linkRouter(req,res,next)
     : res.status(503).json({message:"Account linking unavailable."}));
+  app.use("/mcp/oauth/token",globalApiLimiter,blockBannedApiIp,(req,res,next)=>accountMcpRuntime?.tokenRouter
+    ? accountMcpRuntime.tokenRouter(req,res,next)
+    : res.status(404).json({error:"unavailable"}));
+}
+if (accountMcpEnabled || accountMcpDiscoveryEnabled) {
   app.all(["/mcp/account","/.well-known/oauth-protected-resource/mcp/account"],
     globalApiLimiter,blockBannedApiIp,validateApiRequest,
     async(req,res)=>{
@@ -514,17 +520,34 @@ const startServer =
 
       if(accountMcpEnabled){
         try{
-          const {createAccountMcpRuntime}=await import("./mcp/accountRuntime.mjs");
+          const {createAccountMcpRuntime,readAccountMcpConfig,mcpSyntheticDatabaseName}=await import("./mcp/accountRuntime.mjs");
           const {getAppCheck}=require("firebase-admin/app-check");
+          let testOptions;
+          if (readAccountMcpConfig(process.env).testUids) {
+            if (mongoose.connection.name === mcpSyntheticDatabaseName) throw Error("MCP test database must be separate");
+            const isolated = mongoose.connection.useDb(mcpSyntheticDatabaseName, { useCache: true });
+            testOptions = {
+              testDatabase: isolated.db,
+              data: require("./mcp/accountData").loadAccountTestData(isolated),
+            };
+          }
           accountMcpRuntime=await createAccountMcpRuntime({
             env:process.env,db:mongoose.connection.db,mongoClient:mongoose.connection.getClient(),
             firebaseAuth:require("./config/firebaseAdmin"),
-            verifyAppCheckToken:token=>getAppCheck().verifyToken(token)
+            verifyAppCheckToken:token=>getAppCheck().verifyToken(token),
+            ...testOptions
           });
         }catch{
           // Existing application startup is independent of optional MCP.
           // Never log provider tokens or consent details.
           console.warn("StudyOS account MCP disabled: initialization failed");
+        }
+      } else if (accountMcpDiscoveryEnabled) {
+        try {
+          const { createAccountMcpDiscoveryRuntime } = await import("./mcp/accountRuntime.mjs");
+          accountMcpRuntime = createAccountMcpDiscoveryRuntime(process.env);
+        } catch {
+          console.warn("StudyOS account MCP discovery disabled: initialization failed");
         }
       }
 

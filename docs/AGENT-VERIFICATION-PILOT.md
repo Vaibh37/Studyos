@@ -74,6 +74,23 @@ on the same network namespace. Use separate runners/VMs for concurrent E2E.
 Never use production credentials, identities, databases, or attachments.
 Emulator success does not prove real-provider integration.
 
+## Recorded baseline (2026-12-11 UTC)
+
+Main commit `661ae2455a4433172cf6d18f126808c1d2144b3c`: the existing push-triggered
+[browser journeys run](https://github.com/Vaibh37/Studyos/actions/runs/48718444855)
+completed successfully. The
+[guest-study job](https://github.com/Vaibh37/Studyos/actions/runs/48718444855/job/149758662476)
+reported PASS for guest task completion/edit preserving current rows and
+rollback, bounded task groups with persisted rows, and desktop/mobile deadline
+groups with draft isolation. The suite exited successfully. All six browser
+shards and the aggregate also passed. This is recorded evidence from the
+existing isolated CI, not a newly executed independent verification session.
+
+Baseline: PASS. A new pilot task, independent candidate verification,
+comparative pilot metrics and exact-head release approval: NOT RUN.
+No regression has been established by this baseline; do not invent one or
+activate the pilot simply to clear a pull request.
+
 ## Agent roles and handoff
 
 1. Coordinator: read current main/open PRs, reproduce the issue, write one

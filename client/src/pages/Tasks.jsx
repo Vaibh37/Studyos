@@ -1,6 +1,7 @@
 import { useWorkspaceSearchIntent } from "../services/useWorkspaceSearchIntent";
 import { WorkspaceSkeleton, WorkspaceEmpty } from "../components/WorkspaceStates";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -36,6 +37,8 @@ import {
   filterTaskLibrary,
   getTaskStats,
   groupTasksByDeadline,
+  TASK_RENDER_BATCH,
+  visibleTaskRows,
   getTaskSubjectId as getSubjectId,
   normalizeTaskPriority as normalizePriority,
 } from "../services/taskLibrary";
@@ -137,6 +140,15 @@ function Tasks() {
   ] = useState([]);
   const toggleLocks = useRef(new Set());
   const [pendingToggles, setPendingToggles] = useState(() => new Set());
+  const [groupLimits, setGroupLimits] = useState({});
+  const [retainedTaskIds, setRetainedTaskIds] = useState(() => new Set());
+  const revealTarget = useRef(null);
+  // Keep acted-on rows mounted for this page visit, including drafts and
+  // optimistic updates that move a task outside its group's visible prefix.
+  const retainTask = useCallback(id => {
+    const key = String(id);
+    setRetainedTaskIds(current => current.has(key) ? current : new Set(current).add(key));
+  }, []);
 
 
   const [
@@ -192,7 +204,7 @@ function Tasks() {
   // =======================================================
 
   useWorkspaceSearchIntent({ guest: isGuest, user: firebaseUser, kind: "task", rows: tasks, ready: !loading,
-    select: task => { setSearchQuery(task.title); setPriorityFilter("all"); setSubjectFilter("all"); setActiveView("all"); } });
+    select: task => { retainTask(task._id); setSearchQuery(task.title); setPriorityFilter("all"); setSubjectFilter("all"); setActiveView("all"); } });
 
   const fetchPageData =
     async (fresh = false) => {
@@ -451,6 +463,7 @@ function Tasks() {
             );
         }
 
+        retainTask(newTask._id);
         setTasks(
           (
             current
@@ -494,6 +507,7 @@ function Tasks() {
     if (toggleLocks.current.has(key)) return;
     const task = tasks.find(item => String(item._id) === key);
     if (!task) return;
+    retainTask(key);
     toggleLocks.current.add(key);
     setPendingToggles(prev => new Set(prev).add(key));
     setError("");
@@ -582,6 +596,7 @@ function Tasks() {
             );
         }
 
+        retainTask(updatedTask._id);
         setTasks(
           (
             current
@@ -779,6 +794,24 @@ function Tasks() {
 
 
   const deadlineGroups = useMemo(() => groupTasksByDeadline(filteredTasks, todayKey), [filteredTasks, todayKey]);
+  const renderGroups = useMemo(() => deadlineGroups.map(group => ({
+    ...group, shown: visibleTaskRows(group.tasks, groupLimits[group.id], retainedTaskIds),
+  })), [deadlineGroups, groupLimits, retainedTaskIds]);
+
+  function revealGroup(group, all = false) {
+    const previous = groupLimits[group.id] ?? TASK_RENDER_BATCH;
+    const limit = all ? Infinity : previous + TASK_RENDER_BATCH;
+    const first = group.tasks.find((task, index) =>
+      index >= previous && index < limit && !retainedTaskIds.has(String(task._id)));
+    revealTarget.current = first?._id ?? null;
+    setGroupLimits(current => ({ ...current, [group.id]: limit }));
+  }
+  useLayoutEffect(() => {
+    if (revealTarget.current === null) return;
+    const target = document.getElementById("studyos-task-row-" + revealTarget.current);
+    revealTarget.current = null;
+    target?.querySelector("button:not(:disabled)")?.focus();
+  }, [groupLimits]);
 
   const clearFilters =
     () => {
@@ -1034,11 +1067,11 @@ function Tasks() {
             />
           ) : (
 
-            deadlineGroups.flatMap(group => [
+            renderGroups.flatMap(group => [
               <h2 className={"td-group-title td-group-" + group.id} key={"section:" + group.id}>
                 <span>{group.label}</span><span className="td-group-count">{group.tasks.length}</span>
               </h2>,
-              ...group.tasks.map(task => (
+              ...group.shown.map(task => (
                 <TaskItem
                   key={"task:" + task._id}
                   task={task}
@@ -1047,9 +1080,21 @@ function Tasks() {
                   dateContext={dateContext}
                   focusOwner={isGuest ? "guest" : firebaseUser?.uid ? `account:${firebaseUser.uid}` : null}
                   togglePending={pendingToggles.has(String(task._id))}
+                  onRetain={retainTask}
                   {...rowActions}
                 />
               )),
+              ...(group.shown.length < group.tasks.length ? [
+                <div className="td-group-more" key={"more:" + group.id}
+                  data-task-remaining={group.tasks.length - group.shown.length}>
+                  <span>Showing {group.shown.length} of {group.tasks.length}</span>
+                  <button type="button" className="v2t-clear" aria-label={"Show more " + group.label + " tasks"}
+                    onClick={() => revealGroup(group)}>Show more</button>
+                  {group.tasks.length - group.shown.length > TASK_RENDER_BATCH &&
+                    <button type="button" className="v2t-clear" aria-label={"Show all " + group.label + " tasks"}
+                      onClick={() => revealGroup(group, true)}>Show all</button>}
+                </div>
+              ] : []),
             ])
 
           )}

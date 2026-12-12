@@ -76,7 +76,8 @@ const cleanTitle = (
 const resolveOwnedSubject =
   async (
     userId,
-    rawSubjectId
+    rawSubjectId,
+    session
   ) => {
     // Null / empty means:
     // note is intentionally unassigned.
@@ -116,7 +117,7 @@ const resolveOwnedSubject =
           subjectId,
 
         userId,
-      });
+      }).session(session ?? null);
 
     if (!subject) {
       throw createHttpError(
@@ -453,7 +454,7 @@ const createNote = async (req, res) => {
           return res.status(400).json({ message: "Invalid offline note identifier" });
         }
         offlineId = createHash("sha256").update("studyos-offline-note-v1\0" + req.user.uid + "\0" + offlineNonce).digest("hex").slice(0, 24);
-        const existing = await Note.findOne({ _id: offlineId, userId: req.user.uid }).lean();
+        const existing = await Note.findOne({ _id: offlineId, userId: req.user.uid }).session(req.mcpSession ?? null).lean();
         if (existing) return res.status(200).json(existing);
       }
 
@@ -464,7 +465,8 @@ const createNote = async (req, res) => {
       const subject =
         await resolveOwnedSubject(
           req.user.uid,
-          subjectId
+          subjectId,
+          req.mcpSession
         );
 
       // ===================================================
@@ -472,7 +474,7 @@ const createNote = async (req, res) => {
       // ===================================================
 
       const note =
-        await Note.create({
+        await new Note({
           ...(offlineId ? { _id: offlineId } : {}),
           userId:
             req.user.uid,
@@ -495,7 +497,7 @@ const createNote = async (req, res) => {
             Boolean(
               pinned
             ),
-        });
+        }).save({ session: req.mcpSession ?? null });
 
       return res
         .status(201)
@@ -503,6 +505,7 @@ const createNote = async (req, res) => {
           note
         );
     } catch (error) {
+      if (req.mcpSession && ![400, 404, 409].includes(error.status)) throw error;
       if (error?.code === 11000 && req.body?.offlineNonce !== undefined) {
         return res.status(409).json({ message: "Offline note already exists. Verify the saved note." });
       }
@@ -552,7 +555,7 @@ const updateNote = async (req, res) => {
 
           userId:
             req.user.uid,
-        });
+        }).session(req.mcpSession ?? null);
 
       if (!note) {
         return res
@@ -696,7 +699,8 @@ const updateNote = async (req, res) => {
         const subject =
           await resolveOwnedSubject(
             req.user.uid,
-            subjectId
+            subjectId,
+            req.mcpSession
           );
 
         note.subjectId =
@@ -721,12 +725,13 @@ const updateNote = async (req, res) => {
         { $set: { title: note.title, content: note.content,
           subjectId: note.subjectId, subjectName: note.subjectId ? note.subjectName : "",
           pinned: note.pinned }, $inc: { __v: 1 } },
-        { returnDocument: "after", runValidators: true }
+        { returnDocument: "after", runValidators: true, session: req.mcpSession }
       );
       if (!saved) throw createHttpError(409, conflictMessage);
 
       return res.status(200).json(saved);
     } catch (error) {
+      if (req.mcpSession && ![400, 404, 409].includes(error.status)) throw error;
       return sendRouteError(
         res,
         error,

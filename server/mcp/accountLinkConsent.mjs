@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import accountTools from "./accountTools.js";
 
 // Private StudyOS consent flow. Auth0 remains the identity provider; this
 // module neither issues access tokens nor changes the existing login system.
@@ -59,7 +60,7 @@ export function createLinkConsentStore(collection){
 }
 export function createAuth0LinkConsent({
   issuer,redirectUri,linkClientId,mcpClientId,store,grantStore,
-  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver
+  verifyFirebaseSession,withLinkTransaction,clock=Date.now,fetchImpl=fetch,keyResolver,allowedSubject,connection,taskWrites=false,persistentOwner,directOwnerTaskWrites=false,workspaceAccess=false
 }){
   const origin=https(issuer);
   https(redirectUri);
@@ -87,6 +88,7 @@ export function createAuth0LinkConsent({
       const url=new URL("authorize",origin);
       url.search=new URLSearchParams({response_type:"code",client_id:linkClientId,redirect_uri:redirectUri,
         scope:"openid email",state,nonce,code_challenge:hash(verifier),code_challenge_method:"S256",prompt:"login",max_age:"0"}).toString();
+      if(connection!==undefined)url.searchParams.set("connection",connection);
       return {authorizeUrl:url.href,expiresAt:now+lifetime};
     },
     async complete(request,{code,state}={}){
@@ -112,7 +114,8 @@ export function createAuth0LinkConsent({
       if(payload.aud!==linkClientId||payload.nonce!==pending.nonce||
          (payload.azp!==undefined&&payload.azp!==linkClientId)||
          protectedHeader.jku!==undefined||protectedHeader.x5u!==undefined||
-         !bounded(payload.sub,256)||!Number.isSafeInteger(payload.auth_time)||
+         !bounded(payload.sub,256)||(allowedSubject!==undefined&&payload.sub!==allowedSubject)||
+         !Number.isSafeInteger(payload.auth_time)||
          payload.auth_time*1000<pending.createdAt-1000||payload.auth_time*1000>verifiedAt||
          payload.email_verified!==true||!bounded(payload.email,320))throw Error("Auth0 identity proof rejected");
       // Email is display-only. Identity uses the verified issuer and subject.
@@ -121,18 +124,23 @@ export function createAuth0LinkConsent({
       const approval={uid,attemptId:pending.attemptId,phase:"confirm",subject:payload.sub,email:payload.email,
         expiresAt:new Date(Math.min(pending.expiresAt.getTime(),verifiedAt+lifetime))};
       if(!await store.finish(uid,pending.attemptId,approval,new Date(verifiedAt)))throw Error("Authorization expired or superseded");
-      return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime()};
+      return {approvalId:approval.attemptId,auth0Email:approval.email,scopes:[...scopes],expiresAt:approval.expiresAt.getTime(),...(taskWrites?{taskWritesAvailable:true,directTaskWrites:directOwnerTaskWrites}:{}),...(persistentOwner?{keepLinked:true}:{}),...(workspaceAccess?{workspaceAccessAvailable:true}:{})};
     },
-    async approve(request,{approvalId,confirmed}={}){
+    async approve(request,{approvalId,confirmed,allowTaskWrites=false,allowWorkspaceReads=false,allowWorkspaceWrites=false}={}){
       const uid=await browser(request);
       if(confirmed!==true||typeof approvalId!=="string"||!/^[a-f0-9-]{36}$/.test(approvalId))throw Error("Explicit account-link approval required");
+      if(typeof allowTaskWrites!=="boolean"||(allowTaskWrites&&!taskWrites))throw Error("Task write permission is unavailable");
+      if(typeof allowWorkspaceReads!=="boolean"||typeof allowWorkspaceWrites!=="boolean"||
+        (!workspaceAccess&&(allowWorkspaceReads||allowWorkspaceWrites)))throw Error("Workspace permission is unavailable");
       return withLinkTransaction(async session=>{
         const now=at();
         const approved=await store.approve(uid,approvalId,new Date(now),session);
-        if(!approved)throw Error("Account-link approval expired or already used");
+        if(!approved||(allowedSubject!==undefined&&approved.subject!==allowedSubject))throw Error("Account-link approval expired or already used");
+        const grantedScopes=[...scopes,...(allowTaskWrites?["studyos:tasks:write"]:[]),
+          ...(allowWorkspaceReads?[accountTools.workspaceReadScope]:[]),...(allowWorkspaceWrites?[accountTools.workspaceWriteScope]:[])];
         const grant=await grantStore.linkFromConsent({uid,subject:approved.subject,clientId:mcpClientId,
-          scopes:[...scopes],expiresAt:now+7*86400000},session);
-        return {linked:true,grantId:grant.id,scopes:[...scopes],expiresAt:grant.expiresAt};
+          scopes:grantedScopes,expiresAt:now+7*86400000},session);
+        return {linked:true,grantId:grant.id,scopes:grantedScopes,expiresAt:grant.keepLinked?null:grant.expiresAt};
       });
     },
     async status(request){

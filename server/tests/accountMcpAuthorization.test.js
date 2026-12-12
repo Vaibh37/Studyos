@@ -2,7 +2,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const {generateKeyPair,SignJWT}=require("jose");
 const {createAccountAuthorization,protectedResourceMetadata}=require("../mcp/accountAuthorization.mjs");
-const {createAccountToolRunner}=require("../mcp/accountTools");
+const {createAccountToolRunner,accountLinkRequired}=require("../mcp/accountTools");
 const issuer="https://auth.example.test",resource="https://mcp.example.test/mcp",jwksUrl=issuer+"/jwks";
 const clientId="https://chatgpt.com/oauth/client.json",scope="studyos:tasks:read";
 const now=Date.parse("2026-12-08T10:00:00Z");
@@ -81,6 +81,64 @@ test("metadata is exact and configuration fails closed without trusted verifier 
   assert.throws(()=>fixture({jwksUrl:"https://untrusted.example.test/jwks"}));
   assert.throws(()=>fixture({checkTokenActive:undefined}));
   assert.throws(()=>fixture({clientIds:[]}));
+});
+
+test("a verified OAuth token without a StudyOS grant points to account linking without requesting OAuth again", async () => {
+  const f = fixture();
+  const token = await signed();
+  const linkUrl = "https://studyos.example.test/mcp-link";
+  const run = createAccountToolRunner({
+    issuer, resource, now: () => now,
+    metadataUrl: "https://mcp.example.test/.well-known/oauth-protected-resource",
+    accountLinkUrl: linkUrl,
+    verifyAccessToken: token => f.auth.resolveAccessToken(token, accountLinkRequired),
+    verifyActiveAccount: f.auth.verifyActiveAccount,
+    data: {
+      read() { assert.fail("An unlinked token cannot read data"); },
+      write() { assert.fail("An unlinked token cannot write data"); },
+    },
+  });
+  f.setGrant(null);
+  assert.equal(await f.auth.verifyAccessToken(token), null);
+  const link = await run("list_tasks", {}, token);
+  assert.equal(link.structuredContent.status, 403);
+  assert.ok(link.content[0].text.includes(linkUrl));
+  assert.equal(link._meta, undefined);
+  const bad = await run("list_tasks", {}, await signed({ exp: t - 1 }));
+  assert.equal(bad.structuredContent.status, 401);
+  assert.ok(bad._meta["mcp/www_authenticate"]);
+});
+
+test("owner rollout rejects another signed subject before granting access or prompting to link", async () => {
+  const f = fixture({ allowedSubject: "external-subject" });
+  assert.ok(await f.auth.verifyAccessToken(await signed()));
+  const original = f.getGrant();
+  f.setGrant({ ...original, subject: "other-subject" });
+  const other = await signed({ sub: "other-subject" });
+  const calls = f.calls.length;
+  assert.equal(await f.auth.resolveAccessToken(other, accountLinkRequired), null);
+  assert.equal(f.calls.length, calls);
+});
+
+test("only the persistent owner grant outlives its original date and tokens still expire",async()=>{
+  const token=await signed();
+  const persistentOwner={uid:"firebase-alice",subject:"external-subject"};
+  const f=fixture({persistentOwner});
+  const marked={...f.getGrant(),expiresAt:now-1,keepLinked:true};
+  f.setGrant(marked);
+  const principal=await f.auth.verifyAccessToken(token);
+  assert.equal(principal.expiresAt,(t+300)*1000);
+  assert.equal(await f.auth.verifyAccessToken(await signed({exp:t-1})),null);
+  assert.equal(await f.auth.verifyActiveAccount(principal),true);
+  f.setGrant({...marked,revokedAt:now});
+  assert.equal(await f.auth.verifyActiveAccount(principal),false);
+  for(const grant of [{...marked,uid:"firebase-bob"},{...marked,keepLinked:false}]){
+    f.setGrant(grant);
+    assert.equal(await f.auth.verifyAccessToken(token),null);
+  }
+  const disabled=fixture();
+  disabled.setGrant(marked);
+  assert.equal(await disabled.auth.verifyAccessToken(token),null);
 });
 
 test("origin issuer with trailing slash stays exact across discovery, tokens and grant lookup",async()=>{
@@ -163,6 +221,7 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   };
   const makeProof=overrides=>new SignJWT({iss:linkIssuer,aud:linkClient,sub:"fixture-external",nonce,iat:t,exp:t+120,auth_time:t,email:"fixture@example.test",email_verified:true,...overrides}).setProtectedHeader({alg:"RS256",typ:"JWT"}).sign(key.privateKey);
   const consent=createAuth0LinkConsent({issuer:linkIssuer,redirectUri,linkClientId:linkClient,mcpClientId:clientId,store,withLinkTransaction,
+    allowedSubject:"fixture-external",connection:"Fixture-Closed-Realm",
     grantStore:{async linkFromConsent(args,tx){assert.equal(tx,session);if(failGrant)throw Error("Fixture grant failure");grants++;grantArgs=args;return {id:"grant-fixture",expiresAt:args.expiresAt};},async disconnect(uid,id,tx){assert.equal(tx,session);return uid==="firebase-alice"&&id==="grant-fixture";},async listForUser(uid){assert.equal(uid,"firebase-alice");return [];}},
     verifyFirebaseSession:async request=>request==="alice"?{uid:"firebase-alice",auth_time:t}:request==="bob"?{uid:"firebase-bob",auth_time:t}:null,
     clock:()=>now,keyResolver:async()=>key.publicKey,
@@ -172,6 +231,7 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   const start=await consent.start("alice"),url=new URL(start.authorizeUrl);
   assert.equal(url.searchParams.get("code_challenge_method"),"S256");
   assert.equal(url.searchParams.get("max_age"),"0");
+  assert.equal(url.searchParams.get("connection"),"Fixture-Closed-Realm");
   nonce=url.searchParams.get("nonce");token=await makeProof({});
   const args={code:"synthetic-code",state:url.searchParams.get("state")};
   await assert.rejects(()=>consent.complete("bob",args));assert.equal(exchanges,0);
@@ -190,11 +250,92 @@ test("Auth0 consent requires separate PKCE login, exact signed identity, fresh F
   const beforeDisconnect=transactions;
   assert.deepEqual(await consent.disconnect("alice",{grantId:"grant-fixture"}),{disconnected:true});
   assert.equal(transactions,beforeDisconnect+1);
-  for(const overrides of [{nonce:"wrong"},{aud:clientId},{auth_time:t-301},{email_verified:false},{iss:"https://other.example.test/"}]){
+  for(const overrides of [{nonce:"wrong"},{aud:clientId},{auth_time:t-301},{email_verified:false},{iss:"https://other.example.test/"},{sub:"other-subject"}]){
     const next=new URL((await consent.start("alice")).authorizeUrl);nonce=next.searchParams.get("nonce");token=await makeProof(overrides);
     await assert.rejects(()=>consent.complete("alice",{code:"fixture-code",state:next.searchParams.get("state")}));
   }
   assert.equal(grants,1);
+});
+
+test("task-write scope requires an enabled rollout and explicit account-link consent", async () => {
+  const {createAuth0LinkConsent}=await import("../mcp/accountLinkConsent.mjs");
+  const issued=[];
+  const config={issuer:"https://studyos-fixture.us.auth0.com/",redirectUri:"https://studyos.example.test/mcp-link",
+    linkClientId:"fixture-link",mcpClientId:clientId,clock:()=>now,
+    store:{start(){},claim(){},finish(){},erase(){},async approve(){return {subject:"auth0|fixture-alice"};}},
+    grantStore:{disconnect(){},listForUser(){},async linkFromConsent(grant){issued.push(grant);return {...grant,id:"fixture-grant"};}},
+    verifyFirebaseSession:async()=>({uid:"firebase-alice",auth_time:t}),withLinkTransaction:async operation=>operation({}),
+  };
+  const approvalId="11111111-1111-1111-1111-111111111111";
+  const consent={approvalId,confirmed:true};
+  await assert.rejects(()=>createAuth0LinkConsent(config).approve({}, {...consent,allowTaskWrites:true}),/unavailable/);
+  const enabled=createAuth0LinkConsent({...config,taskWrites:true,allowedSubject:"auth0|fixture-alice"});
+  await assert.rejects(()=>enabled.approve({}, {...consent,allowTaskWrites:"true"}),/unavailable/);
+  await enabled.approve({},consent);
+  await enabled.approve({}, {...consent,allowTaskWrites:true});
+  assert.deepEqual(issued.map(grant=>grant.scopes),[
+    ["studyos:overview:read","studyos:tasks:read"],
+    ["studyos:overview:read","studyos:tasks:read","studyos:tasks:write"],
+  ]);
+});
+
+test("OAuth renewal preserves the owner grant, rotates credentials and rejects reuse",async()=>{
+  const {createAccountRenewal}=await import("../mcp/accountRenewal.mjs");
+  const express=require("express");
+  const callback="https://chatgpt.com/connector_platform_oauth_redirect";
+  const issuer="https://fixture-renewal.auth0.com/";
+  const owner={uid:"firebase-alice",subject:"external-subject"};
+  let clock=now,stored,renewal;
+  const matches=q=>stored&&Object.entries(q).every(([k,v])=>v?.$gt!==undefined?stored[k]>v.$gt:stored[k]===v);
+  const collection={
+    async findOne(q){return matches(q)?{...stored}:null;},
+    async replaceOne(_q,row){stored={...row};},
+    async findOneAndUpdate(q,update){if(!matches(q))return null;Object.assign(stored,update.$set);return {...stored};},
+    async deleteOne(q){if(matches(q))stored=null;},
+  };
+  const f=fixture({clock:()=>clock,persistentOwner:owner,findRenewedAccess:token=>renewal.findAccess(token),
+    issuer,resource,revocationPolicy:"auth0-read-only-grant",checkTokenActive:undefined,jwksUrl:issuer+".well-known/jwks.json"});
+  const grant={...f.getGrant(),issuer,keepLinked:true};
+  f.setGrant(grant);
+  const providerToken=await signed({iss:issuer});
+  renewal=createAccountRenewal({collection,issuer,resource,clientId,callback,owner,secret:"f".repeat(64),withGrant:async (_,save)=>{await save();return true;},clock:()=>clock,
+    fetchImpl:async(url,request)=>{
+      assert.equal(url.href,issuer+"oauth/token");
+      assert.equal(request.body.get("code_verifier"),"fixture-pkce");
+      return Response.json({access_token:providerToken,id_token:"fixture-id-token"});
+    }});
+  const app=express();app.use(renewal.router(f.auth));
+  const server=app.listen(0,"127.0.0.1");
+  await new Promise(resolve=>server.once("listening",resolve));
+  const submit=async fields=>{
+    const res=await fetch(`http://127.0.0.1:${server.address().port}`,{method:"POST",body:new URLSearchParams({client_id:clientId,client_secret:"fixture-client-secret",resource,...fields})});
+    assert.equal(res.headers.get("cache-control"),"no-store");
+    return {status:res.status,...await res.json()};
+  };
+  const start=()=>submit({grant_type:"authorization_code",redirect_uri:callback,code:"fixture-code",code_verifier:"fixture-pkce"});
+  const refresh=(token,fields={})=>submit({grant_type:"refresh_token",refresh_token:token,...fields});
+  try{
+    const initial=await start();
+    assert.equal(initial.access_token,providerToken);
+    assert.ok(!JSON.stringify(stored).includes(initial.refresh_token));
+    assert.ok(!JSON.stringify(stored).includes("fixture-client-secret"));
+    clock+=800000;
+    assert.equal(await f.auth.verifyAccessToken(providerToken),null);
+    assert.equal((await refresh(initial.refresh_token,{client_secret:"wrong"})).error,"invalid_grant");
+    const next=await refresh(initial.refresh_token);
+    assert.equal(next.status,200);
+    assert.equal((await f.auth.verifyAccessToken(next.access_token)).uid,owner.uid);
+    assert.equal((await refresh(initial.refresh_token)).refresh_token,next.refresh_token);
+    clock+=11000;
+    assert.equal((await refresh(initial.refresh_token)).error,"invalid_grant");
+    assert.equal(await f.auth.verifyAccessToken(next.access_token),null);
+    clock=now;
+    const current=await start();
+    const renewed=await refresh(current.refresh_token);
+    f.setGrant({...grant,id:"different-grant",authorizedAt:clock-20000});
+    assert.equal((await refresh(renewed.refresh_token)).error,"invalid_grant");
+    assert.equal(await f.auth.verifyAccessToken(renewed.access_token),null);
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 
 test("browser account-link routes require exact origin, enrolled App Check, recent verified Firebase identity and strict arguments",async()=>{
