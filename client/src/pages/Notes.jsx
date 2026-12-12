@@ -15,7 +15,6 @@ import {
   BookOpen,
   Check,
   Clock3,
-  FileText,
   Pin,
   PinOff,
   Plus,
@@ -55,19 +54,11 @@ const NoteTile = memo(function NoteTile({ note, subject, active, updatedLabel, o
       aria-current={active ? "true" : undefined}
       onClick={() => onOpen(note)}
     >
-      <span className="n3-tile-top">
-        <span className="n3-tile-icon">
-          <FileText size={17} />
+      {note.pinned && (
+        <span className="n3-tile-top">
+          <Pin size={14} className="n3-tile-pin" aria-label="Pinned" />
         </span>
-
-        {note.pinned && (
-          <Pin
-            size={14}
-            className="n3-tile-pin"
-            aria-label="Pinned"
-          />
-        )}
-      </span>
+      )}
 
       <strong className="n3-tile-title">
         {note.title || "Untitled Note"}
@@ -116,6 +107,7 @@ const NoteLibrary = memo(function NoteLibrary({ visibleNotes, subjectsById, sele
           <div
             className="nr-note-group"
             data-note-group={group.label}
+            data-defer-layout={group.items.length > 24 ? "" : undefined}
             key={group.label}
           >
 
