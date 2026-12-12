@@ -111,6 +111,50 @@ and applicable deployment smoke checks. The usual global queue kill switch
 remains `STUDYOS_MERGE_QUEUE_ENABLED=false`. No approval is created or
 activation performed merely by merging this document.
 
+## Native advancement and optional auto-admission
+
+The GitHub-native worker is the scheduler. No external polling assistant is
+required to advance admitted candidates. It scans past blocked or pending
+entries to select the first fully validated current-main merge. If none is
+ready, it refreshes at most one conflict-free stale candidate, and defers
+refresh when a current candidate is still validating. This avoids unnecessary
+preview builds and repeated CI. Required checks, extra performance workflow
+completions, Vercel final status, owner ledger changes, main pushes and the
+existing recovery schedule wake the worker. Each real merge hands off to the
+fresh main-push worker. The privileged worker refuses writes from a stale
+trusted main snapshot, rechecks release evidence before the final authority
+read and records candidate reasons in the Actions job summary. It does not
+automatically retry failed jobs or mutate candidate code.
+
+A second, **optional native admission lane** can be enabled by the owner after
+standing delegation and the reviewed policy are active:
+
+```
+/merge-queue native enable
+```
+
+Owner-authored non-draft same-repository PRs on branches named
+`auto-merge/docs/SHORT-NAME` are discovered automatically without a per-PR
+comment. Admission requires the complete tree delta to consist solely of
+README.md, docs/USER-GUIDE.md, docs/KEYBOARD-SHORTCUTS.md or docs/FAQ.md,
+at most four ordinary non-executable files, no deletions. Existing strict
+current-base CI, extra checks, successful Vercel status, branch protection
+and expected-head checks still apply. This scope contains no runtime or
+operational/security policy changes, so no hosted feature interaction is
+inferred or waived. The standing delegated runtime lane continues to require
+a truthful exact-head release-readiness report, including applicable preview
+and performance gates; green CI cannot automatically attest those checks.
+Do not rename existing runtime branches to attempt native admission.
+
+Disable native admission with `/merge-queue native disable`; disabling
+standing delegation also disables native admission. `/merge-queue cancel PR_NUMBER`
+suppresses automatic rediscovery, even after a native grant is re-enabled.
+A subsequent explicit reviewed approval or ready report clears cancellation.
+Manual ledger requests take precedence over automatic discovery.
+No extra credentials, permissions, provider settings or branch protection
+changes are needed. Validate the new worker with the mock tests and a
+read-only reconcile, then a single low-risk docs pilot before routine use.
+
 ## Activation (owner only, disabled by default)
 
 1. Land this PR with the existing required checks and separately review this

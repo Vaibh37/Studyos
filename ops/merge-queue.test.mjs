@@ -1,5 +1,5 @@
 import test from "node:test";
-import { parseQueue, treeMap, delta, sameDelta, safeScope, delegatedScope, authorizedCandidate, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, tick, queue } from "./merge-queue.mjs";
+import { parseQueue, parseLedger, treeMap, delta, sameDelta, safeScope, delegatedScope, nativeScope, nativeRequest, authorizedCandidate, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, otherStatusGate, tick, queue } from "./merge-queue.mjs";
 const OWNER=158248067;
 function ok(value,msg="assertion failed"){if(!value)throw Error(msg);}
 function eq(a,b){ok(JSON.stringify(a)===JSON.stringify(b),"expected "+JSON.stringify(b)+" got "+JSON.stringify(a));}
@@ -24,13 +24,13 @@ test("strict ruleset and no bypass required", ()=>{ok(verifyRules(rulesFixture))
 const queueRepo="Vaibh37/Studyos";
 const treeData=entries=>({truncated:false,tree:entries.map(([path,sha])=>({path,sha,mode:"100644",type:"blob"}))});
 const rulesFixture={id:28539155,source_type:"Repository",source:"Vaibh37/Studyos",updated_at:"2026-12-02T10:10:11.326+05:30",enforcement:"active",target:"branch",bypass_actors:[],current_user_can_bypass:"never",conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:[]}},rules:[{type:"pull_request",parameters:{allowed_merge_methods:["merge"]}},{type:"non_fast_forward"},{type:"deletion"},{type:"required_status_checks",parameters:{strict_required_status_checks_policy:true,do_not_enforce_on_create:false,required_status_checks:[{context:"security-checks",integration_id:15368},{context:"browser-journeys",integration_id:15368}]}}]};
-function queueFixture({behind=false,failed=false,changedApproval=false,uncertain=false,wrongDelta=false,closed=false,legacy=false,staleBase=false,divergedBase=false,changedBase=false,oldRunBase=false,delegated=false,delegateRevoked=false,wrongAuthor=false,delegateOutsideScope=false}={}) {
+function queueFixture({behind=false,failed=false,changedApproval=false,uncertain=false,wrongDelta=false,closed=false,legacy=false,staleBase=false,divergedBase=false,changedBase=false,oldRunBase=false,delegated=false,delegateRevoked=false,wrongAuthor=false,delegateOutsideScope=false,native=false,nativeRevoked=false,nativeWrongScope=false,headPending=false,secondReady=false,statusChanged=false,extraFailure=false,otherStatusPending=false}={}) {
   const base=behind?h3:h2;
-  const changedPath=delegated&&!delegateOutsideScope?"client/src/services/taskLibrary.js":"server/a.js";
-  const pr={user:wrongAuthor?{id:999,type:"User"}:owner,number:7,state:"open",merged:false,draft:false,mergeable:true,mergeable_state:behind?"behind":"clean",head:{sha:h1,ref:"fix/a",repo:{full_name:queueRepo}},base:{sha:staleBase?(divergedBase?h4:h2):base,ref:"main",repo:{full_name:queueRepo}}};
+  const changedPath=native?(nativeWrongScope?"client/src/services/taskLibrary.js":"README.md"):delegated&&!delegateOutsideScope?"client/src/services/taskLibrary.js":"server/a.js";
+  const pr={user:wrongAuthor?{id:999,type:"User"}:owner,number:7,state:"open",merged:false,draft:false,mergeable:true,mergeable_state:behind?"behind":"clean",head:{sha:h1,ref:native?"auto-merge/docs/readme":"fix/a",repo:{full_name:queueRepo}},base:{sha:staleBase?(divergedBase?h4:h2):base,ref:"main",repo:{full_name:queueRepo}}};
   const oldTree="5".repeat(40),headTree="6".repeat(40),baseTree="7".repeat(40);
   const writes=[],logs=[];
-  let ledgerReads=0,prReads=0,merged=false;
+  let ledgerReads=0,prReads=0,merged=false,statusReads=0;
   const names={security:["backend-security","frontend-security","security-checks"],browser:["guest-ui-chaos / browser-shard","guest-study / browser-shard","documents-offline / browser-shard","authenticated-private / browser-shard","authenticated-focus / browser-shard","authenticated-social / browser-shard","browser-journeys"]};
   if(legacy) names.browser=["authenticated / browser-shard","guest-and-chaos / browser-shard","browser-journeys"];
   const run=id=>({id,status:"completed",conclusion:failed&&id===1?"failure":"success",event:"pull_request",head_sha:h1,head_repository:{full_name:queueRepo},pull_requests:[{number:7,head:{sha:h1},base:{sha:oldRunBase?h4:base}}]});
@@ -45,6 +45,12 @@ function queueFixture({behind=false,failed=false,changedApproval=false,uncertain
     if(path==="rulesets/28539155")return rulesFixture;
     if(path.startsWith("issues/217/comments?")){
       ledgerReads++;
+      if (native) return [
+        {id:1,user:owner,body:"/merge-queue delegate enable"},
+        {id:2,user:owner,body:"/merge-queue native enable"},
+        ...(nativeRevoked&&ledgerReads>1?[{id:3,user:owner,body:"/merge-queue native disable"}]:[])
+      ];
+      if (secondReady) return [{id:1,user:owner,body:"/merge-queue 6 "+h1+"\n/merge-queue 7 "+h1}];
       if (delegated) return [
         {id:1,user:owner,body:"/merge-queue delegate enable"},
         {id:2,user:owner,body:"/merge-queue ready 7 "+h1},
@@ -52,7 +58,8 @@ function queueFixture({behind=false,failed=false,changedApproval=false,uncertain
       ];
       return [{id:1,user:owner,body:changedApproval&&ledgerReads>1?"/merge-queue cancel 7":"/merge-queue 7 "+h1}];
     }
-    if(path.startsWith("pulls?state=open&"))return closed?[]:[{number:7}];
+    if(path.startsWith("pulls?state=open&"))return closed?[]:secondReady?[{number:6},{number:7}]:[{number:7}];
+    if(path==="pulls/6"&&secondReady)return {...pr,number:6,mergeable:headPending?null:false};
     if(path==="pulls/7") {prReads++;return merged?{...pr,state:"closed",merged:true,merge_commit_sha:h4}:changedBase&&prReads>1?{...pr,base:{...pr.base,sha:h4}}:pr;}
     if(staleBase&&path==="compare/"+base+"..."+pr.base.sha+"?per_page=1")return {behind_by:1,merge_base_commit:{sha:divergedBase?h2:pr.base.sha}};
     if(path==="compare/"+base+"..."+h1+"?per_page=1")return {behind_by:behind?1:0,merge_base_commit:{sha:h2}};
@@ -65,11 +72,14 @@ function queueFixture({behind=false,failed=false,changedApproval=false,uncertain
     if(path.startsWith("actions/workflows/ip-ban-security-checks.yml/"))return {workflow_runs:[run(1)]};
     if(path.startsWith("actions/workflows/browser-e2e.yml/"))return {workflow_runs:[run(2)]};
     if(path.startsWith("actions/runs/")){const required=path.includes("/1/")?names.security:names.browser;return {total_count:required.length,jobs:required.map(name=>({name,status:"completed",conclusion:"success"}))};}
-    if(path==="commits/"+h1+"/status?per_page=100")return {sha:h1,statuses:[{context:"Vercel",state:"success"}]};
-    if(path==="commits/"+h1+"/check-runs?filter=latest&per_page=100")return {total_count:0,check_runs:[]};
+    if(path==="commits/"+h1+"/status?per_page=100"){
+      statusReads++;
+      return {sha:h1,statuses:[{context:"Vercel",state:statusChanged&&statusReads>1?"failure":"success"},...(otherStatusPending?[{context:"external-gate",state:"pending"}]:[])]};
+    }
+    if(path==="commits/"+h1+"/check-runs?filter=latest&per_page=100")return extraFailure?{total_count:1,check_runs:[{status:"completed",conclusion:"failure"}]}:{total_count:0,check_runs:[]};
     throw Error("Unexpected read: "+path);
   };
-  return {api,writes,logs,run:apply=>tick(api,queueRepo,apply,x=>logs.push(x))};
+  return {api,writes,logs,run:(apply,options={})=>tick(api,queueRepo,apply,x=>logs.push(x),options)};
 }
 test("read-only dry run reaches the merge decision without any write",async()=>{const f=queueFixture();eq(await f.run(false),"merge");eq(f.writes,[]);});
 test("ready candidate is merged with exact expected SHA then reconciled",async()=>{const f=queueFixture();eq(await f.run(true),"merged");eq(f.writes,[{path:"pulls/7/merge",options:{method:"PUT",body:{sha:h1,merge_method:"merge"}}}]);});
@@ -158,5 +168,54 @@ test("delegated entry syncs exact expected head; revocation before write stops b
     const blocked=queueFixture({delegated:true,behind,delegateRevoked:true});
     eq(await blocked.run(true),"waiting");
     eq(blocked.writes,[]);
+  }
+});
+
+test("pending or conflicting queue head does not block a later verified merge",async()=>{
+  for(const headPending of [true,false]){
+    const f=queueFixture({secondReady:true,headPending});
+    eq(await f.run(true),"merged");
+    eq(f.writes,[{path:"pulls/7/merge",options:{method:"PUT",body:{sha:h1,merge_method:"merge"}}}]);
+  }
+});
+test("pending candidate defers an unnecessary stale branch refresh",async()=>{
+  const f=queueFixture({behind:true,secondReady:true,headPending:true});
+  eq(await f.run(true),"waiting");
+  eq(f.writes,[]);
+});
+test("late CI or status failure blocks write, external pending status blocks merge",async()=>{
+  for(const options of [{statusChanged:true},{extraFailure:true},{otherStatusPending:true}]) {
+    const f=queueFixture(options);await f.run(true);eq(f.writes,[]);
+  }
+});
+test("stale privileged worker cannot mutate a newer main",async()=>{
+  const f=queueFixture();
+  eq(await f.run(true,{trustedMain:h3}),"waiting");
+  eq(f.writes,[]);
+});
+test("native admission requires active separate grant, owner branch, exact head, and survives cancellation",()=>{
+  const c=(id,body,user=owner)=>({id,body,user});
+  const pr={number:7,user:owner,state:"open",merged:false,draft:false,head:{sha:h1,ref:"auto-merge/docs/readme",repo:{full_name:queueRepo}},base:{sha:h2,ref:"main",repo:{full_name:queueRepo}}};
+  const d=c(1,"/merge-queue delegate enable"), n=c(2,"/merge-queue native enable");
+  eq(nativeRequest(pr,parseLedger([d]),queueRepo),null);
+  eq(nativeRequest(pr,parseLedger([n,d].map((v,i)=>({...v,id:i+1}))),queueRepo),null);
+  const grant=parseLedger([d,n]);
+  eq(nativeRequest(pr,grant,queueRepo),{n:7,sha:h1,ciOnly:false,delegated:true,native:true,grant:1,nativeGrant:2});
+  for(const candidate of [{...pr,draft:true},{...pr,user:{id:999,type:"User"}},{...pr,head:{...pr.head,ref:"fix/readme"}},{...pr,head:{...pr.head,repo:{full_name:"someone/fork"}}}]) eq(nativeRequest(candidate,grant,queueRepo),null);
+  for(const stop of ["/merge-queue cancel 7","/merge-queue native disable","/merge-queue delegate disable","/merge-queue 7 "+h1]) eq(nativeRequest(pr,parseLedger([d,n,c(3,stop)]),queueRepo),null);
+  eq(nativeRequest(pr,parseLedger([d,n,c(3,"/merge-queue cancel 7"),c(4,"/merge-queue native disable"),c(5,"/merge-queue native enable")]),queueRepo),null);
+});
+test("native scope cannot change runtime, tests, security or privileged docs",()=>{
+  ok(nativeScope([["README.md",blob(h1),blob(h2)]]));
+  ok(nativeScope([["docs/FAQ.md",null,blob(h2)]]));
+  for(const p of ["client/src/services/taskLibrary.js","client/tests/taskLibrary.test.mjs","docs/MERGE-QUEUE.md","docs/DEPLOYMENT-RUNBOOK.md",".github/workflows/browser-e2e.yml","ops/merge-queue.mjs"]) ok(!nativeScope([[p,blob(h1),blob(h2)]]),p);
+  ok(!nativeScope([["README.md",blob(h1),null]]));
+  ok(!nativeScope([["README.md",blob(h1),"blob:100755:"+h2]]));
+});
+test("native docs lane discovers, verifies, merges without per-PR comments; revocation fails closed",async()=>{
+  const f=queueFixture({native:true});eq(await f.run(false),"merge");eq(f.writes,[]);
+  const live=queueFixture({native:true});eq(await live.run(true),"merged");eq(live.writes,[{path:"pulls/7/merge",options:{method:"PUT",body:{sha:h1,merge_method:"merge"}}}]);
+  for(const options of [{nativeRevoked:true},{wrongAuthor:true},{nativeWrongScope:true},{failed:true},{statusChanged:true}]) {
+    const f=queueFixture({native:true,...options});await f.run(true);eq(f.writes,[]);
   }
 });
