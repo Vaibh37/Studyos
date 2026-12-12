@@ -3533,7 +3533,7 @@ const FocusHistory = memo(function FocusHistory({
         <WorkspaceEmpty compact icon={<Timer size={24} />} title="No study sessions yet" description="Completed focus sessions will appear here." />
       ) : (
         <div
-          className="v2f-history-list"
+          className={`v2f-history-list${visibleSessions.length > 24 ? " is-long" : ""}`}
           id="v2f-history-list"
         >
 

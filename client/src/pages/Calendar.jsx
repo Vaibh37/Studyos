@@ -116,19 +116,8 @@ const parseDateInput = (
 };
 
 
-const formatSelectedDate = (
-  date
-) => {
-  return date.toLocaleDateString(
-    "en-IN",
-    {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }
-  );
-};
+const calendarDateFormat = { weekday: "long", day: "numeric", month: "long", year: "numeric" };
+const formatSelectedDate = date => date.toLocaleDateString("en-IN", calendarDateFormat);
 
 
 // =========================================================
@@ -337,10 +326,10 @@ function moveCalendarFocus(event) {
 // Form edits do not change the calendar grid. During keyboard navigation or
 // selection, only cells with new focus/selection/data need to render.
 const CalendarDayCell = memo(function CalendarDayCell({
-  date, dayKey, currentMonth, today, selected, focused, dayEvents,
+  date, dayKey, dateLabel, currentMonth, today, selected, focused, dayEvents,
   hasSessions, studySeconds, onFocusDate, onSelectDate,
 }) {
-  const label = formatSelectedDate(date);
+  const label = dateLabel;
   const focusedTime = formatStudyTime(studySeconds);
 
   return (
@@ -386,7 +375,11 @@ const CalendarMonthGrid = memo(function CalendarMonthGrid({
   calendarDays, eventIndex, sessionIndex, todayKey, selectedKey,
   keyboardDate, onFocusDate, onSelectDate,
 }) {
-  const days = calendarDays.map(day => ({ ...day, key: getDateKey(day.date) }));
+  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const days = useMemo(() => {
+    const format = new Intl.DateTimeFormat("en-IN", { ...calendarDateFormat, timeZone }).format;
+    return calendarDays.map(day => ({ ...day, key: getDateKey(day.date), label: format(day.date) }));
+  }, [calendarDays, timeZone]);
   const focusKey = (
     days.find(day => day.key === keyboardDate) ||
     days.find(day => day.key === selectedKey) ||
@@ -396,7 +389,7 @@ const CalendarMonthGrid = memo(function CalendarMonthGrid({
 
   return (
     <div className="v2c-grid">
-      {days.map(({ date, currentMonth, key }, index) => {
+      {days.map(({ date, currentMonth, key, label }, index) => {
         const dayEvents = eventIndex.days.get(key) ?? emptyCalendarDay.events;
         const daySessions = sessionIndex.days.get(key) ?? emptyCalendarDay;
         return (
@@ -404,6 +397,7 @@ const CalendarMonthGrid = memo(function CalendarMonthGrid({
             key={`${key}-${index}`}
             date={date}
             dayKey={key}
+            dateLabel={label}
             currentMonth={currentMonth}
             today={key === todayKey}
             selected={key === selectedKey}
@@ -600,7 +594,7 @@ function Calendar() {
           sessionData,
         ] =
           await Promise.all([
-            getCalendarEvents(isGuest, { cache: true, fresh: manual }),
+            getCalendarEvents(isGuest, { cache: true, fresh: manual, view: "calendar" }),
 
             getCalendarStudySessions(isGuest, { cache: true, fresh: manual }),
           ]);
@@ -1189,7 +1183,7 @@ function Calendar() {
           // Never replace the form with a newer row or retry automatically.
           // Refresh the list separately, so the user can review and reopen it.
           try {
-            const latest = await getCalendarEvents(isGuest, { cache: true, fresh: true });
+            const latest = await getCalendarEvents(isGuest, { cache: true, fresh: true, view: "calendar" });
             setEvents(latest);
           } catch (refreshError) {
             console.error("Could not refresh conflicting event:", refreshError);

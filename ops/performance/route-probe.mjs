@@ -436,6 +436,21 @@ async function profileFocusExpansion(page, session, trial, expectedSessions) {
     domElements: expansion.domElements, scriptMs: elapsed("ScriptDuration"),
     layoutMs: elapsed("LayoutDuration"), taskMs: elapsed("TaskDuration"),
   });
+  if (profile === "mobile") {
+    const actions = history.getByRole("button", { name: "Session actions", exact: true });
+    assert.equal(await actions.count(), expectedSessions);
+    const previous = actions.nth(expectedSessions - 2);
+    const last = actions.last();
+    await previous.focus();
+    assert(await previous.evaluate(element => element === document.activeElement));
+    const started = performance.now();
+    await page.keyboard.press("Tab");
+    const dispatchMs = performance.now() - started;
+    assert(await last.evaluate(element => element === document.activeElement), "Tail action is not keyboard reachable");
+    await page.keyboard.press("Enter");
+    await history.locator(".v2f-history-item").last().getByRole("button", { name: "Delete session", exact: true }).waitFor();
+    emit({event: "focus-tail-tab", trial, profile, dispatchMs: round(dispatchMs)});
+  }
 }
 
 try {

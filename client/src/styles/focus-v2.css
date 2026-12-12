@@ -990,14 +990,23 @@
   border-bottom: 1px solid var(--color-border);
 }
 
-.v2f-clean .v2f-history-item:last-child {
-  border-bottom: 0;
+/* Large expanded histories use one-dimensional layout instead of deferring
+   row contents. Native keyboard navigation can still reach every control. */
+.v2f-clean .v2f-history-list.is-long > .v2f-history-item {
+  display: flex;
+}
+.v2f-clean .v2f-history-list.is-long .v2f-history-icon {
+  flex: 0 0 28px;
+}
+.v2f-clean .v2f-history-list.is-long .v2f-history-copy {
+  flex: 1 1 0;
+}
+.v2f-clean .v2f-history-list.is-long :is(.v2f-history-duration, .v2f-history-menu) {
+  flex: 0 0 auto;
 }
 
-/* Defer static text while keeping session controls available to the dialog. */
-.v2f-clean .v2f-history-item:nth-child(n + 25) > :is(.v2f-history-copy, .v2f-history-duration) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 5rem auto 2.5rem;
+.v2f-clean .v2f-history-item:last-child {
+  border-bottom: 0;
 }
 
 .v2f-clean .v2f-history-icon {
@@ -1227,6 +1236,10 @@
   .v2f-clean .v2f-history-item {
     grid-template-columns: 22px minmax(0, 1fr) auto 36px;
     gap: 7px;
+  }
+
+  .v2f-clean .v2f-history-list.is-long .v2f-history-icon {
+    flex-basis: 22px;
   }
 
   .v2f-clean .v2f-more {

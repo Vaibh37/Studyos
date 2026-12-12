@@ -65,8 +65,9 @@ const taskToCalendarEvent =
 // =========================================================
 
 export const getCalendarEvents =
-  async (isGuest, { cache = false, fresh = false, tasksPromise, eventsPromise } = {}) => {
-    const read = path => cache ? readStudyData(path, { fresh }) : apiRequest(path);
+  async (isGuest, { cache = false, fresh = false, tasksPromise, eventsPromise, view } = {}) => {
+    const readOptions = view ? { fresh, view } : { fresh };
+    const read = path => cache ? readStudyData(path, readOptions) : apiRequest(path);
     const [events, tasks] = await Promise.all([
       eventsPromise || (isGuest ? localDb.getAll("events") : read("/api/events")),
       tasksPromise || (isGuest ? localDb.getAll("tasks") : read("/api/tasks")),
@@ -282,7 +283,7 @@ export const getCalendarStudySessions =
     }
 
     const sessions = await (cache
-      ? readStudyData("/api/study-sessions", { fresh })
+      ? readStudyData("/api/study-sessions", { fresh, view: "calendar" })
       : apiRequest("/api/study-sessions"));
 
     return Array.isArray(
