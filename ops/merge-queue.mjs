@@ -5,16 +5,40 @@ const SHA = /^[a-f0-9]{40}$/;
 
 function parseQueue(comments) {
   const queue = new Map();
+  // Delegation is off until the owner grants it in the coordination ledger.
+  // A revoked grant cannot be reused by a previously queued ready entry.
+  let grant = null;
+  const clearDelegated = () => {
+    for (const [n, request] of queue) if (request.delegated) queue.delete(n);
+  };
   for (const comment of [...comments].sort((a,b) => a.id-b.id)) {
-    if (comment.user?.id !== OWNER || comment.user?.type !== "User") continue;
+    if (comment.user?.id !== OWNER || comment.user?.type !== "User" ||
+        !Number.isSafeInteger(comment.id) || comment.id <= 0) continue;
     for (const line of String(comment.body || "").split(/\r?\n/)) {
+      if (line === "/merge-queue delegate enable") {
+        if (grant === null) grant = comment.id;
+        continue;
+      }
+      if (line === "/merge-queue delegate disable") {
+        grant = null;
+        clearDelegated();
+        continue;
+      }
       const add = line.match(/^\/merge-queue ([1-9]\d{0,8}) ([a-f0-9]{40})( ci-only)?$/);
+      const ready = line.match(/^\/merge-queue ready ([1-9]\d{0,8}) ([a-f0-9]{40})$/);
       const cancel = line.match(/^\/merge-queue cancel ([1-9]\d{0,8})$/);
       if (cancel) queue.delete(Number(cancel[1]));
       if (add) {
         const n = Number(add[1]);
         queue.delete(n);
         queue.set(n, { n, sha: add[2], ciOnly: Boolean(add[3]), approval: comment.id });
+      }
+      if (ready && grant !== null) {
+        const n = Number(ready[1]);
+        // A readiness report must not overwrite a manual owner approval.
+        if (queue.has(n) && !queue.get(n).delegated) continue;
+        queue.delete(n);
+        queue.set(n, { n, sha: ready[2], ciOnly: false, approval: comment.id, delegated: true, grant });
       }
     }
   }
@@ -45,6 +69,24 @@ function safeScope(changes) {
   return changes.length > 0 && changes.length <= 100 && changes.every(([p,a,b]) =>
     !/^(?:\.github\/|\.git(?:\/|$|attributes$|modules$)|AGENTS\.md$|ops\/merge-queue|docs\/MERGE-QUEUE\.md$|client\/vercel\.json$)/.test(p)
     && [a,b].every(x=>x===null || /^blob:100(?:644|755):[a-f0-9]{40}$/.test(x)));
+}
+
+// The standing delegation is intentionally narrower than manual approvals.
+const delegatedRuntime = /^(?:client\/src\/pages\/(?:Notes|Focus|Tasks)\.jsx|client\/src\/styles\/(?:notes-phase2|focus-v2|tasks-v2)\.css|client\/src\/services\/(?:noteLibrary|taskLibrary)\.js)$/;
+const delegatedTests = /^client\/tests\/(?:noteLibrary|taskLibrary|focusHistory)\.test\.mjs$/;
+const delegatedEvidence = /^ops\/(?:e2e\/run|performance\/(?:route-probe|compare-task-render))\.mjs$/;
+function delegatedScope(changes) {
+  if (!safeScope(changes) || changes.length > 12) return false;
+  const hasRuntime = changes.some(([p]) => delegatedRuntime.test(p));
+  return hasRuntime && changes.every(([p,old,next]) =>
+    // Only ordinary non-executable source additions/edits. No file removal,
+    // mode changes, config, new privileged workflows, auth or backend scope.
+    next !== null && /^blob:100644:[a-f0-9]{40}$/.test(next) &&
+    (old === null || /^blob:100644:[a-f0-9]{40}$/.test(old)) &&
+    (delegatedRuntime.test(p) || delegatedTests.test(p) || delegatedEvidence.test(p)));
+}
+function authorizedCandidate(pr, request) {
+  return !request.delegated || (pr.user?.id === OWNER && pr.user?.type === "User");
 }
 
 function canRefresh(changes, mainTree) {
@@ -218,7 +260,7 @@ async function tick(api, repo, apply, log) {
   if (!SHA.test(main)||!verifyRules(rules)) throw Error("Strict main ruleset not verified; no writes");
   for (const request of requests) {
     const pr=await api("pulls/"+request.n);
-    if (!eligible(pr,request.n,repo)) {log("#"+request.n+" not eligible or already closed");continue;}
+    if (!eligible(pr,request.n,repo) || !authorizedCandidate(pr,request)) {log("#"+request.n+" not eligible or already closed");continue;}
     // PR metadata may retain an older base snapshot. The live main ref is
     // authoritative. Accept only a verified ancestor, not a divergent base.
     if (pr.base.sha!==main) {
@@ -231,6 +273,9 @@ async function tick(api, repo, apply, log) {
     if (!pr.mergeable) {log("#"+request.n+" conflict; skipped");continue;}
     const proof=await exactProof(read,main,pr.head.sha,request.sha);
     if (proof.blocked) {log("#"+request.n+" "+proof.blocked);continue;}
+    if (request.delegated && !delegatedScope(proof.changes)) {
+      log("#"+request.n+" outside delegated scope; manual review required");continue;
+    }
     if (request.ciOnly&&!previewExempt(pr,request,proof.changes)) {log("#"+request.n+" preview exemption not permitted");continue;}
     const gate=await checks(api,pr,repo,proof.behind?null:main,proof.behind>0);
     if (gate==="failed") {log("#"+request.n+" failed CI; fix and reapprove or rerun");continue;}
@@ -248,7 +293,7 @@ async function tick(api, repo, apply, log) {
     if (!apply) {log("Dry run: would "+action+" #"+request.n+" at "+pr.head.sha);return action;}
     // Re-read every authority immediately before the only possible write.
     const [fresh,base,latest,latestRules]=await Promise.all([api("pulls/"+request.n),api("git/ref/heads/main"),approvals(api),api("rulesets/28539155")]);
-    if (!eligible(fresh,request.n,repo)||fresh.mergeable!==true||fresh.head.sha!==pr.head.sha||
+    if (!eligible(fresh,request.n,repo)||!authorizedCandidate(fresh,request)||fresh.mergeable!==true||fresh.head.sha!==pr.head.sha||
         (fresh.base.sha!==main&&fresh.base.sha!==pr.base.sha)||
         base.object?.sha!==main||!verifyRules(latestRules)||!latest.some(x=>JSON.stringify(x)===JSON.stringify(request))) {
       log("Candidate, approval or base changed; no write");return "waiting";
@@ -300,7 +345,7 @@ async function mainEntry() {
   await queue(githubApi(repo,token),repo,apply,console.log);
 }
 
-export { parseQueue, treeMap, delta, sameDelta, safeScope, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, tick, queue };
+export { parseQueue, treeMap, delta, sameDelta, safeScope, delegatedScope, authorizedCandidate, canRefresh, previewExempt, previewGate, eligible, verifyRules, selectRun, jobGate, exactProof, approvals, checks, additionalChecks, tick, queue };
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   mainEntry().catch(error => { console.error(error.message); process.exitCode=1; });
 }
