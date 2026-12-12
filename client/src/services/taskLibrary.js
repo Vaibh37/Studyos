@@ -84,7 +84,7 @@ export function getTaskStats(library, todayKey) {
       continue;
     }
     if (entry.dueDateKey === todayKey) dueToday++;
-    if (entry.hasDueDate && entry.dueDateKey < todayKey) overdue++;
+    if (entry.dueDateKey && entry.dueDateKey < todayKey) overdue++;
   }
   return { total: library.total, pending: library.total - completed, completed, dueToday, overdue };
 }
