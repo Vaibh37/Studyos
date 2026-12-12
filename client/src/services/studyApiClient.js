@@ -14,6 +14,7 @@ export class StudyApiError extends Error {
 }
 
 const NOTE_SUMMARY_PATH = "/api/notes?view=summary";
+const calendarLists = new Set(["/api/tasks", "/api/events", "/api/study-sessions"]);
 const safeMethod = method => ["GET", "HEAD", "OPTIONS"].includes(method);
 const uncertainMessage = message => `${message} The change may have been saved; check the latest data before submitting again.`;
 
@@ -206,11 +207,19 @@ export function createStudyApiClient({
     return parsedJson ? reads.ownParsedJson(rows) : rows;
   }
 
-  function readStudyData(path, { fresh = false } = {}) {
+  function readStudyData(path, { fresh = false, view } = {}) {
     if (!studyPaths.has(path)) throw new Error("Unexpected study data path");
     const user = getUser();
     setStudyDataScope(user);
-    if (offline?.enabled(user) && !isOnline()) return offline.read(user,path);
+    const hasOfflineWorkspace = offline?.enabled(user);
+    if (hasOfflineWorkspace && !isOnline()) return offline.read(user,path);
+    if (view === "calendar" && calendarLists.has(path) && !hasOfflineWorkspace) {
+      const calendarPath = path + "?view=calendar";
+      return reads.read(user, calendarPath, async () => {
+        const rows = await requestRead(calendarPath, user);
+        return nativeJson ? reads.ownParsedJson(rows) : rows;
+      }, { fresh, fullPath: path });
+    }
     return reads.read(user, path, async () => {
       const requestedGeneration = generation;
       const rows = await requestRead(path, user);

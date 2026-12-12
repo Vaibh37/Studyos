@@ -76,13 +76,15 @@ router.get(
   "/",
   async (req, res) => {
     try {
-      const events =
-        await Event.find({
-          userId:
-            req.user.uid,
-        }).sort({
-          date: 1,
-        });
+      const query = Event.find({
+        userId: req.user.uid,
+      }).sort({ date: 1 });
+      if (req.query.view === "calendar") {
+        // Calendar's edit form saves against the revision visible at open.
+        query.select("_id title date type __v");
+        res.set("Cache-Control", "no-store");
+      }
+      const events = await query;
 
       res.status(200).json(
         events

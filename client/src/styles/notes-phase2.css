@@ -1213,8 +1213,8 @@
   transition: background 120ms ease;
 }
 
-/* Keep the first screen eager and let longer groups defer offscreen layout. */
-.n3-clean .nr-note-group > .n3-tile:nth-of-type(n + 25) {
+/* Keep small groups eager; only large compact libraries defer offscreen tiles. */
+.n3-clean .nr-note-group[data-defer-layout] > .n3-tile:nth-of-type(n + 25) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 57px;
 }

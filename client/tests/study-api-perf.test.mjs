@@ -32,6 +32,39 @@ test("duplicate study reads share one request, cache results, clone values and i
   assert.equal(f.calls[0].cache,"no-store");
 });
 
+test("Calendar uses separate projections and reuses full snapshots without polluting them", async () => {
+  const f = fixture({ fetcher: url => response([{ shape: url.split(".invalid")[1] }]) });
+  const calendar = { view: "calendar" };
+  const [first, second] = await Promise.all([f.readStudyData(tasks, calendar), f.readStudyData(tasks, calendar)]);
+  assert.deepEqual(first, [{ shape: tasks + "?view=calendar" }]);
+  assert.deepEqual(second, first);
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(await f.readStudyData(tasks), [{ shape: tasks }]);
+  f.invalidateStudyData();
+  const full = f.readStudyData(tasks);
+  assert.deepEqual(await f.readStudyData(tasks, calendar), await full);
+  assert.deepEqual(f.calls.map(call => call.path), [tasks + "?view=calendar", tasks, tasks]);
+  f.changeUser(account("bob"));
+  await f.readStudyData(tasks, calendar);
+  assert.equal(f.calls.at(-1).headers.Authorization, "Bearer bob");
+});
+
+test("Calendar preserves full online and offline snapshots when offline workspace is enabled", async () => {
+  let online = true;
+  const stored = [];
+  const f = fixture({ isOnline: () => online, offline: {
+    enabled: () => true,
+    remember: async (_user, path, rows) => { stored.push(path); return rows; },
+    read: async (_user, path) => [{ path }],
+  } });
+  await f.readStudyData(tasks, { view: "calendar" });
+  assert.deepEqual(stored, [tasks]);
+  assert.equal(f.calls[0].path, tasks);
+  online = false;
+  assert.deepEqual(await f.readStudyData(tasks, { view: "calendar" }), [{ path: tasks }]);
+  assert.equal(f.calls.length, 1);
+});
+
 test("cold and coalesced private reads clone only once per consumer, without sharing nested values", async () => {
   // Use the real Response JSON parser: the cache owns each newly parsed value.
   const payload = [{ _id: "private", content: "Lecture notes", subjectId: { _id: "math", name: "Math" } }];

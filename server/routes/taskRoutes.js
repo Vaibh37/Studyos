@@ -161,17 +161,26 @@ router.get(
         filter.title = { $regex: searchPattern };
       }
 
-      const tasks =
-        await Task.find(
-          filter
-        ).sort({
-          completed: 1,
-          dueDate: 1,
-          createdAt: -1,
-        });
+      const calendarView = req.query.view === "calendar";
+      if (calendarView) {
+        filter.dueDate = { $ne: null };
+        // Only exclude a native true flag here. Mongoose still casts legacy
+        // completion flags and deadlines before the final Calendar filter.
+        filter.$expr = { $ne: ["$completed", true] };
+      }
+      const query = Task.find(filter).sort({
+        completed: 1,
+        dueDate: 1,
+        createdAt: -1,
+      });
+      if (calendarView) {
+        query.select("_id title dueDate dueTime subjectName priority completed");
+        res.set("Cache-Control", "no-store");
+      }
+      const tasks = await query;
 
       res.status(200).json(
-        tasks
+        calendarView ? tasks.filter(task => task.dueDate && !task.completed) : tasks
       );
     } catch (error) {
       logError("GET TASKS ERROR:", error);

@@ -36,7 +36,7 @@ const routes = [
   ["settings", "Settings"]
 ];
 const historyRoute = process.env.STUDYOS_HISTORY_ROUTE || "all";
-assert(historyRoute === "all" || (suite === "history" && ["tasks", "notes"].includes(historyRoute)));
+assert(historyRoute === "all" || (suite === "history" && ["tasks", "notes", "focus", "calendar"].includes(historyRoute)));
 const measuredRoutes = historyRoute !== "all" ? routes.filter(([route]) => route === historyRoute) : suite === "startup"
   ? routes.filter(([route]) => ["dashboard", "subjects", "progress"].includes(route))
   : suite === "history" ? routes.filter(([route]) => ["dashboard","tasks","subjects","notes","progress","settings"].includes(route))
@@ -257,6 +257,16 @@ async function probe(mode, route, heading, trial, state) {
           if(route==="subjects") complete=main.querySelectorAll(".sl-item").length===counts.subjects &&
             visible(main.querySelector(".sl-name-copy strong"));
           if(route==="progress") complete=countMetric(main,"Tasks")===counts.tasks && countMetric(main,"Notes")===counts.notes;
+          if (route === "focus") {
+            const desktopCount = main.querySelector(".v2f-history-count");
+            complete = (visible(desktopCount) && number(desktopCount) === counts.sessions) ||
+              visible(main.querySelector('button[aria-label="Focus history"]:not(:disabled)'));
+          }
+          if (route === "calendar") {
+            const summary = main.querySelector(".v2c-day-summary");
+            complete = visible(main.querySelector(".v2c-grid")) && Boolean(main.querySelector(".v2c-grid .v2c-day-count")) &&
+              Boolean(summary?.textContent.includes("scheduled") && !summary.textContent.includes("—"));
+          }
           if(route==="settings") {
             // Settings readiness is measured separately at the observed
             // heading/no-skeleton boundary; require its API result below.
@@ -363,7 +373,8 @@ async function probe(mode, route, heading, trial, state) {
     if(suite==="history"){
       assert.equal(apiFailed,0,"History API request failed");
       const required={dashboard:["/api/dashboard"],tasks:["/api/tasks","/api/subjects"],notes:["/api/notes","/api/subjects"],
-        subjects:["/api/dashboard/overview"],progress:["/api/dashboard/overview"],settings:["/api/dashboard/counts"]}[route];
+        subjects:["/api/dashboard/overview"],progress:["/api/dashboard/overview"],settings:["/api/dashboard/counts"],
+        focus:["/api/study-sessions","/api/subjects"],calendar:["/api/events","/api/tasks","/api/study-sessions"]}[route];
       assert(required.every(path=>historyReads.some(row=>row.path===path && row.elapsed>=0)),"Missing authoritative history read");
     }
     const data = bundleTimings[0];
@@ -378,7 +389,53 @@ async function probe(mode, route, heading, trial, state) {
       apiResponseBodyBytes: sizes.includes(null) ? null : sizes.reduce((sum,n) => sum+n, 0),
       blockedExternalAttempts: outside, pageErrors
     });
+    if (suite === "history" && route === "focus" && historyCounts.sessions > 3) {
+      await profileFocusExpansion(page, session, trial, historyCounts.sessions);
+    }
   } finally { await context.close(); }
+}
+
+
+async function profileFocusExpansion(page, session, trial, expectedSessions) {
+  if (profile === "mobile") {
+    await page.getByRole("button", { name: "Focus history", exact: true }).click();
+  }
+  const history = page.getByRole("region", { name: "Study history", exact: true });
+  await history.locator(".v2f-history-count").getByText(String(expectedSessions), { exact: true }).waitFor();
+  assert.equal(await history.locator(".v2f-history-item").count(), 3);
+  await page.evaluate(expected => {
+    document.addEventListener("click", event => {
+      if (!event.target.closest?.(".v2f-view-all")) return;
+      const start = performance.now();
+      const measure = () => {
+        const rows = document.querySelectorAll(".v2f-history-item");
+        if (rows.length === expected && rows[0].getClientRects().length) {
+          window.__studyosHistoryExpansion = performance.now() - start;
+        } else {
+          requestAnimationFrame(measure);
+        }
+      };
+      requestAnimationFrame(measure);
+    }, { capture: true, once: true });
+  }, expectedSessions);
+
+  const metrics = async () => Object.fromEntries(
+    (await session.send("Performance.getMetrics")).metrics.map(({ name, value }) => [name, value])
+  );
+  const initial = await metrics();
+  await history.getByRole("button", { name: "View all", exact: true }).click({ timeout: 90_000 });
+  await page.waitForFunction(() => Number.isFinite(window.__studyosHistoryExpansion), null, { timeout: 90_000 });
+  const expansion = await page.evaluate(() => ({
+    readyMs: window.__studyosHistoryExpansion,
+    domElements: document.getElementsByTagName("*").length,
+  }));
+  const expanded = await metrics();
+  const elapsed = key => round((expanded[key] - initial[key]) * 1000);
+  emit({
+    event: "focus-expansion", trial, profile, readyMs: round(expansion.readyMs),
+    domElements: expansion.domElements, scriptMs: elapsed("ScriptDuration"),
+    layoutMs: elapsed("LayoutDuration"), taskMs: elapsed("TaskDuration"),
+  });
 }
 
 try {

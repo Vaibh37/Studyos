@@ -98,13 +98,14 @@ router.get(
   "/",
   async (req, res) => {
     try {
-      const sessions =
-        await StudySession.find({
-          userId:
-            req.user.uid,
-        }).sort({
-          endedAt: -1,
-        });
+      const query = StudySession.find({
+        userId: req.user.uid,
+      }).sort({ endedAt: -1 });
+      if (req.query.view === "calendar") {
+        query.select("_id subjectName startedAt endedAt durationSeconds");
+        res.set("Cache-Control", "no-store");
+      }
+      const sessions = await query;
 
       res.status(200).json(
         sessions

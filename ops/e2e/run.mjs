@@ -727,6 +727,19 @@ async function focusHistoryJourney() {
           return original.call(this, locale, options);
         };
       }
+      const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...originalFormat,
+        get() {
+          const format = originalFormat.get.call(this);
+          const { locale, hour, minute } = this.resolvedOptions();
+          if (locale !== "en-IN" || hour !== "2-digit" || minute !== "2-digit") return format;
+          return (...args) => {
+            window.__focusHistoryDateFormats++;
+            return format(...args);
+          };
+        },
+      });
     });
     await go(page, "/app/focus", "Focus");
     await visible(page.getByText("No study sessions yet", { exact: true }));
@@ -759,9 +772,12 @@ async function focusHistoryJourney() {
     assert.equal(await rows.count(), 3);
     await button(page, "View all").click();
     assert.equal(await rows.count(), 60);
+    assert(await page.evaluate(() => window.__focusHistoryDateFormats) >= 60,
+      "The date-format probe must observe the expanded history");
     const first = rows.first();
     await visible(first.getByText("History 0", { exact: true }));
     assert.match(await first.locator(".v2f-history-copy span").textContent(), /^Today · /);
+    const historyFixture = await context.storageState({ indexedDB: true });
 
     // Move the calendar close to midnight before starting a real guest timer.
     await page.clock.setSystemTime(new Date("2026-11-30T23:59:00Z"));
@@ -797,6 +813,30 @@ async function focusHistoryJourney() {
     assert.equal(await rows.count(), 3);
     await visible(button(page, "Pause"));
     console.log("PASS Focus countdown skips unchanged expanded history, refreshes midnight labels, preserves actions and deletes the correct guest session");
+
+    const mobileHistory = await newPage(true, { storageState: historyFixture, timezoneId: "UTC" });
+    try {
+      const mobilePage = mobileHistory.page;
+      await go(mobilePage, "/app/focus", "Focus");
+      await button(mobilePage, "Focus history").click();
+      const history = mobilePage.getByRole("region", { name: "Study history", exact: true });
+      const mobileRows = history.locator(".v2f-history-item");
+      await button(history, "View all").click();
+      assert.equal(await mobileRows.count(), 60);
+      const secondLastAction = button(mobileRows.nth(58), "Session actions");
+      const lastAction = button(mobileRows.last(), "Session actions");
+      await secondLastAction.focus();
+      await mobilePage.keyboard.press("Tab");
+      assert(await lastAction.evaluate(element => element === document.activeElement));
+      const close = button(mobilePage, "Close Focus panel");
+      await mobilePage.keyboard.press("Tab");
+      assert(await close.evaluate(element => element === document.activeElement));
+      await mobilePage.keyboard.press("Shift+Tab");
+      assert(await lastAction.evaluate(element => element === document.activeElement));
+      await mobilePage.keyboard.press("Enter");
+      await button(mobileRows.last(), "Delete session").click({ trial: true });
+      console.log("PASS mobile Focus keeps distant session actions reachable and clickable by keyboard");
+    } finally { await mobileHistory.context.close(); }
   } finally { await context.close(); }
 }
 
@@ -808,14 +848,28 @@ async function calendarGridJourney() {
       localStorage.setItem("studyos_guest_mode", "true");
       localStorage.setItem("studyos_onboarding_v1:guest", "completed");
       window.__calendarDateFormats = 0;
+      const isCalendarDate = (locale, options) => locale === "en-IN" && options?.weekday === "long" &&
+        options?.month === "long" && options?.year === "numeric" && options?.day === "numeric";
       const original = Date.prototype.toLocaleDateString;
       Date.prototype.toLocaleDateString = function (locale, options) {
-        if (locale === "en-IN" && options?.weekday === "long" &&
-            options?.month === "long" && options?.year === "numeric" && options?.day === "numeric") {
+        if (isCalendarDate(locale, options)) {
           window.__calendarDateFormats++;
         }
         return original.call(this, locale, options);
       };
+      const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...originalFormat,
+        get() {
+          const format = originalFormat.get.call(this);
+          const options = this.resolvedOptions();
+          if (!isCalendarDate(options.locale, options)) return format;
+          return (...args) => {
+            window.__calendarDateFormats++;
+            return format(...args);
+          };
+        },
+      });
     });
     await go(page, "/app/calendar", "Calendar");
     await visible(page.getByText("Nothing scheduled", { exact: true }));
@@ -965,6 +1019,7 @@ async function noteTileJourney() {
     await visible(editor);
     assert.equal(await tiles.count(), 120);
     assert.equal(await title.inputValue(), "Fixture note 000");
+    assert.equal(await page.locator(".nr-note-group[data-defer-layout] .n3-tile-icon").count(), 0);
     await tile("119").scrollIntoViewIfNeeded();
     await visible(tile("119").getByText("Just now", { exact: true }));
     const initial = await page.evaluate(() => ({
@@ -1016,13 +1071,17 @@ async function noteTileJourney() {
     assert.equal(await tiles.count(), 120);
     await search.fill("Fixture note 0");
     assert.equal(await tiles.count(), 99);
+    await search.fill("Fixture note 118");
+    assert.equal(await tiles.count(), 1);
+    assert.equal(await page.locator(".nr-note-group[data-defer-layout]").count(), 0);
+    assert.equal(await tiles.locator(".n3-tile-icon").count(), 1);
     await search.fill("");
     assert.equal(await tiles.count(), 120);
     const offscreen = tile("118");
     await offscreen.press("Enter");
     assert.equal(await title.inputValue(), "Fixture note 118");
     assert.equal(await offscreen.getAttribute("aria-current"), "true");
-    console.log("PASS note cards skip unrelated renders and preserve labels, edits, filtering and keyboard selection");
+    console.log("PASS note cards preserve edits, labels, small-group markup, filtering and offscreen keyboard selection");
   } finally { await context.close(); }
 }
 
@@ -1356,6 +1415,7 @@ async function accountCalendarConflictsJourney({ context, page: first }) {
     await button(first, "Save changes").click();
     const missing = await retry;
     assert.equal(missing.status(), 404);
+    assert.equal(missing.request().postDataJSON().expectedRevision, 1);
     await visible(first.locator(".v2c-message.is-error").getByText(/no longer exists/));
     assert.equal(await title(first).inputValue(), "Draft after cloud deletion");
     await button(first, "Cancel").click();
