@@ -45,11 +45,22 @@ export async function examPlanJourney({newPage, WEB, API, emailForm, credentials
     const binary = "Study: Binary search · 40m";
     await button("Edit " + binary).click();
     await page.locator(".task-edit-field").getByRole("button",{name:/^Due date:/}).click();
+    // The portaled picker stays hidden until its positioning frame completes.
+    // An early role count can therefore move away from the correct month.
+    const picker = page.getByRole("dialog", { name: "Due date", exact: true });
+    await visible(picker);
     const yesterday = new Date(now); yesterday.setDate(yesterday.getDate()-1);
-    const dateLabel = yesterday.toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
-    const yesterdayButton = button(dateLabel);
-    if (!await yesterdayButton.count()) await button("Previous month").click();
+    // Format the same calendar date in Chromium, not Node's potentially
+    // different ICU version or locale data.
+    const dateLabel = await page.evaluate(([year, month, day]) =>
+      new Date(year, month, day).toLocaleDateString("en-IN", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric",
+      }), [yesterday.getFullYear(), yesterday.getMonth(), yesterday.getDate()]);
+    const yesterdayButton = picker.getByRole("button", { name: dateLabel, exact: true });
+    if (!await yesterdayButton.count()) await picker.getByRole("button", { name: "Previous month", exact: true }).click();
+    await visible(yesterdayButton);
     await yesterdayButton.click();
+    await picker.waitFor({ state: "hidden" });
     await button("Save").click();
     await visible(button("Edit " + binary));
     await page.goto(WEB+"/app/subjects",{waitUntil:"domcontentloaded"});
