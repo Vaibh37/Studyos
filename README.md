@@ -4,499 +4,424 @@
 
 **Plan. Focus. Study together.**
 
-An open-source study workspace for organizing your work, building consistent
-study habits, and focusing alongside other learners.
+A free, open-source workspace for the way students actually study.<br>
+Organize your syllabus, protect your focus, review what you've learned, and study alongside others.
 
-Created by [Vaibh37](https://github.com/Vaibh37). The upstream repository was created on September 8, 2026. Find the maintained service at [studyos37.space](https://studyos37.space/) and see our [branding policy](BRANDING.md).
+[**Open StudyOS**](https://studyos37.space/) · [Exam planner](https://studyos37.space/comeback) · [Help](https://studyos37.space/help) · [Changelog](https://studyos37.space/changelog) · [Status](https://studyos37.space/status)
 
-[Open StudyOS](https://studyos37.space) · [Free Exam Planner](https://studyos37.space/comeback) · [Help Center](https://studyos37.space/help) · [Changelog](https://studyos37.space/changelog) · [System Status](https://studyos37.space/status)
-
-[![Latest release](https://img.shields.io/github/v/release/Vaibh37/Studyos?style=flat-square&label=release)](https://github.com/Vaibh37/Studyos/releases)
-[![Security checks](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml/badge.svg?branch=main)](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml)
+[![Release](https://img.shields.io/github/v/release/Vaibh37/Studyos?style=flat-square&label=release)](https://github.com/Vaibh37/Studyos/releases)
+[![Security](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml/badge.svg?branch=main)](https://github.com/Vaibh37/Studyos/actions/workflows/ip-ban-security-checks.yml)
 [![Browser journeys](https://github.com/Vaibh37/Studyos/actions/workflows/browser-e2e.yml/badge.svg?branch=main)](https://github.com/Vaibh37/Studyos/actions/workflows/browser-e2e.yml)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](LICENSE)
+[![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](LICENSE)
 
-![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
-![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-24-339933?style=flat-square&logo=nodedotjs&logoColor=white)
-![Express](https://img.shields.io/badge/Express-5-222222?style=flat-square&logo=express)
-![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white)
-![Firebase](https://img.shields.io/badge/Firebase-FFCA28?style=flat-square&logo=firebase&logoColor=black)
-![Socket.IO](https://img.shields.io/badge/Socket.IO-222222?style=flat-square&logo=socketdotio)
+<br>
+
+<a href="https://studyos37.space/"><img src="docs/screenshots/dashboard.png" alt="StudyOS dashboard with study activity, tasks and progress" width="100%"></a>
+
+<sub>Repository screenshot · <a href="docs/screenshots">Explore the workspace gallery</a> · Interface may differ from the current hosted version.</sub>
 
 </div>
 
----
+StudyOS brings the everyday study loop into one place: decide what to work on,
+focus on it, keep useful notes, revisit what you learned, and see how your
+effort changes over time. Start in guest mode without an account. Sign in when
+you want cloud synchronization or to study with other people.
 
-## Overview
+The hosted workspace is free to use. StudyOS Core is available under the Apache
+2.0 license. This README describes the source on the default branch; features
+may be newer than the [latest tagged release](https://github.com/Vaibh37/Studyos/releases),
+and optional integrations depend on deployment configuration.
 
-StudyOS brings personal productivity, structured study and real-time collaboration
-into one responsive web application. Start without an account using browser-local
-storage for your study data, or sign in to sync your workspace and join other learners.
+[Product](#the-workspace) · [Privacy and offline access](#your-data-your-workspace) ·
+[Architecture](#architecture) · [Engineering](#engineering-and-reliability) ·
+[Develop locally](#local-development) · [Contribute](#contributing)
 
-This README describes the current source on the default branch, which has evolved
-beyond the latest tagged **v4.0.0** release. Study Rooms V6 is a feature milestone,
-not a new version of the entire application.
+## The workspace
 
-- [Workspace](#workspace)
-- [Focus and Zen](#focus-and-zen)
-- [Live Study Rooms](#live-study-rooms)
-- [Study Groups and chat](#study-groups-and-chat)
-- [Architecture](#architecture)
-- [Engineering and reliability](#engineering-and-reliability)
-- [Local development](#local-development)
-- [Operations and documentation](#operations-and-documentation)
-
-## Free Academic Comeback Calculator
-
-[Make a study plan](https://studyos37.space/comeback) without creating an account.
-Enter an exam date, available daily focus hours and remaining topics to build a
-day-by-day schedule with revision time when capacity allows. Plans are calculated
-locally in the browser and can be copied or downloaded. The optional share card
-contains only study days and planned hours, not syllabus content or exam dates.
-This is an equal-topic planning estimate, not a grade prediction.
-
-## Workspace
-
-| Feature | What you can do |
+| Study loop | What StudyOS provides |
 | --- | --- |
-| Dashboard | See daily focus, weekly activity, XP, streaks, pending tasks and upcoming events. |
-| Tasks | Create, prioritize, filter and complete assignments; set subject links and deadlines. |
-| Subjects | Organize tasks and notes by color-coded subject and review subject-level study metrics. |
-| Notes | Write rich-text and Markdown notes, read/search local PDFs, capture passages with page citations, pin, filter and recover drafts. |
-| Calendar | Manage events and task deadlines, and review study sessions by date. |
-| Flashcards | Create private decks, import tab-separated cards and review with scheduled spaced repetition. |
-| Progress | Explore study history, focus duration, completed tasks, daily/weekly activity and subject breakdowns. |
-| Leaderboard | Choose whether to participate in weekly rankings based on eligible study activity. |
-| Settings | Manage appearance, privacy, notifications, backups, study-data reset and account deletion. |
+| **Plan** | Dashboard, subject organization, prioritized tasks, deadlines, calendar, exam plans, and a smart agenda that suggests a study block from your existing tasks. |
+| **Focus** | Custom and preset timers, persistent session state, distraction-free Zen mode, ambient sound, and study history. |
+| **Learn** | Rich-text and Markdown notes, local PDF reading and page citations, draft recovery, and private flashcard decks. |
+| **Review** | Scheduled spaced repetition, four review ratings, note-to-flashcard drafts, and an optional 230-card Japanese starter library. |
+| **Reflect** | Focus history, weekly activity, subject-level progress, study streaks, and a downloadable weekly recap. |
+| **Study together** | Live study rooms, group workspaces, messaging, and optional participation in leaderboards. |
 
-The workspace includes a guided interactive onboarding tour, illustrated appearance
-themes (including Coffee, Cloud, Rain and Stargaze), responsive mobile navigation,
-keyboard-accessible controls and reduced-motion support.
+The agenda and note-to-flashcard builder are deterministic, local features,
+not generative AI. Flashcard suggestions are editable before creation. The
+Japanese starter library is not a complete JLPT syllabus, and the review
+scheduler is not Anki's FSRS algorithm.
 
-[Browse repository screenshots](docs/screenshots) or [explore the live workspace](https://studyos37.space).
+The interface supports mobile navigation, illustrated themes, keyboard
+controls, reduced motion, and guided onboarding.
 
-### Document study
+### Start with an exam plan
 
-Open a PDF from Notes, select passages, and save an ordinary reading note with
-clickable citations. Remember an original PDF on a trusted browser to reopen
-its exact cited pages. [Document study details](docs/DOCUMENT-STUDY.md).
+The [free Academic Comeback Calculator](https://studyos37.space/comeback) takes
+an exam date, available daily study hours, and remaining topics and turns them
+into a day-by-day plan, including revision time when capacity allows.
+Calculation happens in the browser; no account is required. Copy or download
+the result, or save a plan as workspace tasks through the supported flow.
+It estimates a schedule, not grades or exam outcomes.
 
-### Flashcards
+[Exam plans](docs/EXAM-PLANS.md) · [Smart agenda](docs/SMART-AGENDA.md) ·
+[Document study](docs/DOCUMENT-STUDY.md) · [Note recall](docs/NOTE-RECALL.md) ·
+[Weekly recap](docs/WEEKLY-RECAP.md)
 
-- Four review ratings: Again, Hard, Good and Easy.
-- Custom decks, card editing, search, due-card scheduling and review progress.
-- Optional Japanese starter library: 230 original cards across hiragana, katakana,
-  N5 vocabulary, kanji and grammar.
-- Keyboard shortcuts and Japanese pronunciation using installed device voices.
-- Guest IndexedDB support, account-scoped synchronization, backup/restore and
-  revision-aware edits, reviews and deletion.
+### Focus, without the noise
 
-The starter library is not a complete JLPT syllabus. The lightweight scheduler
-is not Anki's FSRS algorithm.
+<p align="center">
+  <a href="docs/screenshots/focus.png"><img src="docs/screenshots/focus.png" alt="StudyOS Focus workspace" width="49%"></a>
+  <a href="docs/screenshots/notes.png"><img src="docs/screenshots/notes.png" alt="StudyOS Notes workspace" width="49%"></a>
+</p>
 
-## Focus and Zen
+Use a timer alone or join a quiet public or member-only study room. Live Study
+Rooms support independent timers, customizable living desks, changing scenery,
+a locally synthesized ambient sound mixer, and optional consent-based
+encouragement. There is no webcam or microphone.
 
-- Preset or custom timer durations in minutes or hours, optional subjects, pause
-  and resume, persistent timer state and session history.
-- Cinematic Zen mode for distraction-free focus, plus a completion receipt after
-  a successful session save.
-- Live browser-tab countdown and recovery of completed sessions after failures.
-- Signed-in server-issued Focus runs provide verified timing and single-use
-  leaderboard credit; guest sessions use local persistence.
-- Study streaks reward eligible study activity; daily visit streaks track check-ins
-  independently. Simply opening the application does not award study XP.
+Study Groups are separate from quiet rooms. Members can exchange messages,
+replies, reactions and attachments, with typing indicators, read receipts,
+invitation controls and membership management. Private room links do not grant
+group membership.
 
-## Live Study Rooms
+[Study Rooms technical guide](docs/STUDY-ROOMS.md) ·
+[Workspace and Focus behavior](docs/WORKSPACE-DAILY-UX.md)
 
-Study Rooms are quiet, synchronous study spaces, separate from group chat.
-There is no webcam or microphone.
-
-**Study Rooms V6** includes:
-
-| Capability | Description |
-| --- | --- |
-| Live discovery | Four public rooms (Quiet Room, Rain Room, Cloud Room and Night Study), aggregate occupancy, plus member-only group rooms. |
-| Persistent presence | Live desk status, independent Focus timers, remembered room selection and a mini dock that persists across workspace navigation. |
-| Shared Zen | Full-screen scenery, live participant desks and uninterrupted ambient audio. |
-| Living Desks | Customize illustrated characters, lamps, activities and accessories; unlock plants with verified study sessions. |
-| Dynamic Environments | Animated rain, mist, stars and snowfall; automatic day/night scenery based on the device clock. |
-| Sound mixer | Blend four locally synthesized ambient sounds with separate volume levels and a master control. No autoplay. |
-| Quiet encouragement | Optional consent-based reactions, milestones and subject sharing. |
-| Invitations | Share room links with explicit join confirmation; private-room links never grant group membership. |
-
-[Study Rooms technical documentation](docs/STUDY-ROOMS.md)
-
-## Study Groups and chat
-
-- Create public or private groups, join by invitation code or link, manage
-  membership and view group activity and leaderboards.
-- Real-time messaging with replies, reactions, typing indicators, read receipts,
-  deletion controls and attachment sharing.
-- Authorized direct uploads to Cloudflare R2 with signed URLs, metadata verification
-  and access checks before downloads.
-- Immediate live access revocation when membership ends, with authorization
-  rechecks around asynchronous reads and attachment operations.
-
-## Guest and account modes
+## Your data, your workspace
 
 | | Guest | Signed in |
 | --- | --- | --- |
-| Core private workspace | IndexedDB on the current browser | Owner-scoped MongoDB records |
-| Authentication | Not required | Firebase (Google or email/password) |
-| Collaboration | Not available | Groups, chat and live rooms |
-| Progress | Local study history | Account-based history and optional rankings |
-| Data control | Local export/import, reset and guest-to-account migration | Export/import, confirmed study-data reset and account deletion |
+| Start studying | No sign-in required | Firebase Auth (Google or email/password) |
+| Personal data | Browser-local IndexedDB | Owner-scoped MongoDB records |
+| Offline access | Local workspace; optional app-shell download | Opt-in downloaded workspace and offline note editing |
+| Collaboration | Not available | Groups, chat and live study rooms |
+| Progress | Local history | Account history and optional rankings |
+| Data controls | Export/import, reset, guest-to-account migration | Export/import, confirmed study-data reset, account deletion |
 
-Atomic guest task writes and Focus completion protect against cross-tab races;
-notes, calendar events, subjects and flashcard decks also have stale-edit safeguards. Account migration is tied to
-the approving identity. Private study data is not intended for public display,
-and analytics are opt-in.
+Guest-to-account migration requires the approving identity. Analytics and
+leaderboard participation are opt-in.
 
-The Android internal preview has server-side native App Check support for HTTP,
-Socket.IO and group actions. The native app source and a public Android
-distribution are not part of this repository.
+Signed-in offline access downloads private workspace snapshots only when
+explicitly enabled. Notes can be created or edited offline, with pending
+changes synchronized after reconnection. Revision conflicts can be resolved
+by keeping a separate copy or accepting the cloud version. Other downloaded
+lists are read-only while offline. The service worker caches public application
+assets, not private API responses; private snapshots use account-scoped
+IndexedDB.
+
+Use offline access on a trusted device: local records are not independently
+encrypted, may remain accessible while disconnected, and can be evicted by the
+browser. Offline copies and JSON exports are not infrastructure backups.
+
+[Offline workspace details](docs/OFFLINE-WORKSPACE.md) ·
+[Privacy and recovery](docs/PRIVACY-AND-RECOVERY-REVIEW.md)
 
 ## Architecture
 
+StudyOS is a modular web application with a single Express/Socket.IO backend.
+Local-first guest behavior, account persistence, real-time collaboration and
+optional authenticated MCP access have distinct data and authorization
+boundaries.
+
 ```mermaid
-flowchart LR
-    U[Web browser] --> WEB[React 19 / Vite 8]
-    WEB --> LOCAL[(IndexedDB / local preferences)]
-    WEB --> AUTH[Firebase Authentication]
-    WEB -->|REST + ID token / App Check| API[Express API / Node 24]
-    WEB <-->|Socket.IO| RT[Realtime server]
-    API --> ADMIN[Firebase Admin]
+flowchart TD
+    USER["Student / browser"] --> WEB["React 19 · Vite 8"]
+    WEB --> LOCAL["IndexedDB · local workspace"]
+    WEB --> SW["Service worker · public assets"]
+    WEB --> FIREBASE["Firebase Authentication"]
+    WEB -->|"REST · identity token · App Check"| API["Express 5 · Node.js 24"]
+    WEB <-->|"Socket.IO"| RT["Real-time rooms and chat"]
+    API --> ADMIN["Firebase Admin"]
     RT --> ADMIN
-    API --> CORE[(MongoDB core)]
-    API --> SOCIAL[(MongoDB social)]
+    API --> CORE[("MongoDB · core")]
+    API --> SOCIAL[("MongoDB · social")]
     RT --> SOCIAL
-    API -->|Signed URLs| R2[(Cloudflare R2)]
-    WEB <-->|Authorized object transfer| R2
+    API -->|"Signed object URLs"| R2[("Cloudflare R2")]
+    WEB <-->|"Authorized transfer"| R2
+    AGENT["Authorized MCP client"] -->|"OAuth access token"| MCP["Optional account MCP runtime"]
+    AGENT --> AUTH0["Auth0 · OAuth issuer"]
+    MCP --> ADMIN
+    MCP -->|"Scoped domain handlers"| API
+    MCP -->|"Grants and transactional receipts"| CORE
     subgraph Vercel
         WEB
     end
     subgraph Render
         API
         RT
+        MCP
     end
 ```
 
-| Layer | Technology |
+| Layer | Stack |
 | --- | --- |
-| Frontend | React 19, Vite 8, React Router, JavaScript/JSX, CSS, Phosphor icons, Geist fonts, TipTap |
-| Local data and audio | IndexedDB, browser storage, SVG, Web Audio |
-| API | Node.js 24.x, Express 5, Mongoose |
-| Authentication and abuse protection | Firebase Auth/Admin, optional configured Firebase App Check and Cloudflare Turnstile, IP/account/socket rate limits |
-| Realtime | Socket.IO |
-| Persistence | MongoDB Atlas (separate core and social databases) |
-| Attachments | Cloudflare R2 via S3-compatible SDK and presigned URLs |
-| Delivery | Vercel frontend, Render backend, GitHub Actions |
+| Web | React 19, Vite 8, React Router, JavaScript/JSX, CSS, TipTap |
+| Browser | IndexedDB, Service Worker, Web Locks, Canvas, Web Audio |
+| Server | Node.js 24, Express 5, Mongoose, Socket.IO |
+| Identity and protection | Firebase Auth/Admin, configurable App Check and Cloudflare Turnstile, IP/account/socket rate limits |
+| Storage | MongoDB Atlas core/social databases; Cloudflare R2 with S3-compatible signed URLs |
+| Optional agent integration | Official MCP SDK, Auth0 OAuth, scoped account links and MongoDB transactions |
+| Delivery | Vercel, Render, GitHub Actions |
 
-StudyOS currently uses a single backend instance with process-local Study Room
-presence. Multi-instance operation would require shared presence state and a
-compatible Socket.IO adapter. See the [Study Rooms documentation](docs/STUDY-ROOMS.md)
-for boundaries.
+The current single-instance backend keeps Study Room presence in process
+memory. Scaling beyond one instance requires shared presence state, a compatible
+Socket.IO adapter, and measured capacity planning. Separate databases do not
+imply separate microservices.
 
-### Repository structure
+### Agent access through MCP
+
+The repository includes an optional authenticated Model Context Protocol
+(MCP) runtime for supported account operations. This is an integration
+boundary, not an AI model or autonomous access to the entire application.
+
+- Auth0 token verification, exact issuer/audience/client binding, explicit
+  account linking, Firebase identity revalidation and per-tool scopes.
+- A restricted rollout supports workspace reads, task creation and revision-aware
+  edits, and additional workspace operations for a specifically authorized owner.
+- Transactional mutations and retry receipts, with per-operation approval or
+  explicitly granted standing owner access depending on the configured mode.
+- Disconnect and revocation checks; no arbitrary database queries, private group
+  chat, account deletion, administrative actions or fabricated focus activity
+  through the tool catalog.
+
+Account transport and discovery are feature-gated; source availability does
+not establish which scopes or accounts are enabled on the hosted service.
+The public planning connector is separate from the authenticated account runtime.
+
+[Account MCP architecture, rollout and limitations](docs/STUDYOS-ACCOUNT-MCP.md)
+
+### Repository map
 
 ```text
 Studyos/
-├── client/                 React workspace and public site
-│   ├── src/                Pages, components, hooks, services and styles
-│   ├── scripts/            Asset synchronization and bundle budgets
-│   └── tests/              Frontend regression tests
-├── server/                 Express API and Socket.IO
-│   ├── config/             Database and service configuration
-│   ├── middleware/         Auth, request safety and abuse protection
-│   ├── models/             Core and social data models
-│   ├── routes/             REST endpoints
-│   ├── services/           Application services
-│   ├── socket/             Realtime events and room authorization
-│   └── tests/              Backend and integration tests
-├── ops/                    Isolated E2E, benchmarks, monitoring and recovery
-├── docs/                   Technical documentation and operational runbooks
-├── .github/                GitHub Actions workflows and Dependabot
-├── LICENSE
-└── README.md
+├── client/              React application
+│   ├── src/             Pages, components, hooks, state and services
+│   ├── scripts/         Assets and build budgets
+│   └── tests/           Frontend regressions
+├── server/              Express and Socket.IO
+│   ├── config/          Service and database configuration
+│   ├── middleware/      Authentication and request protection
+│   ├── models/          Core and social data models
+│   ├── routes/          REST resources and domain handlers
+│   ├── mcp/             Optional account integration
+│   ├── socket/          Real-time events and authorization
+│   ├── services/        Application and storage services
+│   └── tests/           Unit and integration tests
+├── ops/                 Local setup, browser fixtures, benchmarks and operations
+├── docs/                Technical guides, evidence and runbooks
+└── .github/             CI workflows and dependency maintenance
 ```
 
 ## Engineering and reliability
 
+### Measure first, optimize second
+
+The repository includes reproducible browser and database profiling,
+counterbalanced base/candidate comparisons, and an isolated API workload.
+Changes use actual application paths and synthetic accounts rather than
+production data.
+
+| Controlled comparison | Before | After | Evidence |
+| --- | ---: | ---: | --- |
+| Mobile Tasks readiness · 10,000 tasks | 13,464 ms | **1,320 ms** (90.2% lower) | [#291](https://github.com/Vaibh37/Studyos/actions/runs/48615917437) |
+| Desktop Tasks readiness · 10,000 tasks | 5,766 ms | **965 ms** | [#291](https://github.com/Vaibh37/Studyos/pull/291) |
+| Mobile Notes readiness · 1,000 notes | 1,611 ms | **975 ms** | [#292](https://github.com/Vaibh37/Studyos/actions/runs/48953152469) |
+| Mobile Notes layout · 1,000 notes | 405 ms | **61 ms** | [#292](https://github.com/Vaibh37/Studyos/pull/292) |
+| Dashboard startup JS/CSS, gzip-equivalent | 261.5 kB | **191.2 kB** | [#67](https://github.com/Vaibh37/Studyos/pull/67) |
+
+The Tasks improvement bounds initial rendering to 100 rows per deadline
+group while retaining full-library search and explicit controls to reveal
+remaining rows. It does **not** reduce task API transfer size, and readiness
+does not mean every task is mounted. The Notes change defers offscreen layout
+without removing note tiles.
+
+A separate isolated API benchmark completed **1,200/1,200** mixed operations;
+at 20 concurrent synthetic journeys it measured **387.82 successful requests/s**
+and **68.80 ms p95**. These historical measurements use disposable services,
+emulated authentication and local network conditions. They are not current
+production-user telemetry, a capacity guarantee, or an uptime SLA.
+
+[History benchmark results](docs/HISTORY-PERFORMANCE.md) ·
+[Task experiment](docs/TASK-RENDER-PERFORMANCE.md) ·
+[Database read profile](docs/DATABASE-READ-PROFILE.md) ·
+[API capacity methodology](docs/CAPACITY-BENCHMARK.md) ·
+[Performance notes](docs/PERFORMANCE.md)
+
 ### Security and data integrity
 
-- Firebase identity and revocation checks, owner-scoped records, request validation,
-  rate limiting, persistent IP bans and privacy-safe error responses.
-- Configurable web App Check and Turnstile defenses, plus enrolled Android
-  attestation. These complement authentication; they do not replace authorization.
-- Verified Focus run receipts, task XP integrity checks and account-scoped
-  flashcard revisions.
-- Conflict-aware note and calendar writes, safe guest migrations, atomic local
-  Focus completions and recovery from interrupted saves.
-- Group membership checks, signed attachment authorization and orphan-cleanup
-  safeguards; live sockets lose access when authorization is revoked.
-- Private study-data reset requires explicit confirmation and uses scoped deletion
-  operations. It is not a multi-collection atomic transaction.
+- Firebase token and revocation checks, owner-scoped queries, request
+  validation, configurable attestation and challenge verification, persistent
+  IP bans, and independent socket event controls.
+- Revision-aware updates and conflict handling, cross-tab atomic guest writes,
+  and stable session identifiers to prevent repeated completion credit.
+- Server-issued verified Focus runs; visiting the application alone does not
+  award study XP.
+- Membership rechecks around asynchronous attachment operations, expiring
+  signed object URLs, and live access revocation.
+- Scoped, confirmed account and study-data deletion paths. Study-data reset
+  is not a multi-collection atomic transaction.
 
-See [security review](docs/FINAL-DEFENSE-REVIEW.md),
-[bot protection](docs/BOT-PROTECTION.md) and
-[privacy and recovery](docs/PRIVACY-AND-RECOVERY-REVIEW.md).
+[Security review](docs/FINAL-DEFENSE-REVIEW.md) ·
+[Bot protection](docs/BOT-PROTECTION.md) · [IP bans](docs/IP-BANS.md) ·
+[Attachment lifecycle](docs/R2-ORPHAN-CLEANUP.md)
 
-### Performance
+### Release discipline
 
-StudyOS uses route-level code splitting, bounded list reads, cached dashboard
-data, indexed MongoDB queries, compact flashcard summaries, optimized chat
-history, lazy attachment previews and memoized workspace components. Timer and
-ambient effects avoid unnecessary background work. Bundle budgets are checked
-in CI.
-
-A controlled local mobile Chromium comparison measured a reduction from
-261.5 kB to 191.2 kB in gzip-equivalent JS/CSS loaded during dashboard startup
-([PR #67](https://github.com/Vaibh37/Studyos/pull/67)). These are local build
-measurements, not live-user performance metrics.
-
-An isolated API benchmark completed 1,200/1,200 mixed operations successfully.
-At 20 concurrent synthetic journeys, it measured approximately 388 successful
-requests/second and 69 ms p95 latency. This used disposable local services and
-emulated authentication, not production traffic or a production capacity guarantee.
-
-[Performance notes](docs/PERFORMANCE.md) · [Capacity benchmark and reproduction](docs/CAPACITY-BENCHMARK.md)
-
-### CI/CD and operational readiness
-
-| Area | Implementation |
+| Area | Practice |
 | --- | --- |
-| Required checks | Security checks and browser journeys run on every PR; protected main requires passing gates. |
-| Browser regression | Parallel guest/adversarial and authenticated Playwright Chromium suites using disposable MongoDB, Firebase Auth Emulator and loopback object storage. |
-| Security verification | Locked dependency audits, tracked-secret detection, unit and integration tests, isolated MongoDB backup/restore drills. |
-| Deployment | Vercel PR previews and main builds; Render deploys applicable changes after CI checks pass. Node 24 and `npm ci` keep installs aligned. |
-| Monitoring | Hourly public read-only production checks, a staggered recovery schedule and privacy-safe aggregate backend metrics. |
-| Maintenance | Bounded weekly Dependabot proposals, rollback and disaster recovery runbooks, a graceful backend shutdown path. |
+| Required CI | Security checks and the aggregate browser-journeys gate on every PR, including documentation changes. |
+| End-to-end testing | Six isolated Playwright Chromium shards: guest UI/chaos, guest study, documents/offline, authenticated private, Focus and social. |
+| Test infrastructure | Disposable MongoDB, Firebase Auth emulator, loopback object storage, dependency audits, secret checks and bundle budgets. |
+| Merge orchestration | Opt-in event-driven queue checks exact revisions, approval scope, conflicts, current-base validation and required CI before merging. |
+| Deployment | Vercel frontend previews/builds and CI-aligned Render backend deployment; explicit CI-only exceptions for suitable changes. |
+| Operations | Scheduled read-only production probes, recovery scheduling, privacy-safe metrics, and rollback/recovery procedures. |
 
-Production probes are separate from deployment gates. GitHub schedule delivery
-is best effort, and isolated backup drills do not verify real provider backup
-availability, recovery objectives or uptime guarantees.
+Isolated backup/restore drills verify synthetic MongoDB data and indexes, not
+production backup availability or disaster-recovery objectives. Monitoring is
+best effort and does not establish all authenticated features are healthy.
 
-[GitHub Actions](https://github.com/Vaibh37/Studyos/actions) · [Production status](https://studyos37.space/status)
+[GitHub Actions](https://github.com/Vaibh37/Studyos/actions) ·
+[Browser testing](docs/BROWSER-E2E.md) · [Merge queue](docs/MERGE-QUEUE.md) ·
+[Production status](https://studyos37.space/status)
 
----
+## Local development
 
-## Local Development
+### 1. Prepare a checkout
 
-See [reproducible local development](docs/LOCAL-DEVELOPMENT.md) for the safe setup command, environment templates, and isolated service configuration.
+Install Git, Node.js 24.x and npm.
 
-### Prerequisites
-
-- Node.js 24.x
-- npm
-- Git
-- MongoDB configuration
-- Firebase configuration
-- Cloudflare R2 configuration for attachments
-
-### Clone Repository
-
-```bash
+```sh
 git clone https://github.com/Vaibh37/Studyos.git
 cd Studyos
+node ops/setup-local.mjs --install
 ```
 
-### Install Dependencies
+The setup script installs committed lockfiles using `npm ci` and creates missing
+local environment files from the tracked templates. It does not overwrite
+existing files, provision services or start the application.
 
-Frontend:
+### 2. Configure isolated services
 
-```bash
-cd client
-npm ci
+Use dedicated non-production MongoDB core and social databases, a separate
+Firebase development project, and a development R2 bucket. Fill in the
+[client environment template](client/.env.example) and
+[server environment template](server/.env.example) in the generated `.env`
+files. Never put service credentials in client-visible `VITE_` variables or
+commit secret-bearing environment files.
+
+```sh
+node ops/check-local-config.mjs
 ```
 
-Backend:
+Follow [local development](docs/LOCAL-DEVELOPMENT.md) for the exact provider
+configuration, prerequisites and local isolation guidance.
 
-```bash
-cd ../server
-npm ci
+### 3. Start the application
+
+Run these commands in separate terminals at the repository root:
+
+```sh
+npm run dev --prefix server
+npm run dev --prefix client
 ```
 
-On Windows PowerShell, use `npm.cmd`
-if execution policies block `npm.ps1`.
+Frontend: [localhost:5173](http://localhost:5173) ·
+API: [localhost:5000](http://localhost:5000)
 
-### Frontend Environment
+### 4. Verify changes
 
-Create `client/.env`.
-
-```env
-VITE_API_URL=http://localhost:5000
-
-VITE_FIREBASE_API_KEY=your_api_key
-VITE_FIREBASE_AUTH_DOMAIN=your_auth_domain
-VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_storage_bucket
-VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-VITE_FIREBASE_APP_ID=your_app_id
-```
-
-### Backend Environment
-
-Create `server/.env`.
-
-```env
-PORT=5000
-
-MONGO_URI=your_mongodb_uri
-MONGO_SOCIAL_URI=your_social_mongodb_uri
-
-FRONTEND_URL=http://localhost:5173
-
-FIREBASE_PROJECT_ID=your_project_id
-FIREBASE_CLIENT_EMAIL=your_service_account_email
-FIREBASE_PRIVATE_KEY="your_private_key"
-
-R2_REGION=auto
-R2_ENDPOINT=your_r2_endpoint
-R2_ACCESS_KEY_ID=your_r2_access_key
-R2_SECRET_ACCESS_KEY=your_r2_secret_key
-R2_BUCKET_NAME=your_bucket_name
-```
-
-Use separate development services and credentials; never reuse production settings.
-Never commit environment files containing credentials.
-
-### Start Backend
-
-```bash
-cd server
-npm run dev
-```
-
-Default local API:
-
-```text
-http://localhost:5000
-```
-
-### Start Frontend
-
-Open another terminal:
-
-```bash
-cd client
-npm run dev
-```
-
-Default frontend:
-
-```text
-http://localhost:5173
-```
-
-### Production Build
-
-```bash
-cd client
-npm run build
-```
-
-The production frontend is generated in `client/dist`.
-
----
-
-## API
-
-The Express backend provides REST resources under `/api`, including:
-
-| Resources | Purpose |
-| --- | --- |
-| `/api/auth`, `/api/account` | Account, streak and data management |
-| `/api/dashboard`, `/api/tasks`, `/api/subjects`, `/api/notes`, `/api/events` | Personal workspace |
-| `/api/flashcards`, `/api/study-sessions`, `/api/leaderboard` | Review, Focus and study progress |
-| `/api/groups` | Membership, messaging history and authorized attachments |
-| `/api/health`, `/api/status`, `/api/uptime` | Public service health and readiness |
-
-Authenticated requests require Firebase identity verification. Realtime chat
-and presence use Socket.IO, with independent event and authorization checks.
-
-## Testing
-
-After installing both sets of locked dependencies:
-
-```bash
+```sh
 node --test client/tests/*.test.mjs
 npm run lint --prefix client
 npm run build:budget --prefix client
 ```
 
-Run the backend integration and full browser journeys on disposable local
-services only; follow [Browser E2E](docs/BROWSER-E2E.md) and the
-[security workflow](.github/workflows/ip-ban-security-checks.yml) for the exact
-commands and test infrastructure. Never point integration tests or
-backup/restore drills at production databases.
+Use the [security CI workflow](.github/workflows/ip-ban-security-checks.yml)
+and [browser E2E guide](docs/BROWSER-E2E.md) for the backend integration suites,
+emulator setup and isolated browser tests. Never point these tests, benchmarks,
+or backup/restore drills at production services. The frontend production build
+is generated under `client/dist` by `npm run build --prefix client`.
 
-## Operations and documentation
+## API and documentation
 
-| Guide | Description |
+The REST API serves workspace resources under `/api`, with Firebase
+authentication for private operations. Socket.IO handles live collaboration
+with independent authorization checks.
+
+| Resources | Purpose |
 | --- | --- |
-| [Study Rooms](docs/STUDY-ROOMS.md) | Presence, timers, desk personalization and ambient environments |
-| [Browser E2E](docs/BROWSER-E2E.md) | Isolated end-to-end verification |
-| [Edge cases and chaos](docs/EDGE-CASE-CHAOS.md) | Failure injection and recovery journeys |
-| [Performance](docs/PERFORMANCE.md) | Build, request and startup optimizations |
-| [Capacity benchmark](docs/CAPACITY-BENCHMARK.md) | Reproducible, synthetic API load measurement |
-| [Bot protection](docs/BOT-PROTECTION.md) · [IP bans](docs/IP-BANS.md) | Abuse prevention configuration |
-| [R2 orphan cleanup](docs/R2-ORPHAN-CLEANUP.md) | Attachment lifecycle and cleanup |
-| [Live session index](docs/LIVE-SESSION-INDEX.md) | Uniqueness and safe legacy index conversion |
-| [Production monitoring](docs/PRODUCTION-MONITORING.md) | Public smoke probes, recovery scheduling and metrics |
-| [Deployment and rollback](docs/DEPLOYMENT-RUNBOOK.md) | CI-aligned Vercel and Render deployment guidance |
-| [Disaster recovery](docs/DISASTER-RECOVERY-RUNBOOK.md) | Isolated restoration and provider recovery procedures |
-| [Dependency maintenance](docs/DEPENDENCY-MAINTENANCE.md) | Safe, reviewed update workflow |
+| `/api/auth`, `/api/account` | Account, streak and data management |
+| `/api/dashboard`, `/api/tasks`, `/api/subjects`, `/api/notes`, `/api/events` | Private workspace |
+| `/api/flashcards`, `/api/study-sessions`, `/api/leaderboard` | Review, Focus and progress |
+| `/api/groups` | Membership, messaging history and attachment access |
+| `/api/health`, `/api/status`, `/api/uptime` | Service health and readiness |
+| `/mcp/account` | Optional authenticated MCP transport, when configured |
 
-## Roadmap
+### Maintainer resources
 
-- Keep expanding security, concurrency, accessibility and failure-recovery tests.
-- Continue improving mobile ergonomics and validating on real devices.
-- Measure performance under larger representative workloads before scaling infrastructure.
-- Maintain deployment, recovery and contributor documentation.
-- Refresh product screenshots as the interface evolves.
+| Guide | Start here when you need to… |
+| --- | --- |
+| [Maintainer handoff](docs/MAINTAINER-HANDOFF.md) | Recover the project and operate it independently of any particular assistant or machine. |
+| [Deployment and rollback](docs/DEPLOYMENT-RUNBOOK.md) | Release safely, investigate a failure or roll back application code. |
+| [Production monitoring](docs/PRODUCTION-MONITORING.md) | Understand health checks, incident triage and recovery schedules. |
+| [Disaster recovery](docs/DISASTER-RECOVERY-RUNBOOK.md) | Plan isolated restore verification and reconcile authorization. |
+| [Edge cases and chaos](docs/EDGE-CASE-CHAOS.md) | Exercise recovery and failure scenarios. |
+| [Dependency maintenance](docs/DEPENDENCY-MAINTENANCE.md) | Review and validate locked dependency upgrades. |
+| [Live session index](docs/LIVE-SESSION-INDEX.md) | Understand uniqueness and safe index conversion. |
 
-Optional commercial services or premium features may be developed separately;
-they are not a promise of currently available functionality.
+[Browse all technical documentation](docs/)
+
+## What's next
+
+Development prioritizes reliable everyday study, mobile responsiveness,
+accessibility, data integrity and maintainability. Current engineering work
+includes reducing full-history transfer and expanded-rendering costs,
+strengthening failure-recovery coverage and measuring behavior before scaling
+infrastructure.
+
+An Android internal preview has server-side native App Check support; native
+app source and public Android distribution are not part of this repository.
 
 ## Contributing
 
-Issues and focused pull requests are welcome. Students and contributors can help by sharing reproducible feedback, suggesting improvements, reviewing accessibility and mobile behavior, or improving documentation. Keep contributions constructive and use a distinct identity for independent deployments; see [the branding policy](BRANDING.md).
+StudyOS welcomes reproducible bug reports, accessibility feedback, and focused
+contributions. Start with [open issues](https://github.com/Vaibh37/Studyos/issues)
+and [AGENTS.md](AGENTS.md), which applies to human and AI-assisted contributors
+alike.
 
-1. Describe the problem, expected behavior and intended scope.
-2. Create a branch from the current `main`; avoid unrelated changes.
-3. Use separate development services and never commit credentials or private user data.
-4. Add regression coverage for behavior changes and run relevant local tests.
-5. Review CI checks and the Vercel preview before merging.
+1. Describe the problem, expected behavior and scope.
+2. Branch from current main; avoid overlapping or unrelated changes.
+3. Preserve ownership, privacy and data integrity. Use isolated services.
+4. Add relevant regression coverage and review the actual diff.
+5. Pass the current required checks and verify the preview where applicable.
 
-[Open issues](https://github.com/Vaibh37/Studyos/issues) · [Pull requests](https://github.com/Vaibh37/Studyos/pulls) · [Releases](https://github.com/Vaibh37/Studyos/releases)
+The project must remain understandable and operable without its original
+development tools or conversation history. See the [maintainer handoff](docs/MAINTAINER-HANDOFF.md).
 
-## License
+## License and identity
 
-Copyright 2026 Vaibh37.
+Copyright 2026 Vaibh37 and the respective contributors.
 
-StudyOS Core is distributed under the [Apache License 2.0](LICENSE). It permits
-personal and commercial use, modification and redistribution subject to its
-conditions, including required license and attribution notices. See [NOTICE](NOTICE).
-
+StudyOS Core is licensed under the [Apache License 2.0](LICENSE). Use,
+modification, redistribution and commercial use are permitted subject to
+the license terms and applicable notice requirements; see [NOTICE](NOTICE).
 Third-party libraries and assets remain subject to their respective licenses.
-Section 6 of the Apache License does not grant permission to use the licensor's
-product names or trademarks beyond its stated attribution exception. See the
-[StudyOS branding policy](BRANDING.md) for guidance on accurate attribution and
-distinguishing independent deployments. This policy does not change the software
-license or claim registered trademark status. Future separately developed proprietary modules or commercial services
-may use other terms; code already released under Apache 2.0 remains subject to
-that license.
+
+Project branding is separate from the software license. The
+[branding policy](BRANDING.md) explains attribution and how to distinguish
+independent deployments without changing Apache 2.0 permissions or claiming
+registered trademark status. The canonical repository was created on
+September 8, 2026. Future separately developed services or modules may use
+other terms; already released Apache-licensed code remains subject to that license.
 
 ---
 
 <div align="center">
 
-**Built by [Vaibh37](https://github.com/Vaibh37).**
+[**Start studying**](https://studyos37.space/) · [Source](https://github.com/Vaibh37/Studyos) · [Contact](https://studyos37.space/contact)
 
-[StudyOS](https://studyos37.space) · [Source](https://github.com/Vaibh37/Studyos)
-
-If StudyOS helps you learn, consider starring the repository.
+Maintained by <a href="https://github.com/Vaibh37">Vaibh37</a> and contributors.
 
 **Plan. Focus. Study together.**
 
