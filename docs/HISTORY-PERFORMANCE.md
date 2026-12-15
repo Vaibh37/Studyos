@@ -67,3 +67,75 @@ which operations warrant an optimization; later candidates need paired
 measurements on the same fixture/hardware and all existing release checks.
 A failed route or timeout is a finding, not permission to omit it from the
 baseline. No runtime change or speedup is claimed.
+
+## Merged large-history improvements (December 2026)
+
+Use these recorded comparisons when selecting the next performance workstream.
+The numbers are median milliseconds from separate paired, isolated runs, not a
+single cross-route benchmark or production telemetry. All rows below refer to
+historical measured candidates; a later merge or subsequent change does not
+establish that the exact same timings still hold.
+
+| Operation and synthetic fixture | Base (ms) | Candidate (ms) | Evidence |
+| --- | ---: | ---: | --- |
+| Tasks readiness, mobile, 10,000 tasks | 13,464.00 | 1,320.20 | [#291 paired run](https://github.com/Vaibh37/Studyos/actions/runs/48615917437) |
+| Tasks readiness, desktop, 10,000 tasks | 5,765.70 | 965.45 | [#291](https://github.com/Vaibh37/Studyos/pull/291) |
+| Notes readiness, mobile, 1,000 notes | 1,610.65 | 975.40 | [#292 paired run](https://github.com/Vaibh37/Studyos/actions/runs/48953152469) |
+| Notes layout, mobile, 1,000 notes | 405.28 | 61.48 | [#292](https://github.com/Vaibh37/Studyos/pull/292) |
+| Focus expanded history layout, mobile, 10,000 sessions | 2,269.445 | 1,824.605 | [#295 paired run](https://github.com/Vaibh37/Studyos/actions/runs/48953156709) |
+| Focus expansion readiness, same fixture | 10,846.80 | 10,493.35 | [#295](https://github.com/Vaibh37/Studyos/pull/295) |
+| Dialog adjacent tail Tab, 10,000 synthetic controls | 192.805 | 73.965 | [#296](https://github.com/Vaibh37/Studyos/pull/296) |
+
+Interpretation and regression boundaries:
+
+- Tasks (#291, merged): readiness now means all matching tasks are either
+  mounted or represented by explicit remaining counts, not that the entire
+  library is in the DOM. The initial bound is 100 rows per deadline group;
+  retained and manually revealed rows can exceed it. Browser find-in-page
+  covers mounted rows only, while application search covers the full library.
+  No task API transfer saving is claimed. See [task rendering](TASK-RENDER-PERFORMANCE.md).
+- Notes (#292, merged): the measured revision was `d6f0168`. It keeps all
+  tiles mounted but defers offscreen layout for large groups. Earlier
+  candidates were withheld due to small-library regressions. The final paired
+  four-note mobile medians were 720.50 and 711.05 ms; this does not establish
+  a general small-library speedup.
+- Focus (#295, merged): the measured revision was `ba0f8ec`. The accepted
+  eager flex layout superseded text/row deferral experiments that caused
+  multi-second keyboard traversal stalls. Its tail Tab medians were 172.515
+  and 180.695 ms, with overlapping ranges. Preserve native keyboard traversal,
+  both wrap directions and final-row action-menu access. Do not claim a
+  Focus expansion or keyboard speedup from the layout result alone.
+- Dialog (#296, merged): the 10,000-control result is a separate isolated
+  component measurement, not a Focus expansion measurement. Retain Escape,
+  opener focus restoration and both focus-wrap directions.
+
+### Rerun against a current bounded Tasks baseline
+
+Follow [the isolated environment setup](PERFORMANCE-BASELINE.md) and
+[the task A/B protocol](TASK-RENDER-PERFORMANCE.md). Pin the base and candidate
+commits and use the same probe, fixtures, dependencies and browser configuration
+in both checkouts. Use the targeted Tasks history route, three fresh contexts
+per block and four counterbalanced blocks per size/device. Keep the numeric
+`STUDYOS_PROFILE` records, including metadata and completion, in files named
+`1-base.jsonl`, etc., with variant names matching the actual block order
+(desktop base/candidate/candidate/base; mobile candidate/base/base/candidate).
+
+Validate each set of four logs with the current comparator:
+
+```sh
+node ops/performance/compare-task-render.mjs path/to/log-directory
+```
+
+The comparator was corrected in [#298](https://github.com/Vaibh37/Studyos/pull/298)
+to accept a base that already renders a bounded prefix. It checks stable
+initial counts, exact rendered-plus-remaining totals, the candidate bound,
+no increase in initially mounted rows, matching fixture/environment metadata,
+three API starts, and zero failed/rejected reads or page errors. It reports
+all latency comparisons, including regressions; a passing comparator is not
+by itself a release approval.
+
+Next investigations should preserve those invariants and independently
+measure the remaining costs (full-library API payloads and expanded Focus
+rendering) on the current revision. Do not extrapolate these historical
+results to live traffic or relax CI, bundle, accessibility or authorization
+gates.
