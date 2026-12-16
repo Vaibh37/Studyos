@@ -109,3 +109,34 @@ test("direct versus SRV names are possible aliases rather than confirmed identic
   assert.equal(issues[0].level, "warning");
   assert.equal(issues[0].name, "MONGO_SOCIAL_URI");
 });
+
+test("rejects malformed fallback credentials without exposing their contents", (t) => {
+  const root = fixture(t, browser, { ...backend, FIREBASE_PRIVATE_KEY: "" });
+  writeFileSync(join(root, "server", "firebase-service-account.json"), '{"private_key":"synthetic-never-print"');
+  const issues = inspectLocalConfig(root);
+  assert.deepEqual(issues.map(({ level, file, name }) => ({ level, file, name })), [
+    { level: "error", file: "server/firebase-service-account.json", name: "Firebase Admin" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(issues), /synthetic-never-print/);
+});
+
+test("complete environment credentials take precedence over the fallback file", (t) => {
+  const root = fixture(t);
+  writeFileSync(join(root, "server", "firebase-service-account.json"), "not-json");
+  assert.deepEqual(inspectLocalConfig(root), []);
+});
+
+test("accepts complete enforcement settings but warns on an external API override", (t) => {
+  const root = fixture(t, {
+    ...browser, VITE_API_URL: "https://dev.example.invalid",
+    VITE_TURNSTILE_SITE_KEY: "synthetic-site", VITE_FIREBASE_APP_CHECK_SITE_KEY: "synthetic-app-check",
+  }, {
+    ...backend, STUDYOS_TURNSTILE_MODE: "enforce", STUDYOS_APP_CHECK_MODE: "enforce",
+    TURNSTILE_SECRET_KEY: "synthetic-turnstile", TURNSTILE_ALLOWED_HOSTNAMES: "localhost",
+  });
+  const issues = inspectLocalConfig(root);
+  assert.deepEqual(issues.map(({ level, name }) => ({ level, name })), [
+    { level: "warning", name: "VITE_API_URL" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(issues), /dev\.example\.invalid|synthetic-turnstile/);
+});
