@@ -40,22 +40,32 @@ git clone https://github.com/Vaibh37/Studyos.git
 cd Studyos
 node --version
 npm --version
-npm ci --prefix client
-npm ci --prefix server
+node ops/setup-local.mjs --install
 npm run build:budget --prefix client
 node --test client/tests/*.test.mjs
 ```
 
-Both package manifests and CI specify Node 24.x. Use the current lockfiles,
-not global packages or an old `node_modules` directory. The README explains
-the frontend/backend layout and local environment setup; confirm configuration
-against the current source and test workflows before creating local env files.
+Both package manifests and CI specify Node 24.x. The setup command installs
+from both committed lockfiles using `npm ci` and creates missing `.env` files
+from tracked templates without overwriting existing files. It does not provision
+services or start the application. Follow [local development](LOCAL-DEVELOPMENT.md)
+for the frontend/backend setup; do not reuse an old `node_modules` directory.
 
 For full application development, configure disposable MongoDB databases,
 a dedicated non-production Firebase setup and non-production attachment
 storage. Use separate local environment files, excluded from Git. Never use
-production credentials for feature tests. In separate terminals from the
-repository root:
+production credentials for feature tests. Before starting either service, run
+from the repository root:
+
+```sh
+node ops/check-local-config.mjs
+```
+
+Resolve reported errors and review warnings. This offline check reports setting
+names rather than credential values; it detects common configuration mistakes,
+but cannot establish provider connectivity, credential validity or actual
+production isolation. See [configuration diagnostics](LOCAL-CONFIG-CHECK.md)
+for its limits. In separate terminals from the repository root:
 
 ```sh
 npm run dev --prefix server
@@ -151,6 +161,7 @@ log; repeat after major infrastructure or identity changes.
 - [ ] Recover every required account using the private inventory and verify
   domain renewal and billing ownership.
 - [ ] Clone a fresh checkout, install Node 24 and locked dependencies, and build.
+- [ ] Configure isolated services, resolve offline configuration errors and review warnings.
 - [ ] Run local tests and start an isolated application; sign in with a test
   identity, exercise a guest-to-account workflow and verify test attachment access.
 - [ ] Open a scoped PR; confirm required checks and inspect a preview.
