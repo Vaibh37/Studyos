@@ -113,3 +113,11 @@ test("passive timer subscribers receive live state without taking ownership of t
   f.cleanup();
   assert.equal(f.doc.title, "StudyOS");
 });
+
+test("stored focus indicator rejects invalid serialized timer data", async () => {
+  const { hasStoredFocusTimer } = await import("../src/services/focusTimerTitle.js");
+  const storage=value=>({getItem:()=>value});
+  for(const raw of ["{broken","null","{}","{\"status\":\"running\",\"targetEndAt\":\"1000\"}","{\"status\":\"done\",\"remainingSeconds\":5}"]) assert.equal(hasStoredFocusTimer("key",storage(raw)),false);
+  assert.equal(hasStoredFocusTimer("key",storage('{"status":"paused","remainingSeconds":0}')),true);
+  assert.equal(hasStoredFocusTimer("key",{getItem(){throw Error("blocked");}}),false);
+});
