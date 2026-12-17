@@ -135,3 +135,10 @@ test("legacy unknown priorities use the medium rank without prototype lookups", 
   assert.deepEqual(getDashboardTaskPreview(tasks, today).items.map(task => task.priority),
     ["high", "__proto__", "constructor", "toString", "low"]);
 });
+
+test("count completed tasks only on the displayed local day", async () => {
+  const {getDashboardTaskPreview}=await import("../src/services/dashboardPreview.js");
+  const today="2026-12-17",rows=[{completed:true,completedAt:today},{completed:true,completedAt:"2026-12-16"},{completed:true},{_id:"p",completed:false}];
+  const preview=getDashboardTaskPreview(rows,today);
+  assert.equal(preview.completedToday,1);assert.equal(preview.pendingCount,1);assert.equal(preview.count,1);assert.equal(preview.items[0],rows[3]);
+});
