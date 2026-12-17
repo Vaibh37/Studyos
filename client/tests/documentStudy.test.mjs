@@ -143,3 +143,9 @@ test("deduplicate repeated quotes on a single source page only", async () => {
   const note=buildDocumentNote(doc,[{page:1,text:"same"},{page:1,text:"same"},{page:2,text:"same"}],"");
   assert.equal(note.content.match(/> same/g).length,2);
 });
+
+test("strip control characters from extracted PDF names before display", async () => {
+  const { documentName }=await import("../src/services/documentStudyCore.mjs");
+  assert.equal(documentName("  Some\x00\x1fBook.pdf  "),"Some  Book.pdf");
+  assert.equal(documentName("\x00\x1f"),"Document.pdf");
+});
