@@ -104,3 +104,7 @@ test("report a pre-cancelled status check without sending network requests", asy
 test("format process uptime correctly at whole-day and hour boundaries", async () => {
   for(const [seconds,label] of [[59,"Under 1 min"],[60,"1m"],[3599,"59m"],[3600,"1h"],[86400,"1d"],[90000,"1d 1h"]])assert.equal(formatProcessUptime(seconds),label);
 });
+
+test("reject unavailable history even if a valid-looking run payload is returned", async () => {
+  await assert.rejects(readMonitorHistory({fetcher:async()=>json({workflow_runs:[]},503)}),/history unavailable/);
+});
