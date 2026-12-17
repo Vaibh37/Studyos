@@ -102,3 +102,11 @@ test("date and time portals reuse unchanged three-field positions without a max 
   const changed = { ...previous, top: 90 };
   assert.strictEqual(reuseSelectPosition(previous, changed), changed);
 });
+
+test("dropdown minimum width and horizontal clipping respect narrow viewports", async () => {
+  const { getSelectPosition } = await import("../src/services/studySelectPosition.js");
+  const left=getSelectPosition({width:30,left:-10,top:200,bottom:230},170,600,1);
+  assert.equal(left.left,10);assert.equal(left.width,150);
+  const right=getSelectPosition({width:220,left:290,top:200,bottom:230},320,600,2);
+  assert.equal(right.left+right.width,310);
+});
