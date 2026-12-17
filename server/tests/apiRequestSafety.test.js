@@ -211,3 +211,23 @@ test("JSON shape worklist preserves the exact node budget for wide payloads", ()
   assert.equal(checkJsonShape({ items: Array(4999).fill(0) }), "JSON request body is too complex");
   assert.equal(checkJsonShape({ a: Array(2500).fill(0), b: Array(2500).fill(0) }), "JSON request body is too complex");
 });
+
+test("literal search preserves metacharacters, NULs and length boundaries", () => {
+  const { parseLiteralSearch, MAX_SEARCH_LENGTH } = require("../utils/literalSearch");
+  for (const value of [undefined, "", " \t "]) {
+    assert.deepEqual(parseLiteralSearch(value), { pattern: null });
+  }
+  for (const value of [null, 42, {}, ["a"]]) {
+    assert.equal(parseLiteralSearch(value).error, "Search must be text");
+  }
+  assert.ok(parseLiteralSearch("a".repeat(MAX_SEARCH_LENGTH)).pattern);
+  assert.ok(parseLiteralSearch("a".repeat(MAX_SEARCH_LENGTH + 1)).error);
+  for (const term of [".*+?^$()|[]{}\\", "a\0b", "a\\x00b"]) {
+    const { pattern } = parseLiteralSearch(" " + term + " ");
+    assert.ok(pattern.test("prefix " + term.toUpperCase() + " suffix"));
+    assert.equal(pattern.test("ordinary text"), false);
+    assert.equal(pattern.source.includes("\0"), false);
+  }
+  assert.equal(parseLiteralSearch("a\0b").pattern.test("a\\x00b"), false);
+  assert.equal(parseLiteralSearch("a\\x00b").pattern.test("a\0b"), false);
+});
