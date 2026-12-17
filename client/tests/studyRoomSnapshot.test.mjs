@@ -122,3 +122,10 @@ test("retain room participant identity only under identical server clock offset"
   const changed=applyRoomSnapshot(p,incoming,9);
   assert.equal(changed.participants,p.participants);assert.equal(changed.offset,6);
 });
+
+test("conservatively replace a desk when a future nested property changes", async () => {
+  const {reconcileRoomParticipants}=await import("../src/services/studyRoomSnapshot.js");
+  const prior=[{id:"a",desk:{lamp:"angle",extra:"old"}},{id:"b"}];
+  const incoming=[{id:"a",desk:{lamp:"angle",extra:"new"}},{id:"b"}];
+  const result=reconcileRoomParticipants(prior,incoming);assert.equal(result[0],incoming[0]);assert.equal(result[1],prior[1]);
+});
