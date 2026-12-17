@@ -43,3 +43,8 @@ test("do not include credentials or fragments in fixed-origin invite destination
   const url=new URL(roomInviteURL("https://studyos37.space/get-started?token=bad#private","public:quiet"));
   assert.equal(url.pathname,"/app/study-rooms");assert.deepEqual([...url.searchParams],[["room","public:quiet"]]);assert.equal(url.hash,"");
 });
+
+test("reject malformed group room identifiers before building deep links", async () => {
+  const {parseRoomId,roomDestination}=await import("../src/services/studyRoomLinks.js");
+  for(const id of ["group:"+"a".repeat(25),"group:"+"G".repeat(24),"public:quiet?x=1"," public:quiet"]) {assert.equal(parseRoomId(id),null);assert.equal(roomDestination(id),null);}
+});
