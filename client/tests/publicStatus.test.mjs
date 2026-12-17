@@ -94,3 +94,9 @@ test("recognize JSON response media types case-insensitively without accepting l
   assert.equal((await checkPublicStatus("https://api.example",{fetcher:fetcher("Application/JSON; charset=utf-8")})).api,"ready");
   assert.equal((await checkPublicStatus("https://api.example",{fetcher:fetcher("text/application/json")})).api,"unknown");
 });
+
+test("report a pre-cancelled status check without sending network requests", async () => {
+  const controller=new AbortController();controller.abort();let calls=0;
+  const result=await checkPublicStatus(api,{signal:controller.signal,fetcher:async()=>{calls++;return health()}});
+  assert.equal(calls,0);assert.equal(result.api,"unknown");assert.equal(result.uptimeSeconds,null);
+});
