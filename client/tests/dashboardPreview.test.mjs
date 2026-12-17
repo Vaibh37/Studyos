@@ -142,3 +142,8 @@ test("count completed tasks only on the displayed local day", async () => {
   const preview=getDashboardTaskPreview(rows,today);
   assert.equal(preview.completedToday,1);assert.equal(preview.pendingCount,1);assert.equal(preview.count,1);assert.equal(preview.items[0],rows[3]);
 });
+
+test("return empty dashboard previews and zero totals for a new workspace", async () => {
+  const {getDashboardTaskPreview,getDashboardEventPreview}=await import("../src/services/dashboardPreview.js");
+  assert.deepEqual(getDashboardTaskPreview([],"2026-12-17"),{items:[],count:0,pendingCount:0,completedToday:0});assert.deepEqual(getDashboardEventPreview([],"2026-12-17"),{items:[],count:0});
+});
