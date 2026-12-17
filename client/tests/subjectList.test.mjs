@@ -89,3 +89,10 @@ test("sort subject names safely when legacy labels are missing", async () => {
   const records = [{ _id: "missing" }, { _id: "z", name: "Z" }, { _id: "a", name: "A" }];
   assert.deepEqual(buildSubjectList(records, new Map(), "name").filter("").map(x => x._id), ["missing","a","z"]);
 });
+
+test("filter case-insensitive subject codes without modifying source records", async () => {
+  const { buildSubjectList }=await import("../src/services/subjectList.js");
+  const s=Object.freeze({_id:"s",name:"Math",code:"CS-101"});
+  const rows=Object.freeze([s]);const index=buildSubjectList(rows,new Map(),"name");
+  assert.deepEqual(index.filter(" cs-101 "),[s]);assert.deepEqual(index.filter("missing"),[]);
+});
