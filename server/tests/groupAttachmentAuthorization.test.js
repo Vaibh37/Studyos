@@ -388,3 +388,25 @@ test("group attachments enforce original uploader, single-use finalization and p
     }
   }
 });
+
+test("attachment metadata batches retain synchronous failures and finish a partial wave", async () => {
+  const files = Array.from({ length: 5 }, (_, i) => ({ storageKey: String(i) }));
+  const calls = [];
+  const failure = new Error("metadata lookup failed synchronously");
+  const results = [];
+  for await (const entry of attachmentMetadataBatches(files, key => {
+    calls.push(key);
+    if (key === "1") throw failure;
+    return key;
+  })) results.push(entry);
+
+  assert.deepEqual(calls, ["0", "1", "2", "3", "4"]);
+  assert.deepEqual(results.map(entry => entry.requested), files);
+  assert.deepEqual(results.map(entry => entry.result), [
+    { status: "fulfilled", value: "0" },
+    { status: "rejected", reason: failure },
+    { status: "fulfilled", value: "2" },
+    { status: "fulfilled", value: "3" },
+    { status: "fulfilled", value: "4" },
+  ]);
+});
