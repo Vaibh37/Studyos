@@ -107,3 +107,8 @@ test("bound guest streak retries after invalid device clock readings", async () 
   assert.equal(guestStreakCheckInDelay(new Date(NaN)),120000);
   assert.equal(guestStreakCheckInDelay(new Date(2026,11,17,0,0)),120000);
 });
+
+test("bound the exact maximum supported server retry hint", async () => {
+  assert.equal(streakCheckInDelay({checkInAfterMs:48*hour}),48*hour);
+  assert.equal(streakCheckInDelay({checkInAfterMs:48*hour+1}),120000);assert.equal(streakCheckInDelay({checkInAfterMs:"1000"}),120000);
+});
