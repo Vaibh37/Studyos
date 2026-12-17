@@ -88,3 +88,11 @@ test("fall back for missing or malformed guest deck records", async () => {
   const { buildGuestDeckSummary } = await import("../src/services/guestDeckSummary.js");
   for (const value of [null, undefined, false, 42, "broken"]) assert.equal(buildGuestDeckSummary(value), null);
 });
+
+test("recompute due counts at the zero timestamp without exposing card text", async () => {
+  const {buildGuestDeckSummary,readGuestDeckSummary}=await import("../src/services/guestDeckSummary.js");
+  const deck={_id:"zero",cards:[{stage:"review",dueAt:0,front:"private",back:"answer"},{stage:"learning",dueAt:1000}]};
+  const summary=buildGuestDeckSummary(deck);
+  assert.equal(readGuestDeckSummary(summary,0).stats.due,1);
+  assert.equal(readGuestDeckSummary(summary,0).stats.nextDue,1000);assert(!JSON.stringify(summary).includes("private"));
+});
