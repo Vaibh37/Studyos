@@ -83,3 +83,9 @@ test("subject search matches literal punctuation in codes and descriptions", asy
   assert.deepEqual(list.filter(".*"),[]);
   assert.deepEqual(list.filter(""),[rows[1],rows[2],rows[0]]);
 });
+
+test("sort subject names safely when legacy labels are missing", async () => {
+  const { buildSubjectList } = await import("../src/services/subjectList.js");
+  const records = [{ _id: "missing" }, { _id: "z", name: "Z" }, { _id: "a", name: "A" }];
+  assert.deepEqual(buildSubjectList(records, new Map(), "name").filter("").map(x => x._id), ["missing","a","z"]);
+});
