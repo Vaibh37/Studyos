@@ -9,6 +9,7 @@ function openDb() {
     const timer=setTimeout(()=>fail(Error("Local document storage took too long to open. Close other StudyOS tabs and try again.")),15_000);
     try{request=indexedDB.open(DB,1);}catch(error){fail(error);return;}
     request.onupgradeneeded=()=>{
+      if(settled){request.transaction.abort();return;}
       const store=request.result.createObjectStore(STORE,{keyPath:["owner","id"]});
       store.createIndex("owner","owner");
     };
