@@ -60,3 +60,10 @@ test("reject note draft deletion and clearing from a different scope", async () 
   assert.ok(store.hasUnsaved(alice));assert.equal(store.recover(bob,a),null);
   store.clear(alice);assert.equal(store.hasUnsaved(alice),false);
 });
+
+test("remove a recovered draft already matching an authoritative save", async () => {
+  const notifications=[];const store=createNoteDraftStore({onDirtyChange:v=>notifications.push(v)});store.activate(alice);
+  const changed=edit(a,"saved elsewhere");store.remember(alice,a,changed);
+  assert.equal(store.recover(alice,{...a,...changed}),null);
+  assert.equal(store.hasUnsaved(alice),false);assert.equal(notifications.at(-1),false);
+});
