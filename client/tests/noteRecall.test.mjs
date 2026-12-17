@@ -56,3 +56,8 @@ test("nested-looking Markdown fences keep code out of recall suggestions", async
   const markdown=["~~~~","Q: Hidden","A: Secret","~~~","Q: Still hidden","A: Secret","~~~~","Q: Visible","A: Answer"].join("\n");
   assert.deepEqual(suggestRecallCards(markdown),[{front:"Visible",back:"Answer"}]);
 });
+
+test("do not mistake annotated code fences for closing fences", async () => {
+  const source = ["~~~js","~~~not-a-closer","Private: code not recall material","~~~","Term: useful fact"].join("\n");
+  assert.deepEqual(suggestRecallCards(source), [{ front: "Explain: Term", back: "useful fact" }]);
+});
