@@ -37,3 +37,9 @@ test("reject untrusted room destination paths even for valid rooms", async () =>
   const { roomDestination }=await import("../src/services/studyRoomLinks.js");
   for(const path of ["https://evil.example","//evil.example","/app/study-rooms?extra=1","/app/study-rooms/"])assert.equal(roomDestination("public:quiet",path),null);
 });
+
+test("do not include credentials or fragments in fixed-origin invite destinations", async () => {
+  const { roomInviteURL }=await import("../src/services/studyRoomLinks.js");
+  const url=new URL(roomInviteURL("https://studyos37.space/get-started?token=bad#private","public:quiet"));
+  assert.equal(url.pathname,"/app/study-rooms");assert.deepEqual([...url.searchParams],[["room","public:quiet"]]);assert.equal(url.hash,"");
+});
