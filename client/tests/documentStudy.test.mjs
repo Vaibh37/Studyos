@@ -117,3 +117,9 @@ test("reject invalid document scopes before touching IndexedDB", async () => {
     if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor); else delete globalThis.indexedDB;
   }
 });
+
+test("find the next valid PDF source after an invalid source citation", async () => {
+  const { firstDocumentSource } = await import("../src/services/documentStudyCore.mjs");
+  const id = "a".repeat(64);
+  assert.deepEqual(firstDocumentSource("[bad](/app/notes?source="+id+"&page=999) [good](/app/notes?source="+id+"&page=3)"), { sourceId:id, page:3 });
+});

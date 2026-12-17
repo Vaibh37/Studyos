@@ -85,6 +85,9 @@ export function parseSourceLink(value) {
   return {sourceId:match[1],page:Number(match[2])};
 }
 export function firstDocumentSource(markdown) {
-  const match=String(markdown||"").match(/\]\((\/app\/notes\?source=[a-f0-9]{64}&page=[1-9][0-9]{0,2})\)/);
-  return match?parseSourceLink(match[1]):null;
+  for (const match of String(markdown||"").matchAll(/\]\((\/app\/notes\?source=[a-f0-9]{64}&page=[1-9][0-9]{0,2})\)/g)) {
+    const source = parseSourceLink(match[1]);
+    if (source) return source;
+  }
+  return null;
 }
