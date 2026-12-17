@@ -27,3 +27,8 @@ test("validate name limit on trimmed input while preserving password whitespace"
   assert.equal(validateSignup({name:"  "+"a".repeat(50)+"  ",password:" a123 "}),"a".repeat(50));
   assert.throws(()=>validateSignup({name:"a".repeat(51),password:" a123 "}),/50 characters/);
 });
+
+test("reject nontext passwords without coercing untrusted objects", async () => {
+  const {validateSignup}=await import("../src/services/signupValidation.js");
+  assert.throws(()=>validateSignup({name:"Name",password:{toString(){throw Error("should not run")}}}),/at least 6 characters/);
+});
