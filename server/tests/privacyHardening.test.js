@@ -52,3 +52,12 @@ test("keep error logging safe when provider properties throw", async () => {
   assert.deepEqual(safeErrorDetails(error), { type: "Error", code: "ETIMEDOUT" });
   assert.deepEqual(safeErrorDetails({ name: "TypeError", get code() { throw new Error("secret"); } }), { type: "TypeError" });
 });
+
+test("exclude inherited message fields from serialized group responses", async () => {
+  const { publicGroupMessage } = require("../utils/publicGroupMessage");
+  const message = Object.assign(Object.create({ displayName: "inherited", message: "private" }), { _id: "m", userId: "u" });
+  const result = publicGroupMessage(message);
+  assert.equal(result.message, null);
+  assert.equal(Object.hasOwn(result, "displayName"), false);
+  assert.equal(result._id, "m");
+});
