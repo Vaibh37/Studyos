@@ -166,3 +166,9 @@ test("ignore malformed nontext legacy subject names without losing valid ID tota
   assert.equal(result.get("s").totalFocusSeconds, 60);
   assert.equal(result.get("s").noteCount, 0);
 });
+
+test("skip library inspection entirely when no subjects exist", async () => {
+  const { buildSubjectMetrics }=await import("../src/services/subjectMetrics.js");
+  const inaccessible=new Proxy([], {get(){throw Error("unexpected history scan")}});
+  assert.equal(buildSubjectMetrics([],inaccessible,inaccessible,inaccessible).size,0);
+});
