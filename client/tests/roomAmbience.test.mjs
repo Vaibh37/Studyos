@@ -78,3 +78,8 @@ test("do not access shared anonymous room preference storage", async () => {
   m.writeRoomSelection(storage,null,"public:quiet");m.writeRoomScenery(storage,null,"public:quiet","rain");m.writeRoomSound(storage,null,{kind:"rain",volume:30});
   assert.equal(calls,0);
 });
+
+test("use the same deterministic rain loop when a saved audio type is unknown", async () => {
+  const seed=()=>{let n=1;return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296}};
+  assert.deepEqual(createAmbientSamples("invalid",1000,seed()),createAmbientSamples("rain",1000,seed()));
+});
