@@ -141,3 +141,12 @@ test("preserve falsy parent cancellation reasons", async () => {
     assert.equal(caught, reason); assert.equal(called, false);
   }
 });
+
+test("preserve uncertain write errors without losing the original cause", async () => {
+  const { StudyApiError } = await import("../src/services/studyApiClient.js");
+  const cause = Error("response lost");
+  const error = new StudyApiError("Save uncertain", { code: "TIMEOUT", retryable: true, uncertain: true, cause });
+  assert.equal(error.name, "StudyApiError"); assert.equal(error.cause, cause);
+  assert.equal(error.retryable, true); assert.equal(error.uncertain, true);
+  assert.equal(new StudyApiError("Read failed").uncertain, false);
+});
