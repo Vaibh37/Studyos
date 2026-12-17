@@ -30,7 +30,7 @@ export function indexStudyRecords(kind, rows) {
   return rows.flatMap(row => {
     const id = row?._id;
     const label = row?.[spec.field];
-    return typeof id === "string" && typeof label === "string" && label.trim()
+    return typeof id === "string" && id.trim() && typeof label === "string" && label.trim()
       ? [{ kind, page: spec.page, id, label: label.trim(), keywords: spec.label }]
       : [];
   });
