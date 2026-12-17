@@ -153,3 +153,9 @@ test("large histories match the reference with one association lookup per record
   assert.equal(associationReads, records, "empty subject list does not scan history");
   t.diagnostic(`Association lookups: ${oldReads} -> ${associationReads}; session date reads: ${oldDateReads} -> ${sessionDateReads}; local elapsed: ${oldMs.toFixed(1)} ms -> ${newMs.toFixed(1)} ms (informational)`);
 });
+
+test("subject completion rate rounds by completed task count without unrelated tasks", async () => {
+  const { buildSubjectMetrics } = await import("../src/services/subjectMetrics.js");
+  const result=buildSubjectMetrics([{_id:"a",name:"Math"},{_id:"b",name:"Empty"}], [{subjectId:"a",completed:true},{subjectId:"a",completed:false},{subjectId:"a",completed:false},{subjectId:"missing",completed:true}],[],[]);
+  assert.equal(result.get("a").completionRate,33);assert.equal(result.get("a").pendingTasks,2);assert.equal(result.get("b").completionRate,0);
+});

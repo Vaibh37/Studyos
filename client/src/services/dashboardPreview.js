@@ -29,6 +29,7 @@ export function dashboardEventDateKey(value) {
 }
 
 const priorityOrder = {
+  __proto__: null,
   high: 0,
   medium: 1,
   low: 2,

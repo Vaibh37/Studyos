@@ -8,20 +8,24 @@ export function watchRoomDisplayClock({ running, automatic }, onSample, {
 } = {}) {
   let timeout = null;
   let stopped = false;
+  let sampling = false;
   let previousPhase;
   const clear = () => {
     if (timeout !== null) win.clearTimeout(timeout);
     timeout = null;
   };
   function sample() {
+    if (sampling) return;
     clear();
     if (stopped || doc.hidden) return;
     const time = now();
     const phase = automatic ? resolveRoomScene("auto", new Date(time)).phase : null;
     if (running || phase !== previousPhase) {
       previousPhase = phase;
-      onSample(time);
+      sampling = true;
+      try { onSample(time); } finally { sampling = false; }
     }
+    if (stopped || doc.hidden) return;
     if (running) {
       // Preserve the previous one-second resolution, with at most one shared
       // timer irrespective of the number of participants or roster views.

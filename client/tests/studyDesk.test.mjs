@@ -40,3 +40,12 @@ test("desk art redraws when any visual choice or focus status changes", () => {
   }
   assert.equal(sameDeskVisualProps(previous, { status: "running" }), false);
 });
+
+test("avoid reading account desk preferences without an identity", async () => {
+  const { readDesk, writeDesk, DEFAULT_DESK } = await import("../src/services/studyDesk.js");
+  const storage={getItem:()=>JSON.stringify({character:"long",lamp:"round",activity:"typing",accessory:"bonsai",encouragement:true}),setItem:()=>assert.fail("anonymous write")};
+  assert.deepEqual(readDesk(storage,null),DEFAULT_DESK);
+  assert.deepEqual(readDesk(storage,undefined),DEFAULT_DESK);
+  assert.equal(readDesk(storage,"user").character,"long");
+  writeDesk(storage,null,{character:"long"});
+});

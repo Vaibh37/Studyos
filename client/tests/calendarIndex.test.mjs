@@ -142,3 +142,14 @@ test("42-cell calendar and repeated selection use one read per history record", 
   assert.ok(oldSessionReads >= sessions.length*43);
   t.diagnostic(`Source date reads: events ${oldEventReads} -> ${eventReads}, sessions ${oldSessionReads} -> ${sessionReads}; durations ${oldDurationReads} -> ${durationReads}; elapsed ${oldMs.toFixed(1)} -> ${newMs.toFixed(1)} ms (informational)`);
 });
+
+test("index leap-day events and keep adjacent month counts separate", async () => {
+  const { indexCalendarEvents, indexCalendarSessions, calendarMonthKey, emptyCalendarDay } = await import("../src/services/calendarIndex.js");
+  const event = { date: "2028-02-29T23:30:00-08:00" };
+  const result = indexCalendarEvents([event, { date: "2028-03-01" }, { date: "not-a-date" }]);
+  assert.deepEqual(result.days.get("2028-02-29"), [event]);
+  assert.equal(result.months.get(calendarMonthKey(new Date(2028,1,1))), 1);
+  assert.equal(result.months.get(calendarMonthKey(new Date(2028,2,1))), 1);
+  assert.equal(indexCalendarSessions([{ startedAt: "invalid", durationSeconds: 60 }]).days.size, 0);
+  assert(Object.isFrozen(emptyCalendarDay.events) && Object.isFrozen(emptyCalendarDay.sessions));
+});

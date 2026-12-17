@@ -105,3 +105,11 @@ test("200-member rooms keep 199 unchanged row identities per one-person update",
   assert.equal(changed, 60);
   t.diagnostic("60 one-member updates in a 200-member room: 12,000 → 60 changed row identities (99.5% fewer)");
 });
+
+test("unchanged empty room snapshots reuse state but new clock offsets do not", async () => {
+  const { applyRoomSnapshot } = await import("../src/services/studyRoomSnapshot.js");
+  const prior={roomId:"public:quiet",participants:[],offset:0};
+  assert.strictEqual(applyRoomSnapshot(prior,{roomId:"public:quiet",participants:[],serverNow:100},100),prior);
+  const updated=applyRoomSnapshot(prior,{roomId:"public:quiet",participants:[],serverNow:99},100);
+  assert.notStrictEqual(updated,prior);assert.strictEqual(updated.participants,prior.participants);assert.equal(updated.offset,-1);
+});

@@ -50,3 +50,9 @@ test("bounds suggestions and produces valid flashcard payloads", () => {
 test("does not extract a partially clipped final heading section or line", () => {
   assert.deepEqual(suggestRecallCards("# Long\n" + "x".repeat(40_000)), []);
 });
+
+test("nested-looking Markdown fences keep code out of recall suggestions", async () => {
+  const { suggestRecallCards } = await import("../src/services/noteRecall.js");
+  const markdown=["~~~~","Q: Hidden","A: Secret","~~~","Q: Still hidden","A: Secret","~~~~","Q: Visible","A: Answer"].join("\n");
+  assert.deepEqual(suggestRecallCards(markdown),[{front:"Visible",back:"Answer"}]);
+});

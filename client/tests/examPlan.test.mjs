@@ -69,3 +69,12 @@ test("recovery never subtracts today's completed excess from future days' capaci
   assert.equal(result.totalMinutes, 10);
   assert.deepEqual(result.scheduled.map(row => [row._id, row.dueDate]), [["1", "2028-03-02"]]);
 });
+
+test("exam calendar rejects nonexistent days and enforces ninety-day planning limit", async () => {
+  const { dayNumber, taskDay, scheduleExam } = await import("../src/services/examPlan.mjs");
+  assert(Number.isFinite(dayNumber("2028-02-29")));
+  assert(Number.isNaN(dayNumber("2027-02-29")));
+  assert.equal(taskDay("2026-04-31"),"");
+  assert.equal(scheduleExam([],{today:"2027-01-01",examDate:"2027-04-01",dailyMinutes:20}).daysRemaining,90);
+  assert.throws(()=>scheduleExam([],{today:"2027-01-01",examDate:"2027-04-02",dailyMinutes:20}),/90 days/);
+});

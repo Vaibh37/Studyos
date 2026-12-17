@@ -78,3 +78,10 @@ test("malformed state is ignored and cannot suppress a new request", () => {
   writeOnboarding(storage, onboardingKey(user), "invalid");
   assert.equal(storage.getItem(onboardingKey(user)), "pending");
 });
+
+test("unidentified onboarding requests never touch browser storage", async () => {
+  const { onboardingKey, requestOnboarding, shouldOfferOnboarding, writeOnboarding, clearOnboarding } = await import("../src/services/onboarding.js");
+  const fail=()=>assert.fail("unscoped local storage operation"), storage={getItem:fail,setItem:fail,removeItem:fail};
+  assert.equal(onboardingKey(null),null);assert.equal(requestOnboarding(storage,null),false);assert.equal(shouldOfferOnboarding(storage,null),false);
+  writeOnboarding(storage,null,"pending");clearOnboarding(storage,null);
+});

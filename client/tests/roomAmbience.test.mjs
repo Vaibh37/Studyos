@@ -59,3 +59,11 @@ test("V6 mixer upgrades legacy solo choices, bounds volumes and isolates local p
   assert(!canPlayRoomMixer(normalizeRoomMixer({ volume: 35, layers: {} })));
   assert(canPlayRoomMixer(mixed));
 });
+
+test("room mixer normalizes unknown layers and recognizes an entirely muted mix", async () => {
+  const { normalizeRoomMixer, canPlayRoomMixer } = await import("../src/services/roomAmbience.js");
+  const mixer=normalizeRoomMixer({volume:Infinity,layers:{rain:-20,ocean:NaN,brown:0,fan:"100",unknown:100}});
+  assert.deepEqual(mixer.layers,{rain:0,ocean:0,brown:0,fan:0});
+  assert.equal(mixer.volume,35);assert.equal(canPlayRoomMixer(mixer),false);
+  assert.equal(normalizeRoomMixer({layers:{rain:101}}).kind,"rain");
+});

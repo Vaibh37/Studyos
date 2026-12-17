@@ -26,6 +26,7 @@ export function sameDeskVisualProps(previous, next) {
 }
 const keyFor = uid => "studyos_desk:" + uid;
 export function readDesk(storage, uid) {
+  if (!uid) return { ...DEFAULT_DESK };
   try { return normalizeDesk(JSON.parse(storage.getItem(keyFor(uid)))); } catch { return { ...DEFAULT_DESK }; }
 }
 export function writeDesk(storage, uid, desk) {

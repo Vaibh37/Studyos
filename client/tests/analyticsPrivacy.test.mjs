@@ -39,3 +39,11 @@ test("initial HTML no longer loads Google Analytics", async () => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /googletagmanager|gtag\(|google-analytics/i);
 });
+
+test("relative public URLs are sanitized and normalized private or lookalike origins are denied", () => {
+  assert.deepEqual(filter("/privacy?token=secret#private"), page(origin + "/privacy"));
+  assert.deepEqual(filter("../terms", true, origin + "/privacy"), page(origin + "/terms"));
+  for (const url of ["/privacy/../app", "/%2e%2e/app", "//other.example/privacy", "https://studyos37.space.other.example/privacy"]) {
+    assert.equal(filter(url), null);
+  }
+});

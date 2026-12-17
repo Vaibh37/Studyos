@@ -20,7 +20,7 @@ export function buildStudyRecap(weekActivity) {
 
 export function recapDuration(seconds) {
   const minutes = Math.floor(safe(seconds) / 60);
-  if (!minutes && seconds > 0) return "<1m";
+  if (!minutes && Number.isFinite(seconds) && seconds > 0) return "<1m";
   if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   return `${minutes}m`;
 }

@@ -95,3 +95,11 @@ test("proxy hops reject ambiguous explicit configuration and preserve the defaul
     else process.env.STUDYOS_TRUST_PROXY_HOPS = previous;
   }
 });
+
+test("bracketed IPs normalize only when both delimiters are present", () => {
+  assert.equal(normalizeIp(" [2001:db8::1] "), "2001:db8::1");
+  assert.equal(normalizeIp("[::ffff:203.0.113.42]"), "203.0.113.42");
+  for (const ip of ["[2001:db8::1", "2001:db8::1]", "[203.0.113.42", "203.0.113.42]"]) {
+    assert.equal(normalizeIp(ip), null);
+  }
+});

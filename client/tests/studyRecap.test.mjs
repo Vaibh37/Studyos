@@ -23,3 +23,9 @@ test("negative and invalid data is not presented as real progress", () => {
   assert.equal(recapDuration(3690), "1h 1m");
   assert.throws(() => buildStudyRecap([]));
 });
+
+test("invalid recap durations never appear as positive sub-minute focus", async () => {
+  const { recapDuration } = await import("../src/services/studyRecap.js");
+  for(const seconds of [Infinity,NaN,-Infinity,-1,0]) assert.equal(recapDuration(seconds),"0m");
+  assert.equal(recapDuration(0.5),"<1m");assert.equal(recapDuration(59),"<1m");assert.equal(recapDuration(3600),"1h 0m");
+});

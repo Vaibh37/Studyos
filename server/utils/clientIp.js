@@ -3,7 +3,11 @@ const net = require("node:net");
 // Normalize IPv4, IPv6 and IPv4-mapped IPv6 into stable database keys.
 function normalizeIp(input) {
   if (typeof input !== "string") return null;
-  const value = input.trim().replace(/^\[|\]$/g, "");
+  let value = input.trim();
+  if (value.startsWith("[") || value.endsWith("]")) {
+    if (!value.startsWith("[") || !value.endsWith("]")) return null;
+    value = value.slice(1, -1);
+  }
   const type = net.isIP(value);
   if (type === 4) return value;
   if (type !== 6) return null;

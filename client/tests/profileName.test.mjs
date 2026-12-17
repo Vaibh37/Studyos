@@ -37,3 +37,18 @@ test("reset/removal affects only the owner and blank names stay intentionally bl
   assert.equal(readProfileName(storage, bob), "B");
   assert.equal(readProfileName(storage, { uid: "new-alice", displayName: "Alice" }), "Alice");
 });
+
+test("unavailable storage falls back to the signed-in name and missing identity never accesses storage", () => {
+  const unavailable = {
+    getItem() { throw new Error("Storage disabled"); },
+    setItem() { assert.fail("unscoped write"); },
+    removeItem() { assert.fail("unscoped removal"); },
+  };
+  assert.equal(readProfileName(unavailable, { uid: "alice", displayName: "  Alice  " }), "Alice");
+  assert.equal(readProfileName(unavailable, null, true), "");
+  writeProfileName(unavailable, null, false, "private");
+  clearProfileName(unavailable, null, false);
+  const storage = memory();
+  writeProfileName(storage, alice, false, "  " + "a".repeat(60) + "  ");
+  assert.equal(readProfileName(storage, alice), "a".repeat(50));
+});

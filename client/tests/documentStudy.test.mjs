@@ -76,3 +76,12 @@ test("PDF search highlights the exact source text despite Unicode case expansion
   assert.equal(searchPage("İstanbul tensor operations", "t.n"), null);
   assert.equal(searchPage("勉強 tensor   operations", "TENSOR operations").match, "tensor operations");
 });
+
+test("PDF text extraction bounds large pages and searches formula punctuation literally", async () => {
+  const { pageText, searchPage, documentName } = await import("../src/services/documentStudyCore.mjs");
+  assert.equal(pageText({items:[{str:"x".repeat(110000)}]}).length,100000);
+  assert.equal(pageText({items:[{str:"a\u0000b"},{str:"c",hasEOL:true},{str:"d"}]}),"ab c\nd");
+  assert.equal(searchPage("a+b (x)","a+b").match,"a+b");
+  assert.equal(searchPage("aaab","a+b"),null);
+  assert.equal(documentName("\u0000\u007f"),"Document.pdf");
+});

@@ -74,3 +74,12 @@ test("full-capacity deck library summary records are much smaller than full card
   console.info(`Full guest library fixture (25,000 cards), raw JSON bytes: ${original} -> ${projected}`);
   assert(projected < original / 50, "Avoid at least 98% of serialized fixture data");
 });
+
+test("malformed card collections bypass derived guest-deck caching", async () => {
+  const { buildGuestDeckSummary } = await import("../src/services/guestDeckSummary.js");
+  for(const cards of [null, {}, [null], ["text"], [{stage:"review",dueAt:Infinity}],[{stage:"review",dueAt:"10"}]]) {
+    assert.equal(buildGuestDeckSummary({_id:"deck",cards}),null);
+  }
+  const newCard=buildGuestDeckSummary({_id:"deck",cards:[{stage:"new",dueAt:null}]});
+  assert.equal(newCard.staticStats.new,1); assert.deepEqual(newCard.dueTimes,[]);
+});

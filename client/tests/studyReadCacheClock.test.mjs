@@ -40,3 +40,12 @@ test("fresh reads, mutation invalidation and account isolation still override TT
   assert.deepEqual(await read(), [{ id: 4 }]);
   assert.deepEqual(await read({ uid: user.uid }), [{ id: 5 }]);
 });
+
+test("overlapping writes keep cached private data disabled until both finish", async () => {
+  const { createStudyReadCache } = await import("../src/services/studyReadCache.js");
+  const cache=createStudyReadCache();const user={uid:"alice"};let count=0;
+  const read=()=>cache.read(user,"/tasks",async()=>[{count:++count}]);
+  await read();const first=cache.beginWrite(user), second=cache.beginWrite(user);first();
+  assert.deepEqual(await read(),[{count:2}]);assert.deepEqual(await read(),[{count:3}]);
+  first();second();assert.deepEqual(await read(),[{count:4}]);assert.deepEqual(await read(),[{count:4}]);
+});

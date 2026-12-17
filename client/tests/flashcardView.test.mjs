@@ -135,3 +135,11 @@ test("indexed search preserves literal matching and card order without repeated 
   assert.equal(reads, 2000);
   t.diagnostic(`500 cards / 8 searches: ${oldReads} → ${reads} text field reads`);
 });
+
+test("prevent reentrant flashcard clock samples from scheduling duplicate timers", async () => {
+  const { watchFlashcardClock } = await import("../src/services/flashcardView.js");
+  const win=new EventTarget(),doc=new EventTarget(),queue=new Set();let id=0,samples=0;
+  win.setTimeout=()=>{queue.add(++id);return id};win.clearTimeout=i=>queue.delete(i);
+  const stop=watchFlashcardClock(()=>10000,()=>{samples++;if(samples===1)win.dispatchEvent(new Event("focus"));},{win,doc,now:()=>1000});
+  assert.equal(samples,1);assert.equal(queue.size,1);stop();assert.equal(queue.size,0);
+});
