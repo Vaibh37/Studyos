@@ -67,3 +67,9 @@ test("normalize null custom names without borrowing names from other identities"
   assert.equal(readProfileName(storage,alice),"");
   assert.equal(readProfileName(storage,bob),"Bob");
 });
+
+test("show a safe fallback when provider display name is not a string", async () => {
+  const storage=memory();
+  assert.equal(readProfileName(storage,{uid:"bad",displayName:123}),"");
+  assert.equal(readProfileName(storage,{uid:"ok",displayName:"  Name  "}),"Name");
+});

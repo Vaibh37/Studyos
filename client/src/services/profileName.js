@@ -13,7 +13,7 @@ export function readProfileName(storage, user, isGuest = false) {
     // An explicitly empty custom name is valid, not a fallback request.
     if (stored !== null) return stored;
   } catch { /* Browser storage may be disabled. */ }
-  return user?.displayName?.trim() || "";
+  return typeof user?.displayName === "string" ? user.displayName.trim() : "";
 }
 
 export function writeProfileName(storage, user, isGuest, name) {
