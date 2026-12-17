@@ -102,3 +102,18 @@ test("abort a document database upgrade after a blocked open", async () => {
     else delete globalThis.indexedDB;
   }
 });
+
+test("reject invalid document scopes before touching IndexedDB", async () => {
+  const { listDocuments, getDocumentFile } = await import("../src/services/documentLibrary.js");
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  let calls = 0;
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: { open() { calls++; throw Error("unexpected database open"); } } });
+  try {
+    await assert.rejects(listDocuments(""), /Invalid document scope/);
+    await assert.rejects(listDocuments("x".repeat(181)), /Invalid document scope/);
+    await assert.rejects(getDocumentFile("owner", ""), /Invalid document scope/);
+    assert.equal(calls, 0);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor); else delete globalThis.indexedDB;
+  }
+});
