@@ -60,3 +60,10 @@ test("preserve whole Unicode code points when truncating saved profile names", a
   assert.equal(result,"a".repeat(49));
   assert.equal(result.isWellFormed(),true);
 });
+
+test("normalize null custom names without borrowing names from other identities", async () => {
+  const storage=memory();
+  writeProfileName(storage,alice,false,null);
+  assert.equal(readProfileName(storage,alice),"");
+  assert.equal(readProfileName(storage,bob),"Bob");
+});
