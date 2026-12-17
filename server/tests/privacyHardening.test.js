@@ -45,3 +45,10 @@ test("reject control characters before Firebase token verification", async () =>
   }
   assert.equal(validAuthToken("header.payload.signature"), true);
 });
+
+test("keep error logging safe when provider properties throw", async () => {
+  const { safeErrorDetails } = require("../utils/safeLogger");
+  const error = { get name() { throw new Error("secret"); }, code: "ETIMEDOUT" };
+  assert.deepEqual(safeErrorDetails(error), { type: "Error", code: "ETIMEDOUT" });
+  assert.deepEqual(safeErrorDetails({ name: "TypeError", get code() { throw new Error("secret"); } }), { type: "TypeError" });
+});

@@ -15,8 +15,9 @@ const errorCodes = new Set([
   '11000', '50', '13', '18',
 ]);
 function safeErrorDetails(error) {
-  const name = error?.name;
-  const rawCode = error?.code;
+  let name, rawCode;
+  try { name = error?.name; } catch { /* Untrusted provider getter. */ }
+  try { rawCode = error?.code; } catch { /* Untrusted provider getter. */ }
   const code = typeof rawCode === "number" || typeof rawCode === "string" ? String(rawCode) : null;
   return {
     type: errorNames.has(name) ? name : 'Error',
