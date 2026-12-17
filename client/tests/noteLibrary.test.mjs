@@ -237,3 +237,10 @@ test("legacy mixed pin values retain filter-before-sort semantics", () => {
       }
   }
 });
+
+test("note timestamps switch labels at exact relative-time thresholds", async () => {
+  const { updatedNoteLabel } = await import("../src/services/noteLibrary.js");
+  const stamp=Date.parse("2026-12-01T12:00:00Z");
+  for(const [elapsed,label] of [[-1,"Just now"],[59999,"Just now"],[60000,"1m ago"],[3599999,"59m ago"],[3600000,"1h ago"],[86400000,"1d ago"],[604799999,"6d ago"]]) assert.equal(updatedNoteLabel(stamp,stamp+elapsed),label);
+  assert.equal(updatedNoteLabel("invalid",stamp),"Recently");
+});
