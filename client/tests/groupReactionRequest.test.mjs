@@ -38,3 +38,12 @@ test("server denials and empty acknowledgements remain failures", async () => {
   assert.strictEqual(await requestGroupReaction(fixture(true, async () => denial).socket, payload), denial);
   assert.equal((await requestGroupReaction(fixture(true, async () => undefined).socket, payload)).ok, false);
 });
+
+test("synchronous socket timeout failure reports uncertainty without retry", async () => {
+  const { requestGroupReaction } = await import("../src/services/groupReactionRequest.js");
+  let calls=0;
+  const result=await requestGroupReaction({connected:true, timeout(){calls++;throw Error("socket closing");}}, {});
+  assert.equal(result.ok,false);
+  assert.match(result.message,/not confirmed/);
+  assert.equal(calls,1);
+});
