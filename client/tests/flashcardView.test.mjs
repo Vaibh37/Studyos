@@ -177,3 +177,10 @@ test("ignore invalid card timestamps when choosing the next display update", asy
   assert.equal(nextDeckDisplayChange([card(NaN),card(Infinity),card(now-1),card(now+2500)],now),now+2500);
   assert.equal(nextDeckDisplayChange([card(NaN),card(0),card(Infinity)],now),null);
 });
+
+test("search card examples and readings literally without regex interpretation", async () => {
+  const cards=[{front:"formula",back:"a",reading:"",example:"x+y?"},{front:"similar",back:"xy",reading:"かな",example:""}];
+  const index=indexFlashcardSearch(cards);
+  assert.deepEqual(searchFlashcards(index,"x+y?"),[cards[0]]);
+  assert.deepEqual(searchFlashcards(index,"かな"),[cards[1]]);assert.deepEqual(searchFlashcards(index,"x.*"),[]);
+});
