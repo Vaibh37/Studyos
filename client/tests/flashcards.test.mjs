@@ -78,3 +78,14 @@ test("restored flashcards reject impossible lapse history and validate IDs", asy
   assert.throws(()=>validateId("a".repeat(65)),/identifier/);
   assert.equal(validateId("a".repeat(64)).length,64);
 });
+
+test("reject a deck overflow atomically at the card capacity boundary", async () => {
+  const { MAX_CARDS } = await import("../src/services/flashcardCore.mjs");
+  const cards = Array.from({ length: MAX_CARDS - 1 }, (_, i) => ({ id: "card-" + i, front: "Q" + i, back: "A" + i }));
+  const deck = makeDeck({ _id: "capacity", name: "Capacity", cards }, now);
+  const full = applyDeckAction(deck, { action: "add", revision: 0, cards: [{ id: "last", front: "Q", back: "A" }] }, now);
+  assert.equal(full.cards.length, MAX_CARDS);
+  assert.throws(() => applyDeckAction(full, { action: "add", revision: full.revision, cards: [{ id: "extra", front: "Q", back: "A" }] }, now), /500 cards/);
+  assert.equal(full.cards.length, MAX_CARDS);
+  assert.equal(deck.cards.length, MAX_CARDS - 1);
+});
