@@ -67,3 +67,14 @@ test("room mixer normalizes unknown layers and recognizes an entirely muted mix"
   assert.equal(mixer.volume,35);assert.equal(canPlayRoomMixer(mixer),false);
   assert.equal(normalizeRoomMixer({layers:{rain:101}}).kind,"rain");
 });
+
+test("do not access shared anonymous room preference storage", async () => {
+  const m=await import("../src/services/roomAmbience.js");
+  let calls=0;const storage={getItem(){calls++;return '"public:quiet"'},setItem(){calls++},removeItem(){calls++}};
+  assert.equal(m.readRoomSelection(storage,undefined),null);
+  assert.equal(m.readRoomScenery(storage,null,"public:quiet","none",["none"]),"none");
+  assert.deepEqual(m.readRoomSound(storage,""),{kind:"rain",volume:35});
+  assert.equal(m.readRoomMixer(storage,null).kind,"rain");
+  m.writeRoomSelection(storage,null,"public:quiet");m.writeRoomScenery(storage,null,"public:quiet","rain");m.writeRoomSound(storage,null,{kind:"rain",volume:30});
+  assert.equal(calls,0);
+});
