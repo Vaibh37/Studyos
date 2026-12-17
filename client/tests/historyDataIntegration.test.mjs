@@ -141,3 +141,10 @@ test("reject attempts to update task-backed calendar deadlines before I/O", asyn
   }
   assert.deepEqual(fixture.reads, []);
 });
+
+test("handle malformed authenticated session list responses consistently", async () => {
+  fixture.responses = { "/api/study-sessions": { invalid: true } };
+  fixture.reads = [];
+  assert.deepEqual(await getStudySessions(false), []);
+  assert.deepEqual(fixture.reads, [["api", "/api/study-sessions"]]);
+});
