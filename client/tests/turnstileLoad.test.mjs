@@ -85,3 +85,18 @@ test("failed script attempts release handlers and deadlines and allow retry", as
   assert.equal(scripts[1].removed, true);
   assert.equal(timers.size, 0);
 });
+
+test("clean up a widget that settles during render", async (t) => {
+  const { timers } = fixture(t);
+  const { getTurnstileToken } = await import(moduleUrl + "#synchronous-render");
+  const removed = []; let executed = 0;
+  window.turnstile = {
+    render(_container, options) { options.callback("synthetic"); return "widget"; },
+    execute() { executed++; },
+    remove(id) { removed.push(id); }
+  };
+  assert.equal(await getTurnstileToken("join"), "synthetic");
+  assert.deepEqual(removed, ["widget"]);
+  assert.equal(executed, 0);
+  assert.equal(timers.size, 0);
+});

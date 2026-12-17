@@ -71,6 +71,10 @@ export async function getTurnstileToken(action) {
         "error-callback": () => cleanup(new Error("Security check failed. Please retry.")),
         "expired-callback": () => cleanup(new Error("Security check expired. Please retry.")),
       });
+      if (settled) {
+        try { turnstile.remove(widgetId); } catch { /* already removed */ }
+        return;
+      }
       turnstile.execute(widgetId);
     } catch {
       cleanup(new Error("Security check unavailable. Please retry."));
