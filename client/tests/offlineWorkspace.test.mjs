@@ -92,3 +92,9 @@ test("require an actual string generation for offline account opt-in", async () 
     assert.equal(offlineEnabled({ uid: "bob" }), false);
   } finally { if(property) Object.defineProperty(globalThis,"localStorage",property); else delete globalThis.localStorage; }
 });
+
+test("fail closed when optional offline preference JSON cannot be decoded", async () => {
+  const {offlineEnabled,offlineMarker}=await import("../src/services/offlinePreference.js");
+  const desc=Object.getOwnPropertyDescriptor(globalThis,"localStorage");Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem(){return "{"}}});
+  try {assert.equal(offlineMarker(),null);assert.equal(offlineEnabled({uid:"alice"}),false);} finally {if(desc)Object.defineProperty(globalThis,"localStorage",desc);else delete globalThis.localStorage;}
+});
