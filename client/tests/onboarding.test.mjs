@@ -102,3 +102,10 @@ test("ignore invalid tour writes without replacing stored account state", async 
   writeOnboarding(storage,key,"completed");writeOnboarding(storage,key,"unknown");
   assert.equal(readOnboarding(storage,key),"completed");
 });
+
+test("ignore malformed account IDs rather than generating shared preference keys", async () => {
+  const storage=fakeStorage();
+  for(const uid of [12,{},[],true])assert.equal(onboardingKey({uid}),null);
+  assert.equal(requestOnboarding(storage,{uid:123}),false);
+  assert.equal(onboardingKey({uid:"valid"}),"studyos_onboarding_v1:account:valid");
+});

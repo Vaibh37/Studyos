@@ -5,7 +5,7 @@ const states = new Set(["pending", "dismissed", "completed"]);
 const memory = new Map();
 
 export function onboardingKey(user, isGuest = false) {
-  return user?.uid ? prefix + "account:" + user.uid : isGuest ? prefix + "guest" : null;
+  return typeof user?.uid === "string" && user.uid ? prefix + "account:" + user.uid : isGuest ? prefix + "guest" : null;
 }
 
 export function readOnboarding(storage, key) {
