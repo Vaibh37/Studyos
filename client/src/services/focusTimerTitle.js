@@ -18,6 +18,7 @@ export function watchFocusTimerTitle(key, {
   win = window, doc = document, storage, now = Date.now, onChange = () => {}, onUpdate, manageTitle = true,
 } = {}) {
   let timeout = null;
+  let disposed = false;
   let ownedTitle = null;
   let originalTitle = doc.title;
   let snapshot = null;
@@ -31,6 +32,7 @@ export function watchFocusTimerTitle(key, {
     timeout = null;
   };
   const tick = () => {
+    if (disposed) return;
     stop();
     if (!snapshot || !["running", "paused"].includes(snapshot.status)) {
       restore();
@@ -48,7 +50,9 @@ export function watchFocusTimerTitle(key, {
     const secs = String(safe % 60).padStart(2, "0");
     const display = (hours ? hours + ":" : "") + minutes + ":" + secs;
     onChange({ status: safe === 0 ? "complete" : snapshot.status, label: safe === 0 ? "Finish" : display, description: safe === 0 ? "Open Focus to check completion" : (running ? "Focus running" : "Focus paused") + " · " + display });
+    if (disposed) return;
     onUpdate?.({ status: snapshot.status, seconds: safe, display, taskId: typeof snapshot.taskId === "string" ? snapshot.taskId : null });
+    if (disposed) return;
     if (manageTitle) {
       if (ownedTitle === null || doc.title !== ownedTitle) originalTitle = doc.title;
       ownedTitle = safe === 0 ? "Focus complete — StudyOS" : display + (running ? "" : " · Paused") + " — StudyOS";
@@ -75,6 +79,8 @@ export function watchFocusTimerTitle(key, {
   doc.addEventListener("visibilitychange", refresh);
   refresh();
   return () => {
+    if (disposed) return;
+    disposed = true;
     stop();
     win.removeEventListener("storage", onStorage);
     win.removeEventListener(FOCUS_TIMER_EVENT, onLocalChange);
