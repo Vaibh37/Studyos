@@ -487,3 +487,14 @@ test("Focus ranking requires per-user server-timed, one-use sessions and rejects
     }
   }
 });
+
+test("scope ranking eligibility to verified activity and first completion", async () => {
+  const { leaderboardActivityFilters } = require("../utils/leaderboardActivityFilters");
+  const from = new Date("2026-12-10T00:00:00Z"), to = new Date("2026-12-17T00:00:00Z");
+  const filter = leaderboardActivityFilters(["uid"], from, to);
+  assert.deepEqual(filter.sessions.userId, { $in: ["uid"] });
+  assert.deepEqual(filter.sessions.startedAt, { $gte: from, $lte: to });
+  assert.equal(filter.sessions.$or[0].verified, true); assert.ok(filter.sessions.$or[1].createdAt.$lt < from);
+  assert.deepEqual(filter.tasks.$or, [{ firstCompletedAt: { $gte: from, $lte: to } }, { firstCompletedAt: null, completedAt: { $gte: from, $lte: to } }]);
+  assert.equal(filter.tasks.completed, true);
+});
