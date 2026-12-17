@@ -103,3 +103,10 @@ test("bracketed IPs normalize only when both delimiters are present", () => {
     assert.equal(normalizeIp(ip), null);
   }
 });
+
+test("trust the resolved Express address over spoofable forwarding headers", async () => {
+  const { getClientIp } = require("../utils/clientIp");
+  const request = { ip: "::ffff:203.0.113.10", headers: { "x-forwarded-for": "198.51.100.1" }, socket: { remoteAddress: "192.0.2.2" } };
+  assert.equal(getClientIp(request, 3), "203.0.113.10");
+  assert.equal(getClientIp({ ...request, ip: "invalid" }, 3), null);
+});
