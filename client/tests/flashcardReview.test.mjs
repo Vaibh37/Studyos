@@ -62,3 +62,9 @@ test("reject legacy review responses missing the reviewed card", async () => {
   assert.throws(()=>mergeReviewResponse(deck,"second",incomplete), { uncertain:true });
   assert.equal(mergeReviewResponse(deck,"second",updated),updated);
 });
+
+test("keep compact review errors explicitly uncertain after malformed timestamps", async () => {
+  const next=applyDeckAction(deck,{action:"review",revision:0,cardId:"second",rating:"again"},now+1);
+  assert.throws(()=>mergeReviewResponse(deck,"second",{...response(next,"second"),updatedAt:"invalid"}),{uncertain:true});
+  assert.equal(deck.revision,0);
+});
