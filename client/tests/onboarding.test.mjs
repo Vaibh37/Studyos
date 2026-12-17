@@ -96,3 +96,9 @@ test("preserve explicit tour reset if browser storage cannot remove a stale pref
   assert.equal(value,"pending");
   writeOnboarding(storage,key,"completed");
 });
+
+test("ignore invalid tour writes without replacing stored account state", async () => {
+  const storage=fakeStorage(),key=onboardingKey(account("invalid-write"));
+  writeOnboarding(storage,key,"completed");writeOnboarding(storage,key,"unknown");
+  assert.equal(readOnboarding(storage,key),"completed");
+});
