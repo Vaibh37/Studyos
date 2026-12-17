@@ -76,3 +76,11 @@ test("direct task focus carries only opaque IDs and general sessions are unlinke
   assert.equal(resolvePlanFocusIntent(general, "guest", []).taskId, null);
   assert.equal(resolvePlanFocusIntent({ studyPlan: { ...intent.studyPlan, taskId: "x".repeat(129) } }, "guest", []).taskId, null);
 });
+
+test("study plan budgets bound fractional and nonfinite available minutes", async () => {
+  const { defaultPlanBudget, buildStudyPlan } = await import("../src/services/studyPlan.js");
+  for(const value of [NaN,Infinity,-1,0]) assert.equal(defaultPlanBudget(value),0);
+  assert.equal(defaultPlanBudget(.25),1);assert.equal(defaultPlanBudget(35.9),35);assert.equal(defaultPlanBudget(180),90);
+  const plan=buildStudyPlan([], "2026-12-17",90);
+  assert.equal(plan.focusMinutes,40);assert.equal(plan.unusedMinutes,50);
+});
