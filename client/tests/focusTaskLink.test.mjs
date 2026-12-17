@@ -65,3 +65,12 @@ test("completion verifies saved identity and status before notifying the workspa
     assert.equal(notified, false);
   }
 });
+
+test("skip all task data access for invalid focus references", async () => {
+  const f=fixture();
+  for (const id of [null, "", "x".repeat(129), {}]) {
+   assert.equal(await f.link.readFocusTask(false,alice,id),null);
+   assert.deepEqual(await f.link.completeFocusTask(false,alice,id),{missing:true});
+  }
+  assert.deepEqual(f.calls,[]);
+});
