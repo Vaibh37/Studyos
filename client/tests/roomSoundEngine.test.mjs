@@ -159,3 +159,13 @@ test("cleanup follows the audio clock and handles suspended contexts and disposa
   engine.sync(rain);
   assert.equal(ctx.sources.length, 3);
 });
+
+test("prevent disposed audio engine from restarting", async () => {
+  const context = fakeAudio();
+  const engine = createRoomSoundEngine(context);
+  await engine.dispose();
+  const resumes = context.resumes;
+  await engine.start({ rain: 50 });
+  assert.equal(context.resumes, resumes);
+  assert.equal(context.state, "closed");
+});
