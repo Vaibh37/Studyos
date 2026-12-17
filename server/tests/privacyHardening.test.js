@@ -37,3 +37,11 @@ test('authentication token preflight rejects whitespace without changing the siz
   assert.equal(validAuthToken('a'.repeat(8192)), true);
   assert.equal(validAuthToken('a'.repeat(8193)), false);
 });
+
+test("reject control characters before Firebase token verification", async () => {
+  const { validAuthToken } = require("../utils/authToken");
+  for (const char of ["\0", "\x01", "\x1b", "\x7f", "\x85", "\x9f"]) {
+    assert.equal(validAuthToken("header." + char + ".signature"), false);
+  }
+  assert.equal(validAuthToken("header.payload.signature"), true);
+});
