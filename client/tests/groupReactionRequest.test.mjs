@@ -54,3 +54,9 @@ test("handle absent reaction socket as disconnected", async () => {
   assert.equal(result.ok, false);
   assert.match(result.message, /Not connected/);
 });
+
+test("never emit an acknowledgement request when connection is already absent", async () => {
+  const {requestGroupReaction}=await import("../src/services/groupReactionRequest.js");let calls=0;
+  const result=await requestGroupReaction({connected:false,timeout(){calls++;throw Error("unexpected")}}, {messageId:"x"});
+  assert.equal(result.ok,false);assert.equal(calls,0);
+});
