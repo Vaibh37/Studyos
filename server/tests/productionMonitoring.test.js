@@ -316,3 +316,17 @@ test("avoid pinging an unavailable database connection", async () => {
   assert.equal(await pingMongo({ readyState: 1, db }), true);
   assert.equal(calls, 1);
 });
+
+test("reject new requests immediately when shutdown starts", async () => {
+  const { createServerLifecycle } = require("../utils/serverLifecycle");
+  let next = 0, status; const headers = {}, response = { set(key, value) { headers[key] = value; }, status(value) { status = value; return this; }, json(value) { return value; } };
+  const lifecycle = createServerLifecycle({ closeTransport: async () => {}, closeDatabases: async () => {}, flushMetrics() {}, logError() {} });
+  lifecycle.rejectNewRequests({}, response, () => next++);
+  const shutdown = lifecycle.shutdown();
+  assert.equal(lifecycle.shutdown(), shutdown);
+  lifecycle.rejectNewRequests({}, response, () => next++);
+  assert.equal(status, 503);
+  assert.deepEqual(headers, { Connection: "close", "Retry-After": "5" });
+  assert.equal(next, 1);
+  assert.equal(await shutdown, true);
+});
