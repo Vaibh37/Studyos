@@ -109,3 +109,11 @@ test("ignore malformed account IDs rather than generating shared preference keys
   assert.equal(requestOnboarding(storage,{uid:123}),false);
   assert.equal(onboardingKey({uid:"valid"}),"studyos_onboarding_v1:account:valid");
 });
+
+test("prioritize an authenticated tour identity over a stale guest flag", async () => {
+  const storage=fakeStorage(),user=account("guest-flag");
+  requestOnboarding(storage,user,true);
+  assert.equal(readOnboarding(storage,onboardingKey(user)),"pending");
+  assert.equal(readOnboarding(storage,onboardingKey(null,true)),null);
+  clearOnboarding(storage,onboardingKey(user));
+});
