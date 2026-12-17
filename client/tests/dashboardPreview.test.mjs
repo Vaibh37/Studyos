@@ -128,3 +128,10 @@ test("large unsorted histories read each date once and retain only the visible p
   assert(oldEventReads > eventReads * 10);
   t.diagnostic(`40,000 records: task date reads ${oldTaskReads} → ${taskReads}; event date reads ${oldEventReads} → ${eventReads}; elapsed ${oldMs.toFixed(1)} → ${newMs.toFixed(1)} ms (informational)`);
 });
+
+test("legacy unknown priorities use the medium rank without prototype lookups", () => {
+  const today = "2026-11-30";
+  const tasks = ["low", "__proto__", "constructor", "high", "toString"].map(priority => ({ priority, dueDate: today }));
+  assert.deepEqual(getDashboardTaskPreview(tasks, today).items.map(task => task.priority),
+    ["high", "__proto__", "constructor", "toString", "low"]);
+});
