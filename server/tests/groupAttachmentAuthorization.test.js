@@ -410,3 +410,12 @@ test("attachment metadata batches retain synchronous failures and finish a parti
     { status: "fulfilled", value: "4" },
   ]);
 });
+
+test("avoid metadata I/O for an unconsumed attachment iterator", async () => {
+  const { attachmentMetadataBatches } = require("../utils/attachmentMetadataBatches");
+  let calls = 0;
+  const iterator = attachmentMetadataBatches([{ storageKey: "key" }], () => { calls++; });
+  assert.equal((await iterator.return()).done, true); assert.equal(calls, 0);
+  const empty = attachmentMetadataBatches([], () => { calls++; });
+  assert.equal((await empty.next()).done, true); assert.equal(calls, 0);
+});
