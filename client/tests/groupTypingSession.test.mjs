@@ -95,3 +95,13 @@ test("a connection rejecting after disposal cannot update the former typing sess
   assert.deepEqual(f.events, []);
   assert.equal(f.timers.size, 0);
 });
+
+test("keep preconnecting separate from announcing typing", async () => {
+  const f = fixture();
+  f.session.connect(); await f.flush(); await f.resolve();
+  assert.equal(f.connections, 1);
+  assert.deepEqual(f.events, []);
+  assert.equal(f.timers.size, 0);
+  f.session.dispose();
+  assert.equal(f.listeners.size, 0);
+});
