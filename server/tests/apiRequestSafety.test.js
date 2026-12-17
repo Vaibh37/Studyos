@@ -231,3 +231,9 @@ test("literal search preserves metacharacters, NULs and length boundaries", () =
   assert.equal(parseLiteralSearch("a\0b").pattern.test("a\\x00b"), false);
   assert.equal(parseLiteralSearch("a\\x00b").pattern.test("a\0b"), false);
 });
+
+test("reject non-string search input without calling custom coercion", async () => {
+  const { parseLiteralSearch } = require("../utils/literalSearch");
+  const query = { toString() { throw Error("must not coerce"); } };
+  assert.deepEqual(parseLiteralSearch(query), { error: "Search must be text" }); assert.deepEqual(parseLiteralSearch("   "), { pattern: null });
+});
