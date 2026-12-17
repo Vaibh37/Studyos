@@ -98,3 +98,12 @@ test("actual auth check-in keeps the server's timezone and concurrency/owner sem
     if (opened) { await mongoose.connection.dropDatabase(); await mongoose.disconnect(); }
   }
 });
+
+test("resolve leap-day midnight in a UTC plus fourteen zone", async () => {
+  const { createVisitStreakDay } = require("../utils/visitStreakDay");
+  const midnight = Date.parse("2028-02-28T10:00:00Z");
+  const day = createVisitStreakDay("Pacific/Kiritimati", midnight);
+  assert.equal(day.today, "2028-02-29");
+  assert.equal(day.nextCheckInDelay(midnight), 86400000);
+  assert.equal(day.nextCheckInDelay(midnight + 86400001), 0);
+});
