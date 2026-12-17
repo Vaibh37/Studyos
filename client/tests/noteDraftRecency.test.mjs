@@ -67,3 +67,9 @@ test("remove a recovered draft already matching an authoritative save", async ()
   assert.equal(store.recover(alice,{...a,...changed}),null);
   assert.equal(store.hasUnsaved(alice),false);assert.equal(notifications.at(-1),false);
 });
+
+test("keep draft subject references opaque for both populated ID shapes", async () => {
+  assert.equal(noteFields({subjectId:{_id:"subject-id",name:"Private"}}).subjectId,"subject-id");
+  assert.equal(noteFields({subjectId:{id:"legacy-id",name:"Private"}}).subjectId,"legacy-id");
+  assert.equal(noteFields({subjectId:{name:"Private"}}).subjectId,"");
+});
