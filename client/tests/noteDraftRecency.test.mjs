@@ -46,3 +46,10 @@ test("account switches discard unsaved note drafts and ignore stale save acknowl
   store.remember("bob",note,{...fields,content:"bob draft"});store.commit("alice",note,fields,{...note,content:"private"});
   assert.equal(store.recover("bob",note).fields.content,"bob draft");
 });
+
+test("isolate recovered note draft fields from caller mutation", async () => {
+  const store=createNoteDraftStore();store.activate(alice);const changed=edit(a,"original draft");
+  store.remember(alice,a,changed);changed.content="outside mutation";
+  const recovered=store.recover(alice,a);recovered.fields.content="another mutation";
+  assert.equal(store.recover(alice,a).fields.content,"original draft");
+});
