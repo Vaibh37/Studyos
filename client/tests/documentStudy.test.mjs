@@ -136,3 +136,10 @@ test("clamp document source links to a valid supported page", async () => {
   assert.equal(pageNumber(501),500); assert.equal(pageNumber(1.5),1); assert.equal(pageNumber(-10),1);
   assert.equal(sourceLink(id,501),"/app/notes?source="+id+"&page=500");
 });
+
+test("deduplicate repeated quotes on a single source page only", async () => {
+  const { buildDocumentNote }=await import("../src/services/documentStudyCore.mjs");
+  const doc={id:"f".repeat(64),name:"Book.pdf",pages:3};
+  const note=buildDocumentNote(doc,[{page:1,text:"same"},{page:1,text:"same"},{page:2,text:"same"}],"");
+  assert.equal(note.content.match(/> same/g).length,2);
+});
