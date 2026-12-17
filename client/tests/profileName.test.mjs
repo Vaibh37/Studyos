@@ -52,3 +52,11 @@ test("unavailable storage falls back to the signed-in name and missing identity 
   writeProfileName(storage, alice, false, "  " + "a".repeat(60) + "  ");
   assert.equal(readProfileName(storage, alice), "a".repeat(50));
 });
+
+test("preserve whole Unicode code points when truncating saved profile names", async () => {
+  const storage=memory();
+  writeProfileName(storage,alice,false,"a".repeat(49)+"🦊");
+  const result=readProfileName(storage,alice);
+  assert.equal(result,"a".repeat(49));
+  assert.equal(result.isWellFormed(),true);
+});

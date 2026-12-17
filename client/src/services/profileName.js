@@ -19,7 +19,7 @@ export function readProfileName(storage, user, isGuest = false) {
 export function writeProfileName(storage, user, isGuest, name) {
   const key = profileNameKey(user, isGuest);
   if (!key) return;
-  storage.setItem(key, String(name ?? "").trim().slice(0, 50));
+  storage.setItem(key, String(name ?? "").trim().slice(0, 50).replace(/[\uD800-\uDBFF]$/, ""));
 }
 
 export function clearProfileName(storage, user, isGuest = false) {
