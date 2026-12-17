@@ -46,3 +46,8 @@ test("motion preferences tolerate blocked storage and anonymous sessions", async
   assert.equal(readRoomMotion({getItem:()=>assert.fail("anonymous read")},null),"system");
   assert.equal(roomMotionEnabled("system",true),false);assert.equal(resolveRoomScene("unsupported").scene,"none");
 });
+
+test("return no weather particles for nonanimated or unknown scenery", async () => {
+  const { weatherParticles } = await import("../src/services/roomScenery.js");
+  assert.deepEqual(weatherParticles("none"), []); assert.deepEqual(weatherParticles("unknown"), []); assert.deepEqual(weatherParticles(undefined), []);
+});
