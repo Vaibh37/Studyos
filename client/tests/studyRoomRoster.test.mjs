@@ -123,3 +123,9 @@ test("keep malformed infinite presence durations out of the display", async () =
   for (const elapsedMs of [Infinity, -Infinity, NaN]) assert.equal(participantDisplaySeconds({ elapsedMs, startedAt: null }, 0), 0);
   assert.equal(participantDisplaySeconds({ elapsedMs: 1999, startedAt: null }, 0), 1);
 });
+
+test("retain stable equal durations independently of previous sorting calls", async () => {
+  const a={id:"a",elapsedMs:1000,startedAt:null}, b={id:"b",elapsedMs:1000,startedAt:null};
+  const sort=createRoomParticipantOrder([b,a],"self","duration");
+  assert.deepEqual(sort(0),[b,a]);assert.equal(sort(1000),sort(0));
+});
