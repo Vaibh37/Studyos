@@ -101,3 +101,9 @@ test("stale preview cleanup cannot remove a replacement subscription", async () 
   assert.deepEqual(seen, ["new"]);
   assert.equal(disconnected,1);
 });
+
+test("fall back immediately when a preview has no mounted target", async () => {
+  const {observe,instances}=fixture();let calls=0;
+  const clean=observe(null,()=>calls++);
+  assert.equal(calls,1);assert.equal(instances.length,0);assert.doesNotThrow(clean);
+});
