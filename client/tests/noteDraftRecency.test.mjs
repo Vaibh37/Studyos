@@ -36,3 +36,13 @@ test("a late save acknowledgement updates the original base without promoting an
   assert.equal(store.latestId(alice), "b");
   assert.deepEqual(store.recover(alice, updated), { fields: edit(a, "unsaved follow-up"), conflict: false });
 });
+
+test("account switches discard unsaved note drafts and ignore stale save acknowledgements", async () => {
+  const { createNoteDraftStore, noteFields } = await import("../src/services/noteDrafts.js");
+  const store=createNoteDraftStore(), note={_id:"shared-id",title:"A",content:"base"}, fields={...noteFields(note),content:"private"};
+  store.activate("alice");store.remember("alice",note,fields);assert(store.hasUnsaved("alice"));
+  store.activate("bob");store.remember("alice",note,fields);
+  assert.equal(store.recover("bob",note),null);assert.equal(store.latestId("bob"),"");
+  store.remember("bob",note,{...fields,content:"bob draft"});store.commit("alice",note,fields,{...note,content:"private"});
+  assert.equal(store.recover("bob",note).fields.content,"bob draft");
+});
