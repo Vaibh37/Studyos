@@ -85,3 +85,14 @@ test("unidentified onboarding requests never touch browser storage", async () =>
   assert.equal(onboardingKey(null),null);assert.equal(requestOnboarding(storage,null),false);assert.equal(shouldOfferOnboarding(storage,null),false);
   writeOnboarding(storage,null,"pending");clearOnboarding(storage,null);
 });
+
+test("preserve explicit tour reset if browser storage cannot remove a stale preference", async () => {
+  const user = account("blocked-remove-test"), key = onboardingKey(user);
+  let value = "completed";
+  const storage = { getItem: () => value, removeItem() { throw Error("blocked"); }, setItem(_key, next) { value = next; } };
+  clearOnboarding(storage, key);
+  assert.equal(readOnboarding(storage,key), null);
+  assert.equal(requestOnboarding(storage,user), true);
+  assert.equal(value,"pending");
+  writeOnboarding(storage,key,"completed");
+});

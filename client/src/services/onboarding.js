@@ -30,8 +30,7 @@ export function writeOnboarding(storage, key, status) {
 
 export function clearOnboarding(storage, key) {
   if (!key) return;
-  memory.delete(key);
-  try { storage.removeItem(key); } catch { /* Storage unavailable. */ }
+  try { storage.removeItem(key); memory.delete(key); } catch { memory.set(key, null); }
 }
 
 // Only an explicit Guest entry or a successful new Firebase account
