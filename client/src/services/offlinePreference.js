@@ -8,6 +8,6 @@ export function offlineMarker() {
 }
 export function offlineEnabled(user) {
   const marker = offlineMarker();
-  return Boolean(user?.uid && marker?.owner === user.uid && /^[a-f0-9-]{36}$/.test(marker.generation));
+  return Boolean(user?.uid && marker?.owner === user.uid && typeof marker.generation === "string" && /^[a-f0-9-]{36}$/.test(marker.generation));
 }
 export const emitOfflineChange = () => window.dispatchEvent(new Event(OFFLINE_EVENT));
