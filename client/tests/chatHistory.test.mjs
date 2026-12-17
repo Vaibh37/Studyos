@@ -120,3 +120,13 @@ test("isolate pending history replay from a previously selected group", async ()
   tracker.record("current", rows => [...rows, { _id: "live" }]);
   assert.deepEqual(tracker.resolve(current, []), [{ _id: "live" }]);
 });
+
+test("ignore delayed reactions for redacted chat messages", async () => {
+  const { applyReactionUpdate } = await import("../src/services/chatHistory.js");
+  const redacted = Object.freeze({ _id: "redacted", isUnsent: true, reactions: [] });
+  const other = Object.freeze({ _id: "other", reactions: [] });
+  const messages = [redacted, other];
+  assert.equal(applyReactionUpdate(messages, null), messages);
+  const result = applyReactionUpdate(messages, { messageId: "redacted", reactions: [{ emoji: "👍" }] });
+  assert.equal(result[0], redacted); assert.equal(result[1], other);
+});
