@@ -56,3 +56,10 @@ test("tolerate inaccessible optional desk preference writes", async () => {
   assert.doesNotThrow(()=>writeDesk(storage,"uid",{accessory:"plant"}));
   assert.deepEqual(readDesk(storage,"uid"),DEFAULT_DESK);
 });
+
+test("do not share mutable default desk appearance objects", async () => {
+  const { normalizeDesk, DEFAULT_DESK }=await import("../src/services/studyDesk.js");
+  const first=normalizeDesk(undefined);first.lamp="round";
+  assert.equal(normalizeDesk(undefined).lamp,"angle");
+  assert.equal(DEFAULT_DESK.lamp,"angle");
+});
