@@ -2,13 +2,13 @@
 // The signal also cancels native fetch, including a pending response body.
 export function withDeadline(operation, { timeoutMs, signal: parent, timeoutError } = {}) {
   const controller = new AbortController();
-  const abortFromParent = () => controller.abort(parent.reason || new DOMException("Request cancelled", "AbortError"));
+  const abortFromParent = () => controller.abort(parent.reason);
   if (parent?.aborted) abortFromParent();
   else parent?.addEventListener("abort", abortFromParent, { once: true });
 
   let timer, onAbort;
   const aborted = new Promise((_, reject) => {
-    onAbort = () => reject(controller.signal.reason || new DOMException("Request cancelled", "AbortError"));
+    onAbort = () => reject(controller.signal.reason);
     if (controller.signal.aborted) onAbort();
     else controller.signal.addEventListener("abort", onAbort, { once: true });
   });
