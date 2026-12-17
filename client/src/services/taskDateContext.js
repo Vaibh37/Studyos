@@ -14,15 +14,20 @@ export function sameTaskDateContext(a, b) {
 export function watchTaskDateContext(onSample, { win = window, doc = document, now = Date.now } = {}) {
   let timer = null;
   let stopped = false;
+  let sampling = false;
   function clear() {
     if (timer !== null) win.clearTimeout(timer);
     timer = null;
   }
   function sample() {
+    if (sampling) return;
     clear();
     if (stopped || doc.hidden) return;
     const current = new Date(now());
-    onSample(getTaskDateContext(current));
+    sampling = true;
+    try { onSample(getTaskDateContext(current)); }
+    finally { sampling = false; }
+    if (stopped || doc.hidden) return;
     const midnight = new Date(current);
     midnight.setHours(24, 0, 0, 0);
     timer = win.setTimeout(sample, Math.max(1, midnight - current));
