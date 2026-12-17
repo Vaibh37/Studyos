@@ -83,3 +83,9 @@ test("use the same deterministic rain loop when a saved audio type is unknown", 
   const seed=()=>{let n=1;return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296}};
   assert.deepEqual(createAmbientSamples("invalid",1000,seed()),createAmbientSamples("rain",1000,seed()));
 });
+
+test("recover optional ambience from corrupt preference data", async () => {
+  const store={getItem(){return "{malformed"},setItem(){throw Error("blocked")},removeItem(){throw Error("blocked")}};
+  assert.deepEqual(readRoomSound(store,"u"),{kind:"rain",volume:35});assert.equal(readRoomSelection(store,"u"),null);
+  assert.doesNotThrow(()=>writeRoomSelection(store,"u",null));assert.doesNotThrow(()=>writeRoomSound(store,"u",{kind:"rain",volume:5}));
+});
