@@ -89,3 +89,9 @@ test("recover optional ambience from corrupt preference data", async () => {
   assert.deepEqual(readRoomSound(store,"u"),{kind:"rain",volume:35});assert.equal(readRoomSelection(store,"u"),null);
   assert.doesNotThrow(()=>writeRoomSelection(store,"u",null));assert.doesNotThrow(()=>writeRoomSound(store,"u",{kind:"rain",volume:5}));
 });
+
+test("round fractional mixer gains without carrying arbitrary extra layers", async () => {
+  const {normalizeRoomMixer}=await import("../src/services/roomAmbience.js");
+  const mix=normalizeRoomMixer({volume:35.6,layers:{rain:12.6,ocean:-1,brown:105,fan:NaN,unknown:100}});
+  assert.equal(mix.volume,36);assert.deepEqual(mix.layers,{rain:13,ocean:0,brown:100,fan:0});
+});
