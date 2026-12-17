@@ -86,3 +86,11 @@ test("large historical library reads each source date once and only inspects rel
   assert.equal(durations,30);
   t.diagnostic(`30,000 sessions: date reads 60,000 → 30,000; duration reads 30,030 → 30; local elapsed ${beforeMs.toFixed(2)} → ${afterMs.toFixed(2)} ms (informational)`);
 });
+
+test("exclude sessions from outside the displayed local week", async () => {
+  const now = new Date(2026, 11, 17, 12);
+  const sessions = [{ startedAt: new Date(2026,11,7,12).toISOString(), durationSeconds: 3600 }, { startedAt: now.toISOString(), durationSeconds: 120 }];
+  const result = getDashboardFocusSummary(sessions, now);
+  assert.equal(result.focusedSeconds, 120);
+  assert.equal(result.week.days.reduce((sum, day) => sum + day.seconds, 0), 120);
+});
