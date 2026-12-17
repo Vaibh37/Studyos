@@ -96,3 +96,10 @@ test("recompute due counts at the zero timestamp without exposing card text", as
   assert.equal(readGuestDeckSummary(summary,0).stats.due,1);
   assert.equal(readGuestDeckSummary(summary,0).stats.nextDue,1000);assert(!JSON.stringify(summary).includes("private"));
 });
+
+test("give each library render an independent derived stats object", async () => {
+  const {buildGuestDeckSummary,readGuestDeckSummary}=await import("../src/services/guestDeckSummary.js");
+  const summary=buildGuestDeckSummary({_id:"one",cards:[{stage:"review",dueAt:10}]});
+  const first=readGuestDeckSummary(summary,10);first.stats.due=999;
+  assert.equal(readGuestDeckSummary(summary,10).stats.due,1);assert.equal(readGuestDeckSummary(summary,0).stats.due,0);
+});
