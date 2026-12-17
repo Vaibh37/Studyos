@@ -129,3 +129,10 @@ test("keep truncated PDF names well-formed at the length limit", async () => {
   const name=documentName("a".repeat(179)+"🦊.pdf");
   assert.equal(name,"a".repeat(179)); assert.equal(name.isWellFormed(),true);
 });
+
+test("clamp document source links to a valid supported page", async () => {
+  const { pageNumber, sourceLink }=await import("../src/services/documentStudyCore.mjs");
+  const id="f".repeat(64);
+  assert.equal(pageNumber(501),500); assert.equal(pageNumber(1.5),1); assert.equal(pageNumber(-10),1);
+  assert.equal(sourceLink(id,501),"/app/notes?source="+id+"&page=500");
+});
