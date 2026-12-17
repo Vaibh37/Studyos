@@ -42,12 +42,14 @@ export function watchFlashcardClock(getNextWake, onSample, {
 } = {}) {
   let timeout = null;
   let stopped = false;
+  let sampling = false;
   function sample() {
-    if (stopped) return;
+    if (stopped || sampling) return;
     if (timeout !== null) win.clearTimeout(timeout);
     timeout = null;
     const time = now();
-    onSample(time);
+    sampling = true;
+    try { onSample(time); } finally { sampling = false; }
     if (stopped) return;
     const next = getNextWake(time);
     if (Number.isFinite(next)) {
