@@ -109,3 +109,8 @@ test("a reentrant focus event keeps only one scheduled wake and cleanup removes 
   stop();
   assert.equal(c.queue.size, 0);
 });
+
+test("calculate sub-second and already-expired focus remaining values", async () => {
+  const {focusRemainingSeconds}=await import("../src/services/focusCountdown.js");
+  assert.equal(focusRemainingSeconds(11001,10000),2);assert.equal(focusRemainingSeconds(10001,10000),1);assert.equal(focusRemainingSeconds(9999,10000),0);
+});
