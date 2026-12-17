@@ -172,3 +172,9 @@ test("skip library inspection entirely when no subjects exist", async () => {
   const inaccessible=new Proxy([], {get(){throw Error("unexpected history scan")}});
   assert.equal(buildSubjectMetrics([],inaccessible,inaccessible,inaccessible).size,0);
 });
+
+test("retain valid total focus when a legacy session has no usable date", async () => {
+  const {buildSubjectMetrics}=await import("../src/services/subjectMetrics.js");
+  const m=buildSubjectMetrics([{_id:"s",name:"Math"}],[],[{subjectId:"s",durationSeconds:60,startedAt:"invalid"}],[],new Date(2026,11,17)).get("s");
+  assert.equal(m.totalFocusSeconds,60);assert.equal(m.sessionCount,1);assert.equal(m.weekFocusSeconds,0);assert.equal(m.lastStudiedAt,null);
+});
