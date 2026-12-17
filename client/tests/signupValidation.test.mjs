@@ -21,3 +21,9 @@ test("registration validates trimmed name and exact password boundaries", async 
   assert.throws(()=>validateSignup({name:"a".repeat(MAX_SIGNUP_NAME_LENGTH+1),password:"abc123"}),/50/);
   for(const password of [123456,["abc123"],"abc12"]) assert.throws(()=>validateSignup({name:"Alice",password}),/password/);
 });
+
+test("validate name limit on trimmed input while preserving password whitespace", async () => {
+  const {validateSignup}=await import("../src/services/signupValidation.js");
+  assert.equal(validateSignup({name:"  "+"a".repeat(50)+"  ",password:" a123 "}),"a".repeat(50));
+  assert.throws(()=>validateSignup({name:"a".repeat(51),password:" a123 "}),/50 characters/);
+});
