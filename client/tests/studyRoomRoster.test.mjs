@@ -118,3 +118,8 @@ test("running desk elapsed time never becomes negative after clock rollback", as
   assert.equal(participantDisplaySeconds(row,9000),2);
   assert.equal(participantDisplaySeconds({...row,startedAt:null,elapsedMs:-1000},9000),0);
 });
+
+test("keep malformed infinite presence durations out of the display", async () => {
+  for (const elapsedMs of [Infinity, -Infinity, NaN]) assert.equal(participantDisplaySeconds({ elapsedMs, startedAt: null }, 0), 0);
+  assert.equal(participantDisplaySeconds({ elapsedMs: 1999, startedAt: null }, 0), 1);
+});
