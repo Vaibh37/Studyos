@@ -113,3 +113,8 @@ test("retain observed server unavailability when error JSON is malformed", async
   const result=await checkPublicStatus(api,{fetcher:async()=>new Response("broken",{status:503,headers:{"Content-Type":"application/json"}})});
   assert.equal(result.api,"unavailable");assert.equal(result.uptimeSeconds,null);
 });
+
+test("do not expose fabricated links from GitHub monitoring metadata", async () => {
+  const result=parseMonitorRuns({workflow_runs:[{id:123,event:"schedule",head_branch:"main",status:"completed",created_at:"2026-12-17T00:00:00Z",conclusion:"cancelled",html_url:"https://evil.example"}]});
+  assert.equal(result[0].result,"inconclusive");assert.equal(result[0].url,"https://github.com/Vaibh37/Studyos/actions/runs/123");
+});
