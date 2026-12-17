@@ -53,3 +53,10 @@ test("isolate recovered note draft fields from caller mutation", async () => {
   const recovered=store.recover(alice,a);recovered.fields.content="another mutation";
   assert.equal(store.recover(alice,a).fields.content,"original draft");
 });
+
+test("reject note draft deletion and clearing from a different scope", async () => {
+  const store=createNoteDraftStore();store.activate(alice);
+  store.remember(alice,a,edit(a,"secret"));store.remove(bob,"a");store.clear(bob);
+  assert.ok(store.hasUnsaved(alice));assert.equal(store.recover(bob,a),null);
+  store.clear(alice);assert.equal(store.hasUnsaved(alice),false);
+});
