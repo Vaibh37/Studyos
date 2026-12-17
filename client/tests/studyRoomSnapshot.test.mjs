@@ -113,3 +113,12 @@ test("unchanged empty room snapshots reuse state but new clock offsets do not", 
   const updated=applyRoomSnapshot(prior,{roomId:"public:quiet",participants:[],serverNow:99},100);
   assert.notStrictEqual(updated,prior);assert.strictEqual(updated.participants,prior.participants);assert.equal(updated.offset,-1);
 });
+
+test("retain room participant identity only under identical server clock offset", async () => {
+  const { applyRoomSnapshot }=await import("../src/services/studyRoomSnapshot.js");
+  const p={roomId:"r",participants:[{id:"a",desk:{lamp:"angle"}}],offset:5};
+  const incoming={roomId:"r",participants:structuredClone(p.participants),serverNow:15};
+  assert.equal(applyRoomSnapshot(p,incoming,10),p);
+  const changed=applyRoomSnapshot(p,incoming,9);
+  assert.equal(changed.participants,p.participants);assert.equal(changed.offset,6);
+});
