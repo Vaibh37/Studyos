@@ -73,3 +73,9 @@ test("keep draft subject references opaque for both populated ID shapes", async 
   assert.equal(noteFields({subjectId:{id:"legacy-id",name:"Private"}}).subjectId,"legacy-id");
   assert.equal(noteFields({subjectId:{name:"Private"}}).subjectId,"");
 });
+
+test("do not create a draft until a note has a stable identifier", async () => {
+  const store=createNoteDraftStore();store.activate(alice);
+  store.remember(alice,{title:"Unsaved creation"},edit(a,"draft"));
+  assert.equal(store.hasUnsaved(alice),false);assert.equal(store.latestId(alice),"");
+});
