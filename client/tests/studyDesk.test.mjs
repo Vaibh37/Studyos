@@ -49,3 +49,10 @@ test("avoid reading account desk preferences without an identity", async () => {
   assert.equal(readDesk(storage,"user").character,"long");
   writeDesk(storage,null,{character:"long"});
 });
+
+test("tolerate inaccessible optional desk preference writes", async () => {
+  const { writeDesk, readDesk, DEFAULT_DESK }=await import("../src/services/studyDesk.js");
+  const storage={getItem(){throw Error("blocked")},setItem(){throw Error("blocked")}};
+  assert.doesNotThrow(()=>writeDesk(storage,"uid",{accessory:"plant"}));
+  assert.deepEqual(readDesk(storage,"uid"),DEFAULT_DESK);
+});
