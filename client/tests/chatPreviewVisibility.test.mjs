@@ -107,3 +107,11 @@ test("fall back immediately when a preview has no mounted target", async () => {
   const clean=observe(null,()=>calls++);
   assert.equal(calls,1);assert.equal(instances.length,0);assert.doesNotThrow(clean);
 });
+
+test("release an activated preview even if its callback fails", async () => {
+  const {observe,instances,target}=fixture(),card=target({});
+  const dispose=observe(card,()=>{throw Error("preview failed")});
+  assert.throws(()=>instances[0].emit([[card,true]]),/preview failed/);
+  assert.equal(instances[0].targets.size,0);assert.equal(instances[0].disconnects,1);
+  dispose();assert.equal(instances[0].disconnects,1);
+});
