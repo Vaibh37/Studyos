@@ -115,3 +115,11 @@ test("release an activated preview even if its callback fails", async () => {
   assert.equal(instances[0].targets.size,0);assert.equal(instances[0].disconnects,1);
   dispose();assert.equal(instances[0].disconnects,1);
 });
+
+test("recreate the observer after the final near-preview subscription releases", async () => {
+  const {observe,instances,target}=fixture();const root={},one=target(root),two=target(root);let count=0;
+  observe(one,()=>count++);instances[0].emit([[one,true]]);
+  const release=observe(two,()=>count++);
+  assert.equal(instances.length,2);instances[0].emit([[two,true]]);
+  assert.equal(count,1);instances[1].emit([[two,true]]);assert.equal(count,2);release();
+});
