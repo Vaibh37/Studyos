@@ -87,3 +87,10 @@ test("GitHub history errors remain errors, not empty healthy history", async () 
     return json({ workflow_runs: [] });
   } }), []);
 });
+
+test("recognize JSON response media types case-insensitively without accepting lookalikes", async () => {
+  const { checkPublicStatus } = await import("../src/services/publicStatus.js");
+  const fetcher=type=>async url=>new Response(JSON.stringify(url.endsWith("/health")?{service:"studyos-api",status:"ok"}:{status:"ok", service:"studyos-api",uptimeSeconds:12}),{status:200,headers:{"content-type":type}});
+  assert.equal((await checkPublicStatus("https://api.example",{fetcher:fetcher("Application/JSON; charset=utf-8")})).api,"ready");
+  assert.equal((await checkPublicStatus("https://api.example",{fetcher:fetcher("text/application/json")})).api,"unknown");
+});
