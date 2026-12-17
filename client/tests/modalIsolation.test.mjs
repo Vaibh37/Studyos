@@ -83,3 +83,12 @@ test("a remounted top surface remains top instead of being misclassified as an u
   f.isolation.remove(second);
   f.isolation.remove(editorEntry);
 });
+
+test("duplicate modal cleanup preserves pre-existing inert background elements", async () => {
+  const { createModalIsolation } = await import("../src/services/modalIsolation.js");
+  const body={children:[],parentElement:null};const node=inert=>({inert,children:[],parentElement:body,hasAttribute:()=>false});
+  const surface=node(false),background=node(false),external=node(true);body.children=[surface,background,external];
+  const isolation=createModalIsolation({body:()=>body,isElement:()=>true});
+  const entry=isolation.add(surface);assert.equal(background.inert,true);assert.equal(isolation.remove(entry),true);assert.equal(isolation.remove(entry),false);
+  assert.equal(background.inert,false);assert.equal(external.inert,true);assert.equal(isolation.top(),undefined);
+});
