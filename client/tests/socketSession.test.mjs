@@ -176,3 +176,12 @@ test("disconnect during initial credential acquisition cannot resurrect a socket
   assert.equal(f.connections.length, 0);
   assert.equal(f.intervals.size, 0);
 });
+
+test("reject a logged-out connection before credentials or transport load", async () => {
+  let requests = 0;
+  const f = fixture({ getUser: () => null, getAppCheckToken: () => { requests++; }, loadSocketClient: () => { requests++; } });
+  await assert.rejects(f.session.connectSocket(), /not logged in/);
+  assert.equal(requests, 0);
+  assert.equal(f.connections.length, 0);
+  assert.equal(f.timers.size, 0);
+});
