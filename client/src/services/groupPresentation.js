@@ -1,4 +1,4 @@
-export const getInitial = value => String(value || "S").trim().charAt(0).toUpperCase() || "S";
+export const getInitial = value => Array.from(String(value || "S").trim())[0]?.toUpperCase() || "S";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;

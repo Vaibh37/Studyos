@@ -3,11 +3,7 @@ export const getInitial = (value) => {
     value || "S"
   ).trim();
 
-  return (
-    text
-      .charAt(0)
-      .toUpperCase() || "S"
-  );
+  return Array.from(text)[0]?.toUpperCase() || "S";
 };
 
 
