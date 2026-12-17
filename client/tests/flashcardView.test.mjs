@@ -171,3 +171,9 @@ test("select the earliest valid library due date without mutating input", async 
   const rows=Object.freeze([{stats:{nextDue:0}},{stats:{nextDue:Infinity}},{stats:{nextDue:2000}},{stats:{nextDue:null}}]);
   assert.equal(nextLibraryDue(rows),0);
 });
+
+test("ignore invalid card timestamps when choosing the next display update", async () => {
+  const now=1000;
+  assert.equal(nextDeckDisplayChange([card(NaN),card(Infinity),card(now-1),card(now+2500)],now),now+2500);
+  assert.equal(nextDeckDisplayChange([card(NaN),card(0),card(Infinity)],now),null);
+});
