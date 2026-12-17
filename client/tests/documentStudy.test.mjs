@@ -154,3 +154,10 @@ test("reject unsupported PDF source URL variants before resolving local files", 
   const {parseSourceLink}=await import("../src/services/documentStudyCore.mjs");const id="f".repeat(64);
   for(const path of ["/app/notes?source="+id+"&page=01","/app/notes?source="+id+"&page=0","/app/notes?source="+id+"&page=1&extra=1","https://studyos37.space/app/notes?source="+id+"&page=1"])assert.equal(parseSourceLink(path),null);
 });
+
+test("bound PDF search snippets around a late literal match", async () => {
+  const {searchPage}=await import("../src/services/documentStudyCore.mjs");
+  const result=searchPage("x".repeat(120)+" MATCH "+"y".repeat(150),"match");
+  assert.equal(result.match,"MATCH");assert(result.before.startsWith("…"));assert(result.after.endsWith("…"));
+  assert(result.before.length<=56);assert(result.after.length<=91);
+});
