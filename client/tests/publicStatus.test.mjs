@@ -100,3 +100,7 @@ test("report a pre-cancelled status check without sending network requests", asy
   const result=await checkPublicStatus(api,{signal:controller.signal,fetcher:async()=>{calls++;return health()}});
   assert.equal(calls,0);assert.equal(result.api,"unknown");assert.equal(result.uptimeSeconds,null);
 });
+
+test("format process uptime correctly at whole-day and hour boundaries", async () => {
+  for(const [seconds,label] of [[59,"Under 1 min"],[60,"1m"],[3599,"59m"],[3600,"1h"],[86400,"1d"],[90000,"1d 1h"]])assert.equal(formatProcessUptime(seconds),label);
+});
