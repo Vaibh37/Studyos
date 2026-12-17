@@ -147,3 +147,10 @@ test("return empty dashboard previews and zero totals for a new workspace", asyn
   const {getDashboardTaskPreview,getDashboardEventPreview}=await import("../src/services/dashboardPreview.js");
   assert.deepEqual(getDashboardTaskPreview([],"2026-12-17"),{items:[],count:0,pendingCount:0,completedToday:0});assert.deepEqual(getDashboardEventPreview([],"2026-12-17"),{items:[],count:0});
 });
+
+test("preserve raw event identity and date semantics for offset timestamps", async () => {
+  const {getDashboardEventPreview}=await import("../src/services/dashboardPreview.js");
+  const row=Object.freeze({date:"2026-12-17T23:00:00-11:00"});const result=getDashboardEventPreview(Object.freeze([row]),"2026-12-18");
+  assert.equal(result.count,0);
+  assert.equal(getDashboardEventPreview([row],"2026-12-17").items[0],row);
+});
