@@ -44,3 +44,14 @@ test("malformed, wrong-deck, wrong-card and stale review responses require a ref
   ]) assert.throws(() => mergeReviewResponse(deck,"second",invalid), error => error.uncertain === true);
   assert.equal(deck.revision,0);
 });
+
+test("compact review numeric fields must be safe nonnegative integers and text must remain text", () => {
+  const updated = applyDeckAction(deck, { action: "review", revision: 0, cardId: "second", rating: "good" }, now + 1);
+  const correct = response(updated, "second");
+  for (const [field, value] of [["dueAt", Infinity], ["interval", 0.5], ["reviews", Number.MAX_SAFE_INTEGER + 1],
+    ["lapses", -1], ["lastReviewedAt", NaN], ["front", null], ["reading", []]]) {
+    assert.throws(() => mergeReviewResponse(deck, "second", { ...correct, card: { ...correct.card, [field]: value } }),
+      error => error.uncertain === true);
+  }
+  assert.equal(deck.revision, 0);
+});
