@@ -149,3 +149,11 @@ test("skip missing deck summary metadata when scheduling due refreshes", async (
   assert.equal(nextLibraryDue([null, {}, { stats: { nextDue: 3000 } }, { stats: { nextDue: 2000 } }]), 2000);
   assert.equal(nextLibraryDue([{}, { stats: {} }]), null);
 });
+
+test("tolerate missing optional text in legacy card search", async () => {
+  const { indexFlashcardSearch, searchFlashcards } = await import("../src/services/flashcardView.js");
+  const cards = [{ id: "a", front: "Physics", back: "Motion" }, { id: "b", front: "Math", back: "Numbers", example: null }];
+  const index = indexFlashcardSearch(cards);
+  assert.deepEqual(searchFlashcards(index, "motion"), [cards[0]]);
+  assert.deepEqual(searchFlashcards(index, "absent"), []);
+});

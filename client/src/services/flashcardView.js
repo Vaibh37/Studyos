@@ -86,7 +86,7 @@ export function watchLibraryDue(dueAt, lastRefresh, onRefresh, options) {
 export function indexFlashcardSearch(cards) {
   return cards.map(card => ({
     card,
-    fields: [card.front, card.back, card.reading, card.example].map(field => field.toLowerCase()),
+    fields: [card.front, card.back, card.reading, card.example].map(field => typeof field === "string" ? field.toLowerCase() : ""),
   }));
 }
 
