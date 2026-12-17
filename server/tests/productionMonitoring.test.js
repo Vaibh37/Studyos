@@ -305,3 +305,14 @@ test("make cached readiness results immutable until their exact expiry", async (
   time = 100; assert.notEqual(await probe(), first);
   assert.equal(calls, 2);
 });
+
+test("avoid pinging an unavailable database connection", async () => {
+  const { pingMongo } = require("../utils/readiness");
+  let calls = 0;
+  const db = { command: async () => { calls++; return { ok: 1 }; } };
+  assert.equal(await pingMongo({ readyState: 0, db }), false);
+  assert.equal(await pingMongo({ readyState: 1 }), false);
+  assert.equal(calls, 0);
+  assert.equal(await pingMongo({ readyState: 1, db }), true);
+  assert.equal(calls, 1);
+});
