@@ -89,3 +89,16 @@ test("pending HTTP and socket operations share scoped revocation, including grou
   withoutSocketServer.release();
   assert.equal(withoutSocketServer.isCurrent(), false);
 });
+
+test("release pending access guards idempotently and keep later operations independent", async () => {
+  const { beginGroupAccess } = require("../utils/groupRoomAccess");
+  const io = {};
+  const first = beginGroupAccess(io, "g", "u");
+  assert.equal(first.isCurrent(), true);
+  first.release(); first.release();
+  assert.equal(first.isCurrent(), false);
+  const next = beginGroupAccess(io, "g", "u");
+  assert.equal(next.isCurrent(), true);
+  next.release();
+  assert.equal(next.isCurrent(), false);
+});
