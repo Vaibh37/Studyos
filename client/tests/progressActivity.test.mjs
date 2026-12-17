@@ -144,3 +144,10 @@ test("streak uses existing focus-day index and preserves today/yesterday grace a
   const acrossDst = new Map([["2026-03-07", 100], ["2026-03-08", 100], ["2026-03-09", 100]]);
   assert.equal(getCurrentStreak(acrossDst, startOfDay(new Date(2026, 2, 10, 12))), 3);
 });
+
+test("focus-day aggregation includes both local endpoints and excludes adjacent days", async () => {
+  const { sumFocusDays } = await import("../src/services/progressActivity.js");
+  const focus=new Map([["2026-12-15",10],["2026-12-16",20],["2026-12-17",30],["2026-12-18",40]]);
+  assert.equal(sumFocusDays(focus,new Date(2026,11,16),new Date(2026,11,17)),50);
+  assert.equal(sumFocusDays(focus,new Date(2026,11,17),new Date(2026,11,16)),0);
+});
