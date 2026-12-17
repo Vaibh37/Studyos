@@ -165,3 +165,9 @@ test("avoid automatic library reloads when no next due date exists", async () =>
   const stop = watchLibraryDue(null,0,()=>refreshed++,{win,doc,now:()=>100000});
   stop(); assert.equal(refreshed,0); assert.equal(scheduled,0);
 });
+
+test("select the earliest valid library due date without mutating input", async () => {
+  const { nextLibraryDue }=await import("../src/services/flashcardView.js");
+  const rows=Object.freeze([{stats:{nextDue:0}},{stats:{nextDue:Infinity}},{stats:{nextDue:2000}},{stats:{nextDue:null}}]);
+  assert.equal(nextLibraryDue(rows),0);
+});
