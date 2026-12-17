@@ -96,3 +96,12 @@ test("synchronous and asynchronous open errors release the cached attempt", { ti
   const db = succeed(requests[1]);
   assert.equal(await retry, db);
 });
+
+test("initialize the offline schema only for a current open", async () => {
+  const { openDb, requests } = fixture();
+  const pending = openDb(); const db = connection();
+  requests[0].result = db; requests[0].onupgradeneeded();
+  assert.deepEqual(db.stores, [OFFLINE_STORE]);
+  succeed(requests[0], db);
+  assert.equal(await pending, db); assert.equal(await openDb(), db); assert.equal(requests.length, 1);
+});
