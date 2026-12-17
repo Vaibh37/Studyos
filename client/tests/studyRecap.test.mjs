@@ -44,3 +44,12 @@ test("handle unavailable canvas context without misleading image output", async 
   const { drawStudyRecap }=await import("../src/services/studyRecap.js");
   assert.throws(()=>drawStudyRecap({getContext:()=>null},buildStudyRecap(week)),/Image generation is unavailable/);
 });
+
+test("draw only aggregate data into the exported recap image", async () => {
+  const {drawStudyRecap}=await import("../src/services/studyRecap.js");const text=[];
+  const ctx={fillRect(){},beginPath(){},roundRect(){},fill(){},fillText(value){text.push(String(value))}};
+  const canvas={getContext:()=>ctx};
+  drawStudyRecap(canvas,buildStudyRecap(week));
+  assert.equal(canvas.width,1080);assert.equal(canvas.height,1080);
+  assert(text.includes("Tasks completed"));assert(!text.some(value=>value.includes("secret")||value.includes("private")));
+});
