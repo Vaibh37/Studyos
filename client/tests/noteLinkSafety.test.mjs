@@ -13,3 +13,10 @@ test("control characters anywhere inside a link are denied before URL parsing", 
   }
   assert.equal(isSafeNoteLink("HTTPS://example.test/path"), true);
 });
+
+test("reject backslash-obfuscated absolute note links", async () => {
+  const { isSafeNoteLink } = await import("../src/services/noteLinkSafety.js");
+  assert.equal(isSafeNoteLink("https:\\example.com"),false);
+  assert.equal(isSafeNoteLink("https://example.com/path\\other"),false);
+  assert.equal(isSafeNoteLink("https://example.com/path"),true);
+});
