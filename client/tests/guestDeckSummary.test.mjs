@@ -83,3 +83,8 @@ test("malformed card collections bypass derived guest-deck caching", async () =>
   const newCard=buildGuestDeckSummary({_id:"deck",cards:[{stage:"new",dueAt:null}]});
   assert.equal(newCard.staticStats.new,1); assert.deepEqual(newCard.dueTimes,[]);
 });
+
+test("fall back for missing or malformed guest deck records", async () => {
+  const { buildGuestDeckSummary } = await import("../src/services/guestDeckSummary.js");
+  for (const value of [null, undefined, false, 42, "broken"]) assert.equal(buildGuestDeckSummary(value), null);
+});
