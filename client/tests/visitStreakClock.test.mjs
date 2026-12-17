@@ -112,3 +112,10 @@ test("bound the exact maximum supported server retry hint", async () => {
   assert.equal(streakCheckInDelay({checkInAfterMs:48*hour}),48*hour);
   assert.equal(streakCheckInDelay({checkInAfterMs:48*hour+1}),120000);assert.equal(streakCheckInDelay({checkInAfterMs:"1000"}),120000);
 });
+
+test("cancel a delayed retry when the success callback disposes its account watcher", async () => {
+  const clock=fakeClock();let finish;const pending=new Promise(resolve=>finish=resolve);
+  let stop=watchVisitStreak({checkIn:()=>pending,onSuccess:()=>stop(),onError:noop},clock.options);
+  finish({count:1,checkInAfterMs:60000});await flush();
+  assert.equal(clock.queue.size,0);clock.win.dispatchEvent(new Event("studyos-streak-retry"));assert.equal(clock.queue.size,0);
+});
