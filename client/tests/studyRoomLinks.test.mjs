@@ -32,3 +32,8 @@ test("room type selects the authorized catalog even when the other contains a ma
   assert.equal(allowedInvitedRoom(publicRoom.id, [], [publicRoom]), null);
   assert.equal(roomInviteURL("https://studyos37.space", "group:invalid"), null);
 });
+
+test("reject untrusted room destination paths even for valid rooms", async () => {
+  const { roomDestination }=await import("../src/services/studyRoomLinks.js");
+  for(const path of ["https://evil.example","//evil.example","/app/study-rooms?extra=1","/app/study-rooms/"])assert.equal(roomDestination("public:quiet",path),null);
+});
