@@ -790,3 +790,12 @@ test("stop a revoked read receipt before database lookup", async () => {
   assert.match(result.message, /access ended/);
   assert.equal(reads, 0);
 });
+
+test("do not extend the rate-limit window with denied attempts", async () => {
+  const { createSocketRateLimiter } = require("../utils/socketRateLimiter");
+  let at = 0;
+  const check = createSocketRateLimiter([{ max: 1, windowMs: 1000 }], { clock: () => at });
+  assert.equal(check("u").allowed, true);
+  for (at of [1, 500, 999]) assert.equal(check("u").allowed, false);
+  at = 1000; assert.equal(check("u").allowed, true);
+});
