@@ -69,3 +69,10 @@ test("keep recall deduplication case-insensitive across distinct definitions", a
 test("omit an orphaned question after a heading starts a new section", async () => {
   assert.deepEqual(suggestRecallCards("Q: Old question\n# New section\nA: orphan\nVelocity: rate of change"),[{front:"Explain: Velocity",back:"rate of change"}]);
 });
+
+test("respect the exact front and answer character boundaries", async () => {
+  const back="a".repeat(400),question="q".repeat(240);
+  assert.deepEqual(suggestRecallCards("Q: "+question+"\nA: "+back),[{front:question,back}]);
+  assert.deepEqual(suggestRecallCards("Q: "+question+"q\nA: "+back),[]);
+  assert.deepEqual(suggestRecallCards("Q: "+question+"\nA: "+back+"a"),[]);
+});
