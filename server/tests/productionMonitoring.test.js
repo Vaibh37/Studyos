@@ -294,3 +294,14 @@ test("flashcard requests have their own fixed-cardinality metrics area", () => {
   assert.equal(window.byArea.other.requests, 1);
   assert.ok(!JSON.stringify(window).includes("private-deck"));
 });
+
+test("make cached readiness results immutable until their exact expiry", async () => {
+  const { createReadinessProbe } = require("../utils/readiness");
+  let time = 0, calls = 0;
+  const probe = createReadinessProbe({ clock: () => time, healthyTtlMs: 100, checkMain: () => { calls++; return true; }, checkSocial: () => true, checkAuthConfiguration: () => true });
+  const first = await probe();
+  assert.ok(Object.isFrozen(first)); assert.ok(Object.isFrozen(first.checks));
+  time = 99; assert.equal(await probe(), first);
+  time = 100; assert.notEqual(await probe(), first);
+  assert.equal(calls, 2);
+});
