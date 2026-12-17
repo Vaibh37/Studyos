@@ -76,3 +76,8 @@ test("respect the exact front and answer character boundaries", async () => {
   assert.deepEqual(suggestRecallCards("Q: "+question+"q\nA: "+back),[]);
   assert.deepEqual(suggestRecallCards("Q: "+question+"\nA: "+back+"a"),[]);
 });
+
+test("do not generate partial recall material from more than eight heading lines", async () => {
+  const source=["# Long heading",...Array.from({length:9},(_,i)=>"plain line "+i)].join("\n");
+  assert.deepEqual(suggestRecallCards(source),[]);
+});
