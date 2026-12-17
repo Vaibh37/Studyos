@@ -102,3 +102,8 @@ test("server streak hints enforce an exact forty-eight-hour upper bound", async 
   for(const hint of [max+1,-1,Infinity,"1000"])assert.equal(streakCheckInDelay({checkInAfterMs:hint}),120000);
   assert.equal(streakCheckInDelay({checkInAfterMs:999}),1000);
 });
+
+test("bound guest streak retries after invalid device clock readings", async () => {
+  assert.equal(guestStreakCheckInDelay(new Date(NaN)),120000);
+  assert.equal(guestStreakCheckInDelay(new Date(2026,11,17,0,0)),120000);
+});
