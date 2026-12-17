@@ -84,3 +84,11 @@ test("study plan budgets bound fractional and nonfinite available minutes", asyn
   const plan=buildStudyPlan([], "2026-12-17",90);
   assert.equal(plan.focusMinutes,40);assert.equal(plan.unusedMinutes,50);
 });
+
+test("discard oversized focus task identifiers without losing valid plan intent", async () => {
+  const { resolvePlanFocusIntent } = await import("../src/services/studyPlan.js");
+  const state = { studyPlan: { owner: "a", minutes: 25, subjectId: "s", taskId: "x".repeat(129) } };
+  const result = resolvePlanFocusIntent(state, "a", [{ _id: "s" }]);
+  assert.equal(result.taskId, null); assert.equal(result.minutes, 25);
+  assert.equal(resolvePlanFocusIntent(state, "b", [{ _id: "s" }]), null);
+});
