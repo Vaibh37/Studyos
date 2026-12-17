@@ -72,3 +72,11 @@ test("lazy shading matches all 101 original palette colors, clamping and roundin
     }
   }
 });
+
+test("isolate projected orbit geometry from consumer mutation", async () => {
+  const { projectOnboardingOrbits } = await import("../src/services/onboardingOrbits.js");
+  const project = (...p) => p;
+  const first = projectOnboardingOrbits(project, 1, 2), baseline = structuredClone(first);
+  first[0][0][0] = 999; first[1].length = 0;
+  assert.deepEqual(projectOnboardingOrbits(project, 1, 2), baseline);
+});
