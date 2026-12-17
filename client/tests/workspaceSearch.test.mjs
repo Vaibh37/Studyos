@@ -89,3 +89,10 @@ test("exclude empty record IDs from the private search index", async () => {
   const result = indexStudyRecords("task", [{ _id: "", title: "Bad" }, { _id: "good", title: "Good" }]);
   assert.deepEqual(result.map(data=>data.id), ["good"]);
 });
+
+test("never index flashcard answers or note descriptions", async () => {
+  const { indexStudyRecords, matchWorkspace }=await import("../src/services/workspaceSearch.mjs");
+  const records=[...indexStudyRecords("note",[{_id:"n",title:"Biology",content:"confidentialneedle"}]),...indexStudyRecords("deck",[{_id:"d",name:"Physics",cards:[{back:"confidentialneedle"}]}])];
+  assert.deepEqual(matchWorkspace("confidentialneedle",records),[]);
+  assert.equal(matchWorkspace("physics",records)[0].id,"d");
+});
