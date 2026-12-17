@@ -157,3 +157,11 @@ test("tolerate missing optional text in legacy card search", async () => {
   assert.deepEqual(searchFlashcards(index, "motion"), [cards[0]]);
   assert.deepEqual(searchFlashcards(index, "absent"), []);
 });
+
+test("avoid automatic library reloads when no next due date exists", async () => {
+  const { watchLibraryDue } = await import("../src/services/flashcardView.js");
+  const win = new EventTarget(),doc = new EventTarget(); let scheduled=0, refreshed=0;
+  win.setTimeout=()=>++scheduled; win.clearTimeout=()=>{};
+  const stop = watchLibraryDue(null,0,()=>refreshed++,{win,doc,now:()=>100000});
+  stop(); assert.equal(refreshed,0); assert.equal(scheduled,0);
+});
