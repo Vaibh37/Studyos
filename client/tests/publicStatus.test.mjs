@@ -108,3 +108,8 @@ test("format process uptime correctly at whole-day and hour boundaries", async (
 test("reject unavailable history even if a valid-looking run payload is returned", async () => {
   await assert.rejects(readMonitorHistory({fetcher:async()=>json({workflow_runs:[]},503)}),/history unavailable/);
 });
+
+test("retain observed server unavailability when error JSON is malformed", async () => {
+  const result=await checkPublicStatus(api,{fetcher:async()=>new Response("broken",{status:503,headers:{"Content-Type":"application/json"}})});
+  assert.equal(result.api,"unavailable");assert.equal(result.uptimeSeconds,null);
+});
