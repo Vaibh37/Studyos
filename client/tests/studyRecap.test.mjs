@@ -34,3 +34,8 @@ test("include both years in a recap spanning New Year", async () => {
   const days = Array.from({ length: 7 }, (_, i) => ({ date: new Date(2026,11,29+i), focusSeconds: 0, tasks: 0 }));
   assert.match(buildStudyRecap(days).range, /29 Dec 2026.*4 Jan 2027/);
 });
+
+test("round individual daily values before aggregating recap counts", async () => {
+  const days=Array.from({length:7},(_,i)=>({date:new Date(2026,11,i+1),focusSeconds:1.9,tasks:2.9}));
+  const recap=buildStudyRecap(days);assert.equal(recap.totalSeconds,7);assert.equal(recap.completed,14);assert.equal(recap.activeDays,7);
+});
