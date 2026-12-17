@@ -98,3 +98,11 @@ test("delayed receipt broadcasts, acknowledgements and hydration cannot replace 
   assert.deepEqual(mergeChatReceipt(legacy, current), current);
   assert.deepEqual(mergeChatReceipt(original, { ...current, readAt: original.readAt }), { ...current, readAt: original.readAt });
 });
+
+test("receipt switches isolate groups and normalize transport IDs", async () => {
+  const { mergeChatReceipt } = await import("../src/services/chatReceipts.js");
+  const prior={groupId:"old",userId:"7",messageId:"3",displayName:"Old",readAt:"2026-12-17T12:00:00Z"};
+  const next=mergeChatReceipt(prior,{groupId:"new",userId:7,messageId:9,readAt:"2026-12-16T12:00:00Z"});
+  assert.deepEqual(next,{groupId:"new",userId:"7",messageId:"9",readAt:"2026-12-16T12:00:00Z"});
+  assert.strictEqual(mergeChatReceipt(next,{groupId:"new",userId:7}),next);
+});
