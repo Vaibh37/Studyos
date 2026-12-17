@@ -76,3 +76,10 @@ test("bounded search ranks preserve exact legacy ordering, ties, accents and pag
   assert.deepEqual(replacement.match("math"), []);
   assert.equal(replacement.match("new title")[0].id, "new");
 });
+
+test("workspace search indexes compatibility Unicode titles without private bodies", async () => {
+  const { indexStudyRecords, matchWorkspace } = await import("../src/services/workspaceSearch.mjs");
+  const rows=indexStudyRecords("note",[{_id:"n",title:"  ＡＢＣ  ",content:"private body keyword"}]);
+  assert.equal(rows[0].label,"ＡＢＣ");assert.equal(matchWorkspace("abc",rows)[0].id,"n");
+  assert.equal(matchWorkspace("private body keyword",rows).length,0);
+});
