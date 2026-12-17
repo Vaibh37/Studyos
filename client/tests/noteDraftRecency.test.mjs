@@ -46,3 +46,36 @@ test("account switches discard unsaved note drafts and ignore stale save acknowl
   store.remember("bob",note,{...fields,content:"bob draft"});store.commit("alice",note,fields,{...note,content:"private"});
   assert.equal(store.recover("bob",note).fields.content,"bob draft");
 });
+
+test("isolate recovered note draft fields from caller mutation", async () => {
+  const store=createNoteDraftStore();store.activate(alice);const changed=edit(a,"original draft");
+  store.remember(alice,a,changed);changed.content="outside mutation";
+  const recovered=store.recover(alice,a);recovered.fields.content="another mutation";
+  assert.equal(store.recover(alice,a).fields.content,"original draft");
+});
+
+test("reject note draft deletion and clearing from a different scope", async () => {
+  const store=createNoteDraftStore();store.activate(alice);
+  store.remember(alice,a,edit(a,"secret"));store.remove(bob,"a");store.clear(bob);
+  assert.ok(store.hasUnsaved(alice));assert.equal(store.recover(bob,a),null);
+  store.clear(alice);assert.equal(store.hasUnsaved(alice),false);
+});
+
+test("remove a recovered draft already matching an authoritative save", async () => {
+  const notifications=[];const store=createNoteDraftStore({onDirtyChange:v=>notifications.push(v)});store.activate(alice);
+  const changed=edit(a,"saved elsewhere");store.remember(alice,a,changed);
+  assert.equal(store.recover(alice,{...a,...changed}),null);
+  assert.equal(store.hasUnsaved(alice),false);assert.equal(notifications.at(-1),false);
+});
+
+test("keep draft subject references opaque for both populated ID shapes", async () => {
+  assert.equal(noteFields({subjectId:{_id:"subject-id",name:"Private"}}).subjectId,"subject-id");
+  assert.equal(noteFields({subjectId:{id:"legacy-id",name:"Private"}}).subjectId,"legacy-id");
+  assert.equal(noteFields({subjectId:{name:"Private"}}).subjectId,"");
+});
+
+test("do not create a draft until a note has a stable identifier", async () => {
+  const store=createNoteDraftStore();store.activate(alice);
+  store.remember(alice,{title:"Unsaved creation"},edit(a,"draft"));
+  assert.equal(store.hasUnsaved(alice),false);assert.equal(store.latestId(alice),"");
+});

@@ -13,13 +13,13 @@ export function readProfileName(storage, user, isGuest = false) {
     // An explicitly empty custom name is valid, not a fallback request.
     if (stored !== null) return stored;
   } catch { /* Browser storage may be disabled. */ }
-  return user?.displayName?.trim() || "";
+  return typeof user?.displayName === "string" ? user.displayName.trim() : "";
 }
 
 export function writeProfileName(storage, user, isGuest, name) {
   const key = profileNameKey(user, isGuest);
   if (!key) return;
-  storage.setItem(key, String(name ?? "").trim().slice(0, 50));
+  storage.setItem(key, String(name ?? "").trim().slice(0, 50).replace(/[\uD800-\uDBFF]$/, ""));
 }
 
 export function clearProfileName(storage, user, isGuest = false) {

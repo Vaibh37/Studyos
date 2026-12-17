@@ -56,3 +56,32 @@ test("nested-looking Markdown fences keep code out of recall suggestions", async
   const markdown=["~~~~","Q: Hidden","A: Secret","~~~","Q: Still hidden","A: Secret","~~~~","Q: Visible","A: Answer"].join("\n");
   assert.deepEqual(suggestRecallCards(markdown),[{front:"Visible",back:"Answer"}]);
 });
+
+test("do not mistake annotated code fences for closing fences", async () => {
+  const source = ["~~~js","~~~not-a-closer","Private: code not recall material","~~~","Term: useful fact"].join("\n");
+  assert.deepEqual(suggestRecallCards(source), [{ front: "Explain: Term", back: "useful fact" }]);
+});
+
+test("keep recall deduplication case-insensitive across distinct definitions", async () => {
+  assert.deepEqual(suggestRecallCards("Mass: inertia\nMASS: repeated\nForce: acceleration"),[{front:"Explain: Mass",back:"inertia"},{front:"Explain: Force",back:"acceleration"}]);
+});
+
+test("omit an orphaned question after a heading starts a new section", async () => {
+  assert.deepEqual(suggestRecallCards("Q: Old question\n# New section\nA: orphan\nVelocity: rate of change"),[{front:"Explain: Velocity",back:"rate of change"}]);
+});
+
+test("respect the exact front and answer character boundaries", async () => {
+  const back="a".repeat(400),question="q".repeat(240);
+  assert.deepEqual(suggestRecallCards("Q: "+question+"\nA: "+back),[{front:question,back}]);
+  assert.deepEqual(suggestRecallCards("Q: "+question+"q\nA: "+back),[]);
+  assert.deepEqual(suggestRecallCards("Q: "+question+"\nA: "+back+"a"),[]);
+});
+
+test("do not generate partial recall material from more than eight heading lines", async () => {
+  const source=["# Long heading",...Array.from({length:9},(_,i)=>"plain line "+i)].join("\n");
+  assert.deepEqual(suggestRecallCards(source),[]);
+});
+
+test("retain only literal inline formatting text in definitions", async () => {
+  assert.deepEqual(suggestRecallCards("**Term**: `literal()` and __bold__"),[{front:"Explain: Term",back:"literal() and bold"}]);
+});

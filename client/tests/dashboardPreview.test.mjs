@@ -135,3 +135,22 @@ test("legacy unknown priorities use the medium rank without prototype lookups", 
   assert.deepEqual(getDashboardTaskPreview(tasks, today).items.map(task => task.priority),
     ["high", "__proto__", "constructor", "toString", "low"]);
 });
+
+test("count completed tasks only on the displayed local day", async () => {
+  const {getDashboardTaskPreview}=await import("../src/services/dashboardPreview.js");
+  const today="2026-12-17",rows=[{completed:true,completedAt:today},{completed:true,completedAt:"2026-12-16"},{completed:true},{_id:"p",completed:false}];
+  const preview=getDashboardTaskPreview(rows,today);
+  assert.equal(preview.completedToday,1);assert.equal(preview.pendingCount,1);assert.equal(preview.count,1);assert.equal(preview.items[0],rows[3]);
+});
+
+test("return empty dashboard previews and zero totals for a new workspace", async () => {
+  const {getDashboardTaskPreview,getDashboardEventPreview}=await import("../src/services/dashboardPreview.js");
+  assert.deepEqual(getDashboardTaskPreview([],"2026-12-17"),{items:[],count:0,pendingCount:0,completedToday:0});assert.deepEqual(getDashboardEventPreview([],"2026-12-17"),{items:[],count:0});
+});
+
+test("preserve raw event identity and date semantics for offset timestamps", async () => {
+  const {getDashboardEventPreview}=await import("../src/services/dashboardPreview.js");
+  const row=Object.freeze({date:"2026-12-17T23:00:00-11:00"});const result=getDashboardEventPreview(Object.freeze([row]),"2026-12-18");
+  assert.equal(result.count,0);
+  assert.equal(getDashboardEventPreview([row],"2026-12-17").items[0],row);
+});

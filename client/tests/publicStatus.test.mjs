@@ -94,3 +94,32 @@ test("recognize JSON response media types case-insensitively without accepting l
   assert.equal((await checkPublicStatus("https://api.example",{fetcher:fetcher("Application/JSON; charset=utf-8")})).api,"ready");
   assert.equal((await checkPublicStatus("https://api.example",{fetcher:fetcher("text/application/json")})).api,"unknown");
 });
+
+test("report a pre-cancelled status check without sending network requests", async () => {
+  const controller=new AbortController();controller.abort();let calls=0;
+  const result=await checkPublicStatus(api,{signal:controller.signal,fetcher:async()=>{calls++;return health()}});
+  assert.equal(calls,0);assert.equal(result.api,"unknown");assert.equal(result.uptimeSeconds,null);
+});
+
+test("format process uptime correctly at whole-day and hour boundaries", async () => {
+  for(const [seconds,label] of [[59,"Under 1 min"],[60,"1m"],[3599,"59m"],[3600,"1h"],[86400,"1d"],[90000,"1d 1h"]])assert.equal(formatProcessUptime(seconds),label);
+});
+
+test("reject unavailable history even if a valid-looking run payload is returned", async () => {
+  await assert.rejects(readMonitorHistory({fetcher:async()=>json({workflow_runs:[]},503)}),/history unavailable/);
+});
+
+test("retain observed server unavailability when error JSON is malformed", async () => {
+  const result=await checkPublicStatus(api,{fetcher:async()=>new Response("broken",{status:503,headers:{"Content-Type":"application/json"}})});
+  assert.equal(result.api,"unavailable");assert.equal(result.uptimeSeconds,null);
+});
+
+test("do not expose fabricated links from GitHub monitoring metadata", async () => {
+  const result=parseMonitorRuns({workflow_runs:[{id:123,event:"schedule",head_branch:"main",status:"completed",created_at:"2026-12-17T00:00:00Z",conclusion:"cancelled",html_url:"https://evil.example"}]});
+  assert.equal(result[0].result,"inconclusive");assert.equal(result[0].url,"https://github.com/Vaibh37/Studyos/actions/runs/123");
+});
+
+test("accept standard case-insensitive JSON media type with parameters", async () => {
+  const fetcher=async url=>new Response(JSON.stringify(url.endsWith("/health")?{status:"ok",service:"studyos-api"}:url.endsWith("/uptime")?{status:"ok",service:"studyos-api",uptimeSeconds:0}:{status:"ok",checks:{studyDatabase:"ready"}}),{status:200,headers:{"Content-Type":"Application/JSON; Charset=UTF-8"}});
+  const result=await checkPublicStatus(api+"/",{fetcher});assert.equal(result.api,"ready");assert.equal(result.uptimeSeconds,0);assert.equal(result.studyDatabase,"ready");
+});

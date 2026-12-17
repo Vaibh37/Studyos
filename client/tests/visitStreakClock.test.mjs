@@ -102,3 +102,20 @@ test("server streak hints enforce an exact forty-eight-hour upper bound", async 
   for(const hint of [max+1,-1,Infinity,"1000"])assert.equal(streakCheckInDelay({checkInAfterMs:hint}),120000);
   assert.equal(streakCheckInDelay({checkInAfterMs:999}),1000);
 });
+
+test("bound guest streak retries after invalid device clock readings", async () => {
+  assert.equal(guestStreakCheckInDelay(new Date(NaN)),120000);
+  assert.equal(guestStreakCheckInDelay(new Date(2026,11,17,0,0)),120000);
+});
+
+test("bound the exact maximum supported server retry hint", async () => {
+  assert.equal(streakCheckInDelay({checkInAfterMs:48*hour}),48*hour);
+  assert.equal(streakCheckInDelay({checkInAfterMs:48*hour+1}),120000);assert.equal(streakCheckInDelay({checkInAfterMs:"1000"}),120000);
+});
+
+test("cancel a delayed retry when the success callback disposes its account watcher", async () => {
+  const clock=fakeClock();let finish;const pending=new Promise(resolve=>finish=resolve);
+  let stop=watchVisitStreak({checkIn:()=>pending,onSuccess:()=>stop(),onError:noop},clock.options);
+  finish({count:1,checkInAfterMs:60000});await flush();
+  assert.equal(clock.queue.size,0);clock.win.dispatchEvent(new Event("studyos-streak-retry"));assert.equal(clock.queue.size,0);
+});

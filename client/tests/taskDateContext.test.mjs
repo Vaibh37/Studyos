@@ -112,3 +112,11 @@ test("reentrant date events and disposal inside a sample leave no extra timer", 
   assert.equal(samples, 2);
   assert.equal(clock.timers.size, 0);
 });
+
+test("resample the task date context immediately after a language change", async () => {
+  const clock=fakeTime(new Date(2026,11,17,10).getTime());const values=[];
+  const stop=watchTaskDateContext(value=>values.push(value),clock.options);
+  clock.win.dispatchEvent(new Event("languagechange"));
+  assert.equal(values.length,2);assert.equal(clock.timers.size,1);
+  stop();clock.win.dispatchEvent(new Event("languagechange"));assert.equal(values.length,2);
+});

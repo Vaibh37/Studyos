@@ -47,3 +47,16 @@ test("synchronous socket timeout failure reports uncertainty without retry", asy
   assert.match(result.message,/not confirmed/);
   assert.equal(calls,1);
 });
+
+test("handle absent reaction socket as disconnected", async () => {
+  const { requestGroupReaction } = await import("../src/services/groupReactionRequest.js");
+  const result = await requestGroupReaction(null, { messageId: "m" });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /Not connected/);
+});
+
+test("never emit an acknowledgement request when connection is already absent", async () => {
+  const {requestGroupReaction}=await import("../src/services/groupReactionRequest.js");let calls=0;
+  const result=await requestGroupReaction({connected:false,timeout(){calls++;throw Error("unexpected")}}, {messageId:"x"});
+  assert.equal(result.ok,false);assert.equal(calls,0);
+});

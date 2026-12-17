@@ -31,7 +31,7 @@ export function buildSubjectMetrics(subjects, tasks, sessions, notes, now = new 
     };
     metricsById.set(id, metrics);
     targetsById.set(id, [metrics]);
-    if (subject.name) {
+    if (typeof subject.name === "string" && subject.name) {
       const name = normalizeName(subject.name);
       const targets = targetsByName.get(name);
       if (targets) targets.push(metrics);
@@ -45,7 +45,7 @@ export function buildSubjectMetrics(subjects, tasks, sessions, notes, now = new 
     const id = getSubjectId(item.subjectId);
     // Explicit IDs take precedence, even if the ID is stale or unknown.
     if (id) return targetsById.get(id);
-    if (item.subjectName) return targetsByName.get(normalizeName(item.subjectName));
+    if (typeof item.subjectName === "string" && item.subjectName) return targetsByName.get(normalizeName(item.subjectName));
     return undefined;
   };
 

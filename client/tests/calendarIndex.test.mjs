@@ -153,3 +153,17 @@ test("index leap-day events and keep adjacent month counts separate", async () =
   assert.equal(indexCalendarSessions([{ startedAt: "invalid", durationSeconds: 60 }]).days.size, 0);
   assert(Object.isFrozen(emptyCalendarDay.events) && Object.isFrozen(emptyCalendarDay.sessions));
 });
+
+test("preserve frozen empty calendar state for consumers", async () => {
+  const { emptyCalendarDay }=await import("../src/services/calendarIndex.js");
+  assert.ok(Object.isFrozen(emptyCalendarDay));assert.ok(Object.isFrozen(emptyCalendarDay.events));assert.ok(Object.isFrozen(emptyCalendarDay.sessions));
+  assert.throws(()=>emptyCalendarDay.events.push({}),TypeError);
+});
+
+test("keep event index construction independent of record mutation", async () => {
+  const { indexCalendarEvents }=await import("../src/services/calendarIndex.js");
+  const row=Object.freeze({_id:"one",date:"2026-12-17"}),rows=Object.freeze([row]);
+  const first=indexCalendarEvents(rows),second=indexCalendarEvents(rows);
+  first.days.get("2026-12-17").pop();
+  assert.deepEqual(second.days.get("2026-12-17"),[row]);
+});

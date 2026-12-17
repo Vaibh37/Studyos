@@ -29,3 +29,27 @@ test("invalid recap durations never appear as positive sub-minute focus", async 
   for(const seconds of [Infinity,NaN,-Infinity,-1,0]) assert.equal(recapDuration(seconds),"0m");
   assert.equal(recapDuration(0.5),"<1m");assert.equal(recapDuration(59),"<1m");assert.equal(recapDuration(3600),"1h 0m");
 });
+
+test("include both years in a recap spanning New Year", async () => {
+  const days = Array.from({ length: 7 }, (_, i) => ({ date: new Date(2026,11,29+i), focusSeconds: 0, tasks: 0 }));
+  assert.match(buildStudyRecap(days).range, /29 Dec 2026.*4 Jan 2027/);
+});
+
+test("round individual daily values before aggregating recap counts", async () => {
+  const days=Array.from({length:7},(_,i)=>({date:new Date(2026,11,i+1),focusSeconds:1.9,tasks:2.9}));
+  const recap=buildStudyRecap(days);assert.equal(recap.totalSeconds,7);assert.equal(recap.completed,14);assert.equal(recap.activeDays,7);
+});
+
+test("handle unavailable canvas context without misleading image output", async () => {
+  const { drawStudyRecap }=await import("../src/services/studyRecap.js");
+  assert.throws(()=>drawStudyRecap({getContext:()=>null},buildStudyRecap(week)),/Image generation is unavailable/);
+});
+
+test("draw only aggregate data into the exported recap image", async () => {
+  const {drawStudyRecap}=await import("../src/services/studyRecap.js");const text=[];
+  const ctx={fillRect(){},beginPath(){},roundRect(){},fill(){},fillText(value){text.push(String(value))}};
+  const canvas={getContext:()=>ctx};
+  drawStudyRecap(canvas,buildStudyRecap(week));
+  assert.equal(canvas.width,1080);assert.equal(canvas.height,1080);
+  assert(text.includes("Tasks completed"));assert(!text.some(value=>value.includes("secret")||value.includes("private")));
+});

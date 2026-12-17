@@ -92,3 +92,16 @@ test("duplicate modal cleanup preserves pre-existing inert background elements",
   const entry=isolation.add(surface);assert.equal(background.inert,true);assert.equal(isolation.remove(entry),true);assert.equal(isolation.remove(entry),false);
   assert.equal(background.inert,false);assert.equal(external.inert,true);assert.equal(isolation.top(),undefined);
 });
+
+test("leave backdrop controls interactive while opening and closing a dialog", async () => {
+  const f=fixture();const entry=f.isolation.add(f.editor);
+  assert.equal(f.backdrop.inert,false);assert.equal(f.sidebar.inert,true);
+  f.isolation.remove(entry);assert.equal(f.backdrop.inert,false);assert.equal(f.sidebar.inert,false);
+});
+
+test("ignore unrelated modal cleanup without changing top isolation", async () => {
+  const f=fixture();const entry=f.isolation.add(f.editor);
+  assert.equal(f.isolation.remove({surface:f.editor}),false);
+  assert.equal(f.isolation.top(),entry);assert.equal(f.library.inert,true);
+  f.isolation.remove(entry);assert.equal(f.library.inert,false);
+});

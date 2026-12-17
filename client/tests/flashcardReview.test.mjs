@@ -55,3 +55,16 @@ test("compact review numeric fields must be safe nonnegative integers and text m
   }
   assert.equal(deck.revision, 0);
 });
+
+test("reject legacy review responses missing the reviewed card", async () => {
+  const updated = applyDeckAction(deck, { action: "review",revision:0,cardId:"second",rating:"good" }, now+1);
+  const incomplete = { ...updated, cards: updated.cards.filter(c=>c.id!=="second") };
+  assert.throws(()=>mergeReviewResponse(deck,"second",incomplete), { uncertain:true });
+  assert.equal(mergeReviewResponse(deck,"second",updated),updated);
+});
+
+test("keep compact review errors explicitly uncertain after malformed timestamps", async () => {
+  const next=applyDeckAction(deck,{action:"review",revision:0,cardId:"second",rating:"again"},now+1);
+  assert.throws(()=>mergeReviewResponse(deck,"second",{...response(next,"second"),updatedAt:"invalid"}),{uncertain:true});
+  assert.equal(deck.revision,0);
+});

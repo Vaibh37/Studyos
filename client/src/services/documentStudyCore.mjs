@@ -10,7 +10,7 @@ export function pageNumber(value, total = MAX_PDF_PAGES) {
   return Number.isSafeInteger(n) ? Math.min(total, Math.max(1,n)) : 1;
 }
 export function documentName(name) {
-  return String(name || "Document.pdf").replace(/[\u0000-\u001f\u007f-\u009f]/g," ").trim().slice(0,180) || "Document.pdf";
+  return String(name || "Document.pdf").replace(/[\u0000-\u001f\u007f-\u009f]/g," ").trim().slice(0,180).replace(/[\uD800-\uDBFF]$/, "") || "Document.pdf";
 }
 // Layout in CSS pixels; page area is already net of the reader's padding.
 export function readerScale(naturalWidth, naturalHeight, availableWidth, availableHeight, fit = "page", zoom = 1) {
@@ -85,6 +85,9 @@ export function parseSourceLink(value) {
   return {sourceId:match[1],page:Number(match[2])};
 }
 export function firstDocumentSource(markdown) {
-  const match=String(markdown||"").match(/\]\((\/app\/notes\?source=[a-f0-9]{64}&page=[1-9][0-9]{0,2})\)/);
-  return match?parseSourceLink(match[1]):null;
+  for (const match of String(markdown||"").matchAll(/\]\((\/app\/notes\?source=[a-f0-9]{64}&page=[1-9][0-9]{0,2})\)/g)) {
+    const source = parseSourceLink(match[1]);
+    if (source) return source;
+  }
+  return null;
 }

@@ -52,3 +52,24 @@ test("unavailable storage falls back to the signed-in name and missing identity 
   writeProfileName(storage, alice, false, "  " + "a".repeat(60) + "  ");
   assert.equal(readProfileName(storage, alice), "a".repeat(50));
 });
+
+test("preserve whole Unicode code points when truncating saved profile names", async () => {
+  const storage=memory();
+  writeProfileName(storage,alice,false,"a".repeat(49)+"🦊");
+  const result=readProfileName(storage,alice);
+  assert.equal(result,"a".repeat(49));
+  assert.equal(result.isWellFormed(),true);
+});
+
+test("normalize null custom names without borrowing names from other identities", async () => {
+  const storage=memory();
+  writeProfileName(storage,alice,false,null);
+  assert.equal(readProfileName(storage,alice),"");
+  assert.equal(readProfileName(storage,bob),"Bob");
+});
+
+test("show a safe fallback when provider display name is not a string", async () => {
+  const storage=memory();
+  assert.equal(readProfileName(storage,{uid:"bad",displayName:123}),"");
+  assert.equal(readProfileName(storage,{uid:"ok",displayName:"  Name  "}),"Name");
+});

@@ -799,3 +799,10 @@ test("do not extend the rate-limit window with denied attempts", async () => {
   for (at of [1, 500, 999]) assert.equal(check("u").allowed, false);
   at = 1000; assert.equal(check("u").allowed, true);
 });
+
+test("deny unavailable client addresses before opening connection budgets", async () => {
+  let charged=0;
+  const admit=createSocketAdmission({origin:(_value,cb)=>cb(null,true),readIp:()=>null,limiter:()=>{charged++;return{allowed:true}}});
+  const result=await new Promise(resolve=>admit({headers:{}},(error,allowed)=>resolve({error,allowed})));
+  assert.equal(result.allowed,false);assert.match(result.error,/origin unavailable/);assert.equal(charged,0);
+});

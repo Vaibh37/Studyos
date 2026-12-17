@@ -83,3 +83,23 @@ test("workspace search indexes compatibility Unicode titles without private bodi
   assert.equal(rows[0].label,"ＡＢＣ");assert.equal(matchWorkspace("abc",rows)[0].id,"n");
   assert.equal(matchWorkspace("private body keyword",rows).length,0);
 });
+
+test("exclude empty record IDs from the private search index", async () => {
+  const { indexStudyRecords } = await import("../src/services/workspaceSearch.mjs");
+  const result = indexStudyRecords("task", [{ _id: "", title: "Bad" }, { _id: "good", title: "Good" }]);
+  assert.deepEqual(result.map(data=>data.id), ["good"]);
+});
+
+test("never index flashcard answers or note descriptions", async () => {
+  const { indexStudyRecords, matchWorkspace }=await import("../src/services/workspaceSearch.mjs");
+  const records=[...indexStudyRecords("note",[{_id:"n",title:"Biology",content:"confidentialneedle"}]),...indexStudyRecords("deck",[{_id:"d",name:"Physics",cards:[{back:"confidentialneedle"}]}])];
+  assert.deepEqual(matchWorkspace("confidentialneedle",records),[]);
+  assert.equal(matchWorkspace("physics",records)[0].id,"d");
+});
+
+test("do not resolve search intents against a different record kind", async () => {
+  const { resolveSearchIntent }=await import("../src/services/workspaceSearch.mjs");
+  const row={_id:"same"},state={workspaceSearch:{scope:"account:u",kind:"note",id:"same"}};
+  assert.equal(resolveSearchIntent(state,"account:u","task",[row]),null);
+  assert.equal(resolveSearchIntent(state,"account:u","note",[row]),row);
+});

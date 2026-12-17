@@ -10,6 +10,7 @@ export const AMBIENT_SOUNDS = [
 const preferenceKey = (uid, roomId) => `studyos_room_ambience:${uid}:${roomId}`;
 const soundKey = uid => `studyos_room_sound:${uid}`;
 export function readRoomScenery(storage, uid, roomId, fallback, allowed) {
+  if (!uid) return fallback;
   try {
     const value = storage.getItem(preferenceKey(uid, roomId));
     if (allowed.includes(value)) return value;
@@ -17,9 +18,11 @@ export function readRoomScenery(storage, uid, roomId, fallback, allowed) {
   return fallback;
 }
 export function writeRoomScenery(storage, uid, roomId, scenery) {
+  if (!uid) return;
   try { storage.setItem(preferenceKey(uid, roomId), scenery); } catch { /* Storage unavailable. */ }
 }
 export function readRoomSound(storage, uid) {
+  if (!uid) return { kind: "rain", volume: 35 };
   try {
     const value = JSON.parse(storage.getItem(soundKey(uid)));
     if (value && AMBIENT_SOUNDS.some(sound => sound.value === value.kind) &&
@@ -28,6 +31,7 @@ export function readRoomSound(storage, uid) {
   return { kind: "rain", volume: 35 };
 }
 export function writeRoomSound(storage, uid, sound) {
+  if (!uid) return;
   try { storage.setItem(soundKey(uid), JSON.stringify(sound)); } catch { /* Storage unavailable. */ }
 }
 
@@ -71,6 +75,7 @@ export function createAmbientSamples(kind, sampleRate, random = Math.random) {
 // It is not presence itself: the server must authorize every restored join.
 const selectionKey = uid => `studyos_room_selected:${uid}`;
 export function readRoomSelection(storage, uid) {
+  if (!uid) return null;
   try {
     const value = storage.getItem(selectionKey(uid));
     return parseRoomId(value);
@@ -78,6 +83,7 @@ export function readRoomSelection(storage, uid) {
   return null;
 }
 export function writeRoomSelection(storage, uid, roomId) {
+  if (!uid) return;
   try {
     if (roomId) storage.setItem(selectionKey(uid), roomId);
     else storage.removeItem(selectionKey(uid));
@@ -102,6 +108,7 @@ export function normalizeRoomMixer(value, fallback = { kind: "rain", volume: 35 
 }
 export function readRoomMixer(storage, uid) {
   const legacy = readRoomSound(storage, uid);
+  if (!uid) return normalizeRoomMixer(null, legacy);
   try { return normalizeRoomMixer(JSON.parse(storage.getItem(mixerKey(uid))), legacy); }
   catch { return normalizeRoomMixer(null, legacy); }
 }

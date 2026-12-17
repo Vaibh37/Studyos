@@ -117,3 +117,47 @@ test("reject invalid document scopes before touching IndexedDB", async () => {
     if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor); else delete globalThis.indexedDB;
   }
 });
+
+test("find the next valid PDF source after an invalid source citation", async () => {
+  const { firstDocumentSource } = await import("../src/services/documentStudyCore.mjs");
+  const id = "a".repeat(64);
+  assert.deepEqual(firstDocumentSource("[bad](/app/notes?source="+id+"&page=999) [good](/app/notes?source="+id+"&page=3)"), { sourceId:id, page:3 });
+});
+
+test("keep truncated PDF names well-formed at the length limit", async () => {
+  const { documentName }=await import("../src/services/documentStudyCore.mjs");
+  const name=documentName("a".repeat(179)+"🦊.pdf");
+  assert.equal(name,"a".repeat(179)); assert.equal(name.isWellFormed(),true);
+});
+
+test("clamp document source links to a valid supported page", async () => {
+  const { pageNumber, sourceLink }=await import("../src/services/documentStudyCore.mjs");
+  const id="f".repeat(64);
+  assert.equal(pageNumber(501),500); assert.equal(pageNumber(1.5),1); assert.equal(pageNumber(-10),1);
+  assert.equal(sourceLink(id,501),"/app/notes?source="+id+"&page=500");
+});
+
+test("deduplicate repeated quotes on a single source page only", async () => {
+  const { buildDocumentNote }=await import("../src/services/documentStudyCore.mjs");
+  const doc={id:"f".repeat(64),name:"Book.pdf",pages:3};
+  const note=buildDocumentNote(doc,[{page:1,text:"same"},{page:1,text:"same"},{page:2,text:"same"}],"");
+  assert.equal(note.content.match(/> same/g).length,2);
+});
+
+test("strip control characters from extracted PDF names before display", async () => {
+  const { documentName }=await import("../src/services/documentStudyCore.mjs");
+  assert.equal(documentName("  Some\x00\x1fBook.pdf  "),"Some  Book.pdf");
+  assert.equal(documentName("\x00\x1f"),"Document.pdf");
+});
+
+test("reject unsupported PDF source URL variants before resolving local files", async () => {
+  const {parseSourceLink}=await import("../src/services/documentStudyCore.mjs");const id="f".repeat(64);
+  for(const path of ["/app/notes?source="+id+"&page=01","/app/notes?source="+id+"&page=0","/app/notes?source="+id+"&page=1&extra=1","https://studyos37.space/app/notes?source="+id+"&page=1"])assert.equal(parseSourceLink(path),null);
+});
+
+test("bound PDF search snippets around a late literal match", async () => {
+  const {searchPage}=await import("../src/services/documentStudyCore.mjs");
+  const result=searchPage("x".repeat(120)+" MATCH "+"y".repeat(150),"match");
+  assert.equal(result.match,"MATCH");assert(result.before.startsWith("…"));assert(result.after.endsWith("…"));
+  assert(result.before.length<=56);assert(result.after.length<=91);
+});

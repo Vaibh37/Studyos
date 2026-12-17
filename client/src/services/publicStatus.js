@@ -12,8 +12,8 @@ async function getJSON(url, { fetcher, signal, timeoutMs }) {
     });
     const type = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
     if (type !== "application/json") return { status: response.status, data: null };
-    const data = await response.json();
-    return { status: response.status, data };
+    try { return { status: response.status, data: await response.json() }; }
+    catch { return { status: response.status, data: null }; }
   }, { signal, timeoutMs });
 }
 

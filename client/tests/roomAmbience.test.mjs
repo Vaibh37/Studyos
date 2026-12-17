@@ -67,3 +67,31 @@ test("room mixer normalizes unknown layers and recognizes an entirely muted mix"
   assert.equal(mixer.volume,35);assert.equal(canPlayRoomMixer(mixer),false);
   assert.equal(normalizeRoomMixer({layers:{rain:101}}).kind,"rain");
 });
+
+test("do not access shared anonymous room preference storage", async () => {
+  const m=await import("../src/services/roomAmbience.js");
+  let calls=0;const storage={getItem(){calls++;return '"public:quiet"'},setItem(){calls++},removeItem(){calls++}};
+  assert.equal(m.readRoomSelection(storage,undefined),null);
+  assert.equal(m.readRoomScenery(storage,null,"public:quiet","none",["none"]),"none");
+  assert.deepEqual(m.readRoomSound(storage,""),{kind:"rain",volume:35});
+  assert.equal(m.readRoomMixer(storage,null).kind,"rain");
+  m.writeRoomSelection(storage,null,"public:quiet");m.writeRoomScenery(storage,null,"public:quiet","rain");m.writeRoomSound(storage,null,{kind:"rain",volume:30});
+  assert.equal(calls,0);
+});
+
+test("use the same deterministic rain loop when a saved audio type is unknown", async () => {
+  const seed=()=>{let n=1;return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296}};
+  assert.deepEqual(createAmbientSamples("invalid",1000,seed()),createAmbientSamples("rain",1000,seed()));
+});
+
+test("recover optional ambience from corrupt preference data", async () => {
+  const store={getItem(){return "{malformed"},setItem(){throw Error("blocked")},removeItem(){throw Error("blocked")}};
+  assert.deepEqual(readRoomSound(store,"u"),{kind:"rain",volume:35});assert.equal(readRoomSelection(store,"u"),null);
+  assert.doesNotThrow(()=>writeRoomSelection(store,"u",null));assert.doesNotThrow(()=>writeRoomSound(store,"u",{kind:"rain",volume:5}));
+});
+
+test("round fractional mixer gains without carrying arbitrary extra layers", async () => {
+  const {normalizeRoomMixer}=await import("../src/services/roomAmbience.js");
+  const mix=normalizeRoomMixer({volume:35.6,layers:{rain:12.6,ocean:-1,brown:105,fan:NaN,unknown:100}});
+  assert.equal(mix.volume,36);assert.deepEqual(mix.layers,{rain:13,ocean:0,brown:100,fan:0});
+});

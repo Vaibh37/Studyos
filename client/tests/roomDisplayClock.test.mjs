@@ -141,3 +141,10 @@ test("prevent room clock callbacks from creating duplicate or post-disposal time
   assert.equal(samples,1);assert.equal(queue.size,1);
   win.dispatchEvent(new Event("pageshow"));assert.equal(samples,2);assert.equal(queue.size,0);
 });
+
+test("start a hidden running room clock only when its page becomes visible", async () => {
+  const clock=fakeClock(new Date(2026,11,17,10).getTime());clock.doc.hidden=true;let count=0;
+  const stop=watchRoomDisplayClock({running:true,automatic:true},()=>count++,clock.options);
+  assert.equal(count,0);assert.equal(clock.queue.size,0);
+  clock.visible(true);assert.equal(count,1);assert.equal(clock.queue.size,1);stop();assert.equal(clock.queue.size,0);
+});

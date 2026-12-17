@@ -9,7 +9,8 @@ export function mergeReviewResponse(deck, cardId, result) {
   if (!result || result._id !== deck._id || result.revision !== deck.revision + 1) uncertain();
   // Compatibility with a backend that has not deployed compact reviews yet.
   if (result.view !== "review") {
-    if (!Array.isArray(result.cards)) uncertain();
+    if (!Array.isArray(result.cards) || result.cards.length !== deck.cards.length ||
+        result.cards.filter(item => item?.id === cardId).length !== 1) uncertain();
     return result;
   }
   const card = result.card;

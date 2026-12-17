@@ -27,7 +27,7 @@ export function nextDeckDisplayChange(cards, now) {
 export function nextLibraryDue(decks) {
   let next = null;
   for (const deck of decks || []) {
-    const due = deck.stats.nextDue;
+    const due = deck?.stats?.nextDue;
     if (Number.isFinite(due) && (next === null || due < next)) next = due;
   }
   return next;
@@ -72,6 +72,7 @@ export function watchFlashcardClock(getNextWake, onSample, {
 // One automatic library reload per watcher, with the existing 15-second
 // retry floor if a failed/clock-skewed fetch returns an already-due summary.
 export function watchLibraryDue(dueAt, lastRefresh, onRefresh, options) {
+  if (!Number.isFinite(dueAt)) return () => {};
   const refreshAt = Math.max(dueAt, lastRefresh + 15_000);
   let requested = false;
   return watchFlashcardClock(() => requested ? null : refreshAt, time => {
@@ -86,7 +87,7 @@ export function watchLibraryDue(dueAt, lastRefresh, onRefresh, options) {
 export function indexFlashcardSearch(cards) {
   return cards.map(card => ({
     card,
-    fields: [card.front, card.back, card.reading, card.example].map(field => field.toLowerCase()),
+    fields: [card.front, card.back, card.reading, card.example].map(field => typeof field === "string" ? field.toLowerCase() : ""),
   }));
 }
 

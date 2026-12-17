@@ -10,6 +10,7 @@ export function streakCheckInDelay(result) {
 }
 
 export function guestStreakCheckInDelay(now = new Date()) {
+  if (!Number.isFinite(Number(now))) return RETRY_MS;
   // Keep the old local recheck cadence (including device date/zone changes),
   // but allow a prompt guest check-in at the next local midnight.
   const midnight = new Date(now);

@@ -65,3 +65,19 @@ test("completion verifies saved identity and status before notifying the workspa
     assert.equal(notified, false);
   }
 });
+
+test("skip all task data access for invalid focus references", async () => {
+  const f=fixture();
+  for (const id of [null, "", "x".repeat(129), {}]) {
+   assert.equal(await f.link.readFocusTask(false,alice,id),null);
+   assert.deepEqual(await f.link.completeFocusTask(false,alice,id),{missing:true});
+  }
+  assert.deepEqual(f.calls,[]);
+});
+
+test("do not notify workspace after an account switches during completion", async () => {
+  let user=alice, notifications=0;
+  const link=createFocusTaskLink({ getUser:()=>user,readAccountTasks:async()=>[{_id:"owned"}],updateAccountTask:async()=>{user=bob;return {_id:"owned",completed:true}},notify:()=>notifications++ });
+  await assert.rejects(link.completeFocusTask(false,alice,"owned"),/sign-in changed/);
+  assert.equal(notifications,0);
+});

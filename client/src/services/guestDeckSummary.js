@@ -1,6 +1,7 @@
 // Store only the library metadata and numeric review schedule. Card text stays
 // in the original deck store; calculate time-dependent statistics at read time.
 export function buildGuestDeckSummary(deck) {
+  if (!deck || typeof deck !== "object") return null;
   const { cards, ...meta } = deck;
   // Records produced by flashcardCore have finite numeric due dates. Retain
   // the legacy full-deck path for unusual imported records instead of changing

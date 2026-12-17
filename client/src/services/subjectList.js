@@ -7,7 +7,7 @@ const activityOf = (subject, metrics) =>
 export function buildSubjectList(subjects, subjectMetrics, sortBy) {
   const entries = subjects.map(subject => {
     const metrics = subjectMetrics.get(String(subject._id));
-    const key = sortBy === "name" ? subject.name
+    const key = sortBy === "name" ? String(subject.name ?? "")
       : sortBy === "focus" ? metrics?.totalFocusSeconds || 0
       : sortBy === "tasks" ? metrics?.pendingTasks || 0
       : activityOf(subject, metrics);

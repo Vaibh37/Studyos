@@ -159,3 +159,22 @@ test("subject completion rate rounds by completed task count without unrelated t
   const result=buildSubjectMetrics([{_id:"a",name:"Math"},{_id:"b",name:"Empty"}], [{subjectId:"a",completed:true},{subjectId:"a",completed:false},{subjectId:"a",completed:false},{subjectId:"missing",completed:true}],[],[]);
   assert.equal(result.get("a").completionRate,33);assert.equal(result.get("a").pendingTasks,2);assert.equal(result.get("b").completionRate,0);
 });
+
+test("ignore malformed nontext legacy subject names without losing valid ID totals", async () => {
+  const { buildSubjectMetrics } = await import("../src/services/subjectMetrics.js");
+  const result = buildSubjectMetrics([{ _id: "s", name: 123 }], [], [{ subjectId: "s", durationSeconds: 60 }, { subjectName: 42, durationSeconds: 80 }], [{ subjectName: {} }]);
+  assert.equal(result.get("s").totalFocusSeconds, 60);
+  assert.equal(result.get("s").noteCount, 0);
+});
+
+test("skip library inspection entirely when no subjects exist", async () => {
+  const { buildSubjectMetrics }=await import("../src/services/subjectMetrics.js");
+  const inaccessible=new Proxy([], {get(){throw Error("unexpected history scan")}});
+  assert.equal(buildSubjectMetrics([],inaccessible,inaccessible,inaccessible).size,0);
+});
+
+test("retain valid total focus when a legacy session has no usable date", async () => {
+  const {buildSubjectMetrics}=await import("../src/services/subjectMetrics.js");
+  const m=buildSubjectMetrics([{_id:"s",name:"Math"}],[],[{subjectId:"s",durationSeconds:60,startedAt:"invalid"}],[],new Date(2026,11,17)).get("s");
+  assert.equal(m.totalFocusSeconds,60);assert.equal(m.sessionCount,1);assert.equal(m.weekFocusSeconds,0);assert.equal(m.lastStudiedAt,null);
+});

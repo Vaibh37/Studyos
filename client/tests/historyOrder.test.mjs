@@ -111,3 +111,10 @@ test("server-sorted events and task deadlines still preserve stable merge order"
   assert(oldReads >= count * 2);
   t.diagnostic(`Two sorted runs: ${oldReads} -> ${reads} date reads`);
 });
+
+test("return detached arrays while retaining immutable history rows", async () => {
+  const { sortCalendarEvents }=await import("../src/services/historyOrder.js");
+  const row=Object.freeze({date:"2026-12-17"});const rows=Object.freeze([row]);
+  const sorted=sortCalendarEvents(rows);
+  assert.notEqual(sorted,rows);assert.equal(sorted[0],row);sorted.pop();assert.equal(rows.length,1);
+});

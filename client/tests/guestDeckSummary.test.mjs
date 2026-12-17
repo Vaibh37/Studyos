@@ -83,3 +83,23 @@ test("malformed card collections bypass derived guest-deck caching", async () =>
   const newCard=buildGuestDeckSummary({_id:"deck",cards:[{stage:"new",dueAt:null}]});
   assert.equal(newCard.staticStats.new,1); assert.deepEqual(newCard.dueTimes,[]);
 });
+
+test("fall back for missing or malformed guest deck records", async () => {
+  const { buildGuestDeckSummary } = await import("../src/services/guestDeckSummary.js");
+  for (const value of [null, undefined, false, 42, "broken"]) assert.equal(buildGuestDeckSummary(value), null);
+});
+
+test("recompute due counts at the zero timestamp without exposing card text", async () => {
+  const {buildGuestDeckSummary,readGuestDeckSummary}=await import("../src/services/guestDeckSummary.js");
+  const deck={_id:"zero",cards:[{stage:"review",dueAt:0,front:"private",back:"answer"},{stage:"learning",dueAt:1000}]};
+  const summary=buildGuestDeckSummary(deck);
+  assert.equal(readGuestDeckSummary(summary,0).stats.due,1);
+  assert.equal(readGuestDeckSummary(summary,0).stats.nextDue,1000);assert(!JSON.stringify(summary).includes("private"));
+});
+
+test("give each library render an independent derived stats object", async () => {
+  const {buildGuestDeckSummary,readGuestDeckSummary}=await import("../src/services/guestDeckSummary.js");
+  const summary=buildGuestDeckSummary({_id:"one",cards:[{stage:"review",dueAt:10}]});
+  const first=readGuestDeckSummary(summary,10);first.stats.due=999;
+  assert.equal(readGuestDeckSummary(summary,10).stats.due,1);assert.equal(readGuestDeckSummary(summary,0).stats.due,0);
+});

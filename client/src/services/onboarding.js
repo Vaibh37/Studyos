@@ -5,7 +5,7 @@ const states = new Set(["pending", "dismissed", "completed"]);
 const memory = new Map();
 
 export function onboardingKey(user, isGuest = false) {
-  return user?.uid ? prefix + "account:" + user.uid : isGuest ? prefix + "guest" : null;
+  return typeof user?.uid === "string" && user.uid ? prefix + "account:" + user.uid : isGuest ? prefix + "guest" : null;
 }
 
 export function readOnboarding(storage, key) {
@@ -30,8 +30,7 @@ export function writeOnboarding(storage, key, status) {
 
 export function clearOnboarding(storage, key) {
   if (!key) return;
-  memory.delete(key);
-  try { storage.removeItem(key); } catch { /* Storage unavailable. */ }
+  try { storage.removeItem(key); memory.delete(key); } catch { memory.set(key, null); }
 }
 
 // Only an explicit Guest entry or a successful new Firebase account

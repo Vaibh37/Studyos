@@ -80,3 +80,21 @@ test("enforce offline capacity using UTF-8 bytes rather than character count", a
   assert.throws(() => limitVault(vault), /Offline workspace is full/);
   assert.equal(limitVault({ pending: {}, lists: {} }).pending instanceof Object, true);
 });
+
+test("require an actual string generation for offline account opt-in", async () => {
+  const { offlineEnabled } = await import("../src/services/offlinePreference.js");
+  const property = Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+  let marker = { owner: "alice", generation: ["aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"] };
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => JSON.stringify(marker) } });
+  try {
+    assert.equal(offlineEnabled({ uid: "alice" }), false);
+    marker.generation = marker.generation[0]; assert.equal(offlineEnabled({ uid: "alice" }), true);
+    assert.equal(offlineEnabled({ uid: "bob" }), false);
+  } finally { if(property) Object.defineProperty(globalThis,"localStorage",property); else delete globalThis.localStorage; }
+});
+
+test("fail closed when optional offline preference JSON cannot be decoded", async () => {
+  const {offlineEnabled,offlineMarker}=await import("../src/services/offlinePreference.js");
+  const desc=Object.getOwnPropertyDescriptor(globalThis,"localStorage");Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem(){return "{"}}});
+  try {assert.equal(offlineMarker(),null);assert.equal(offlineEnabled({uid:"alice"}),false);} finally {if(desc)Object.defineProperty(globalThis,"localStorage",desc);else delete globalThis.localStorage;}
+});

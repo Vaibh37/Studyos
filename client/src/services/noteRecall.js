@@ -39,7 +39,7 @@ export function suggestRecallCards(markdown) {
     const marker = raw.match(/^\s{0,3}(`{3,}|~{3,})/);
     if (marker) {
       if (!fence) { fence = marker[1]; question = ""; }
-      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !raw.slice(marker[0].length).trim()) fence = null;
       continue;
     }
     if (fence) continue;

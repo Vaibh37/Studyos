@@ -85,3 +85,35 @@ test("unidentified onboarding requests never touch browser storage", async () =>
   assert.equal(onboardingKey(null),null);assert.equal(requestOnboarding(storage,null),false);assert.equal(shouldOfferOnboarding(storage,null),false);
   writeOnboarding(storage,null,"pending");clearOnboarding(storage,null);
 });
+
+test("preserve explicit tour reset if browser storage cannot remove a stale preference", async () => {
+  const user = account("blocked-remove-test"), key = onboardingKey(user);
+  let value = "completed";
+  const storage = { getItem: () => value, removeItem() { throw Error("blocked"); }, setItem(_key, next) { value = next; } };
+  clearOnboarding(storage, key);
+  assert.equal(readOnboarding(storage,key), null);
+  assert.equal(requestOnboarding(storage,user), true);
+  assert.equal(value,"pending");
+  writeOnboarding(storage,key,"completed");
+});
+
+test("ignore invalid tour writes without replacing stored account state", async () => {
+  const storage=fakeStorage(),key=onboardingKey(account("invalid-write"));
+  writeOnboarding(storage,key,"completed");writeOnboarding(storage,key,"unknown");
+  assert.equal(readOnboarding(storage,key),"completed");
+});
+
+test("ignore malformed account IDs rather than generating shared preference keys", async () => {
+  const storage=fakeStorage();
+  for(const uid of [12,{},[],true])assert.equal(onboardingKey({uid}),null);
+  assert.equal(requestOnboarding(storage,{uid:123}),false);
+  assert.equal(onboardingKey({uid:"valid"}),"studyos_onboarding_v1:account:valid");
+});
+
+test("prioritize an authenticated tour identity over a stale guest flag", async () => {
+  const storage=fakeStorage(),user=account("guest-flag");
+  requestOnboarding(storage,user,true);
+  assert.equal(readOnboarding(storage,onboardingKey(user)),"pending");
+  assert.equal(readOnboarding(storage,onboardingKey(null,true)),null);
+  clearOnboarding(storage,onboardingKey(user));
+});

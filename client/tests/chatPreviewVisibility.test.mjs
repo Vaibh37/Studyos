@@ -101,3 +101,25 @@ test("stale preview cleanup cannot remove a replacement subscription", async () 
   assert.deepEqual(seen, ["new"]);
   assert.equal(disconnected,1);
 });
+
+test("fall back immediately when a preview has no mounted target", async () => {
+  const {observe,instances}=fixture();let calls=0;
+  const clean=observe(null,()=>calls++);
+  assert.equal(calls,1);assert.equal(instances.length,0);assert.doesNotThrow(clean);
+});
+
+test("release an activated preview even if its callback fails", async () => {
+  const {observe,instances,target}=fixture(),card=target({});
+  const dispose=observe(card,()=>{throw Error("preview failed")});
+  assert.throws(()=>instances[0].emit([[card,true]]),/preview failed/);
+  assert.equal(instances[0].targets.size,0);assert.equal(instances[0].disconnects,1);
+  dispose();assert.equal(instances[0].disconnects,1);
+});
+
+test("recreate the observer after the final near-preview subscription releases", async () => {
+  const {observe,instances,target}=fixture();const root={},one=target(root),two=target(root);let count=0;
+  observe(one,()=>count++);instances[0].emit([[one,true]]);
+  const release=observe(two,()=>count++);
+  assert.equal(instances.length,2);instances[0].emit([[two,true]]);
+  assert.equal(count,1);instances[1].emit([[two,true]]);assert.equal(count,2);release();
+});

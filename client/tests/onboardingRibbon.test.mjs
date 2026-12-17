@@ -65,3 +65,10 @@ test("collapsed ribbon edges retain finite matching section coordinates", async 
   assert.equal(edges.length,RIBBON_SEGMENTS+1);
   for(const [a,b] of edges){assert.deepEqual(a,b);assert(a.every(Number.isFinite));}
 });
+
+test("return independent ribbon projection samples across frames", async () => {
+  const {projectRibbonEdges}=await import("../src/services/onboardingRibbon.js");
+  const project=(...p)=>p;const first=projectRibbonEdges(project,1,0,1,.25,2);const expected=structuredClone(first);
+  first[0][0][0]=999;first.pop();
+  assert.deepEqual(projectRibbonEdges(project,1,0,1,.25,2),expected);
+});

@@ -3,8 +3,10 @@
 export const participantSeconds = (participant, now) =>
   (participant.elapsedMs + (participant.startedAt === null ? 0 : Math.max(0, now - participant.startedAt))) / 1000;
 
-export const participantDisplaySeconds = (participant, now) =>
-  Math.max(0, Math.floor(Number(participantSeconds(participant, now)) || 0));
+export const participantDisplaySeconds = (participant, now) => {
+  const seconds = participantSeconds(participant, now);
+  return Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+};
 
 export function orderRoomParticipants(participants, selfId, sort, now) {
   return [...participants].sort((a, b) => {

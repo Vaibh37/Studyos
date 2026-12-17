@@ -187,3 +187,16 @@ test("reply snapshot indexes bound unsend and account deletion scans without cha
     }
   }
 });
+
+test("skip reply snapshot storage reads for an empty reply selection", async () => {
+  const old=GroupMessage.findOne;let reads=0;
+  GroupMessage.findOne=()=>{reads++;throw Error("unexpected read")};
+  try {assert.equal(await buildReplySnapshot({groupId:"g",userId:"u",replyToMessageId:"  "}),null);assert.equal(reads,0);}
+  finally {GroupMessage.findOne=old;}
+});
+
+test("reject invalid reply identifiers before querying group storage", async () => {
+  const old=GroupMessage.findOne;let reads=0;GroupMessage.findOne=()=>{reads++;throw Error("unexpected read")};
+  try{await assert.rejects(buildReplySnapshot({groupId:"g",userId:"u",replyToMessageId:"not-an-id"}),error=>error.statusCode===400);assert.equal(reads,0);}
+  finally{GroupMessage.findOne=old;}
+});
