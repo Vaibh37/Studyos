@@ -123,3 +123,9 @@ test("find the next valid PDF source after an invalid source citation", async ()
   const id = "a".repeat(64);
   assert.deepEqual(firstDocumentSource("[bad](/app/notes?source="+id+"&page=999) [good](/app/notes?source="+id+"&page=3)"), { sourceId:id, page:3 });
 });
+
+test("keep truncated PDF names well-formed at the length limit", async () => {
+  const { documentName }=await import("../src/services/documentStudyCore.mjs");
+  const name=documentName("a".repeat(179)+"🦊.pdf");
+  assert.equal(name,"a".repeat(179)); assert.equal(name.isWellFormed(),true);
+});
