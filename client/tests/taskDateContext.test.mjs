@@ -97,3 +97,18 @@ test("local midnight scheduling observes short and long daylight-saving days", (
     else process.env.TZ = original;
   }
 });
+
+test("reentrant date events and disposal inside a sample leave no extra timer", () => {
+  const clock = fakeTime(new Date(2026, 10, 30, 12).getTime());
+  let samples = 0, stop;
+  stop = watchTaskDateContext(() => {
+    samples++;
+    if (samples === 1) clock.win.dispatchEvent(new Event("focus"));
+    else stop();
+  }, clock.options);
+  assert.equal(samples, 1);
+  assert.equal(clock.timers.size, 1);
+  clock.win.dispatchEvent(new Event("languagechange"));
+  assert.equal(samples, 2);
+  assert.equal(clock.timers.size, 0);
+});

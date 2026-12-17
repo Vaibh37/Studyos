@@ -132,3 +132,12 @@ test("mode changes replace timers; automatic scenery resamples after device cloc
   assert.equal(clock.queue.size, 0);
   stop();
 });
+
+test("prevent room clock callbacks from creating duplicate or post-disposal timers", async () => {
+  const { watchRoomDisplayClock } = await import("../src/services/roomDisplayClock.js");
+  const win=new EventTarget(),doc=new EventTarget(),queue=new Set();let id=0,samples=0,stop;doc.hidden=false;
+  win.setTimeout=()=>{queue.add(++id);return id};win.clearTimeout=i=>queue.delete(i);
+  stop=watchRoomDisplayClock({running:true,automatic:false},()=>{samples++;if(samples===1)win.dispatchEvent(new Event("focus"));else stop();},{win,doc,now:()=>1000});
+  assert.equal(samples,1);assert.equal(queue.size,1);
+  win.dispatchEvent(new Event("pageshow"));assert.equal(samples,2);assert.equal(queue.size,0);
+});

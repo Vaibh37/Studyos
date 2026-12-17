@@ -85,3 +85,19 @@ test("browsers without IntersectionObserver retain eager preview compatibility",
   assert.equal(active, 1);
   stop();
 });
+
+test("stale preview cleanup cannot remove a replacement subscription", async () => {
+  const { createChatPreviewVisibility } = await import("../src/services/chatPreviewVisibility.js");
+  let emit, disconnected=0;
+  class Observer {
+    constructor(fn) { emit=fn; }
+    observe() {}
+    unobserve() {}
+    disconnect() { disconnected++; }
+  }
+  const observe = createChatPreviewVisibility(Observer), target = { closest: () => null }, seen=[];
+  const first=observe(target,()=>seen.push("old")); const second=observe(target,()=>seen.push("new"));
+  first(); emit([{ target, isIntersecting:true }]); second();
+  assert.deepEqual(seen, ["new"]);
+  assert.equal(disconnected,1);
+});

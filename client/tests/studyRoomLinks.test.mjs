@@ -25,3 +25,10 @@ test("a private-room link resolves only within the recipient's authorized group 
   assert.equal(allowedInvitedRoom("public:quiet", [quiet], []), quiet);
   assert.equal(allowedInvitedRoom("group:abc", [quiet], [target]), null);
 });
+
+test("room type selects the authorized catalog even when the other contains a matching ID", () => {
+  const privateRoom = { id: group }, publicRoom = { id: "public:quiet" };
+  assert.equal(allowedInvitedRoom(group, [privateRoom], []), null);
+  assert.equal(allowedInvitedRoom(publicRoom.id, [], [publicRoom]), null);
+  assert.equal(roomInviteURL("https://studyos37.space", "group:invalid"), null);
+});

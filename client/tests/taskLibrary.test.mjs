@@ -235,3 +235,11 @@ test("invalid deadlines are unassigned, not overdue, and agree with deadline sec
   assert.equal(stats.pending, 6);
   assert.equal(stats.completed, 1);
 });
+
+test("task deadline grouping handles ISO timezone offsets using the UTC day", async () => {
+  const { getTaskDateKey, groupTasksByDeadline } = await import("../src/services/taskLibrary.js");
+  const late={_id:"late",dueDate:"2026-12-16T23:30:00-08:00",completed:false};
+  const early={_id:"early",dueDate:"2026-12-17T00:30:00+05:30",completed:false};
+  assert.equal(getTaskDateKey(late.dueDate),"2026-12-17");assert.equal(getTaskDateKey(early.dueDate),"2026-12-16");
+  assert.deepEqual(groupTasksByDeadline([late,early],"2026-12-17").map(g=>[g.id,g.tasks[0]._id]),[["overdue","early"],["today","late"]]);
+});

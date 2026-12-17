@@ -34,7 +34,9 @@ export function watchFocusCountdown(deadline, onTick, {
       cleanup();
       return;
     }
-    if (!stopped) {
+    // A synchronous tick callback may trigger another visibility/focus event.
+    // Keep the newer tick's scheduled wake instead of creating a second one.
+    if (!stopped && timeout === null) {
       // Recompute from the original deadline after every wake, so a delayed
       // callback never adds drift and the last wake is the actual completion.
       const boundary = remainingMs - (seconds - 1) * 1000;

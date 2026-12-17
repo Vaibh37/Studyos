@@ -66,3 +66,12 @@ test("Theme selection persists, and switching between light and dark themes clea
     delete globalThis.window;
   }
 });
+
+test("unavailable or corrupt theme preferences fall back to the safe default", async () => {
+  const { readTheme } = await import("../src/services/theme.js");
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+  try{
+    Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem(){throw Error("blocked");}}});assert.equal(readTheme(),"dark");
+    Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem:()=>"{invalid}"}});assert.equal(readTheme(),"dark");
+  }finally{if(prior)Object.defineProperty(globalThis,"localStorage",prior);else delete globalThis.localStorage;}
+});

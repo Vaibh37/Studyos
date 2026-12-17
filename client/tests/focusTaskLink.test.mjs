@@ -51,3 +51,17 @@ test("an account switch during the fresh read prevents a late write", async () =
   await assert.rejects(result, /sign-in changed/);
   assert.deepEqual(f.calls, [["read", { fresh: true }]]);
 });
+
+test("completion verifies saved identity and status before notifying the workspace", async () => {
+  for (const saved of [null, { _id: "other", completed: true }, { _id: "owned", completed: false }]) {
+    let notified = false;
+    const link = createFocusTaskLink({
+      getUser: () => alice,
+      readAccountTasks: async () => [{ _id: "owned", completed: false }],
+      updateAccountTask: async () => saved,
+      notify: () => { notified = true; },
+    });
+    await assert.rejects(link.completeFocusTask(false, alice, "owned"), /verify/);
+    assert.equal(notified, false);
+  }
+});

@@ -81,3 +81,17 @@ test("a failed connection can retry on the next edit without leaving a stale tim
   f.session.stop(); f.session.stop();
   assert.deepEqual(f.events, [["start", "A"], ["stop", "A"]]);
 });
+
+test("a connection rejecting after disposal cannot update the former typing session", async () => {
+  const f = fixture();
+  f.session.start("A");
+  await f.flush();
+  f.session.dispose();
+  await f.reject();
+  f.session.start("B");
+  await f.flush();
+  assert.equal(f.connections, 1);
+  assert.deepEqual(f.errors, []);
+  assert.deepEqual(f.events, []);
+  assert.equal(f.timers.size, 0);
+});

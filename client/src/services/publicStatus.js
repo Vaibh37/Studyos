@@ -10,8 +10,8 @@ async function getJSON(url, { fetcher, signal, timeoutMs }) {
       redirect: "error", referrerPolicy: "no-referrer", signal: requestSignal,
       headers: { Accept: "application/json" },
     });
-    const type = response.headers.get("content-type") || "";
-    if (!type.includes("application/json")) return { status: response.status, data: null };
+    const type = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
+    if (type !== "application/json") return { status: response.status, data: null };
     const data = await response.json();
     return { status: response.status, data };
   }, { signal, timeoutMs });

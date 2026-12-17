@@ -22,3 +22,10 @@ test('empty weeks and year boundaries have seven zero-focus days and a finite sc
   assert.equal(result.days.every(d => d.seconds === 0), true);
   assert.equal(result.axisHours, 2);
 });
+
+test("weekly chart ignores invalid durations and grows only past the two-hour scale boundary", () => {
+  const day = new Date(2026, 10, 30, 12);
+  const rows = [7200, -3600, Infinity, "invalid", 0].map(durationSeconds => ({ startedAt: day, durationSeconds }));
+  assert.equal(getDashboardWeek(rows, day).axisHours, 2);
+  assert.equal(getDashboardWeek([...rows, { startedAt: day, durationSeconds: 1 }], day).axisHours, 4);
+});

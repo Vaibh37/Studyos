@@ -37,3 +37,12 @@ test("motion follows accessibility preference until explicitly toggled, and is r
   assert.equal(readRoomMotion(storage, "alice"), "system");
   assert.equal(readRoomMotion({ getItem() { throw Error("denied"); } }, "alice"), "system");
 });
+
+test("motion preferences tolerate blocked storage and anonymous sessions", async () => {
+  const { readRoomMotion, writeRoomMotion, roomMotionEnabled, resolveRoomScene } = await import("../src/services/roomScenery.js");
+  const blocked={getItem(){throw Error("blocked");},setItem(){throw Error("blocked");},removeItem(){throw Error("blocked");}};
+  assert.equal(readRoomMotion(blocked,"user"),"system");
+  assert.doesNotThrow(()=>writeRoomMotion(blocked,"user","off"));
+  assert.equal(readRoomMotion({getItem:()=>assert.fail("anonymous read")},null),"system");
+  assert.equal(roomMotionEnabled("system",true),false);assert.equal(resolveRoomScene("unsupported").scene,"none");
+});

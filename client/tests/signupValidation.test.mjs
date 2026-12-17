@@ -14,3 +14,10 @@ test("signup accepts Unicode names and meaningful passwords containing spaces", 
     assert.throws(() => validateSignup({ name: "Valid", password }), /password/i);
   }
 });
+
+test("registration validates trimmed name and exact password boundaries", async () => {
+  const { validateSignup, MAX_SIGNUP_NAME_LENGTH } = await import("../src/services/signupValidation.js");
+  assert.equal(validateSignup({name:"  "+"a".repeat(MAX_SIGNUP_NAME_LENGTH)+"  ",password:"abc123"}).length,MAX_SIGNUP_NAME_LENGTH);
+  assert.throws(()=>validateSignup({name:"a".repeat(MAX_SIGNUP_NAME_LENGTH+1),password:"abc123"}),/50/);
+  for(const password of [123456,["abc123"],"abc12"]) assert.throws(()=>validateSignup({name:"Alice",password}),/password/);
+});

@@ -58,3 +58,10 @@ test("building both ribbons performs far fewer trigonometric calls per frame", t
   assert(after < before * .3);
   t.diagnostic(`${frames} frames: ${before} → ${after} ribbon sin/cos calls (${((1-after/before)*100).toFixed(1)}% fewer)`);
 });
+
+test("collapsed ribbon edges retain finite matching section coordinates", async () => {
+  const { projectRibbonEdges, RIBBON_SEGMENTS } = await import("../src/services/onboardingRibbon.js");
+  const edges=projectRibbonEdges((...point)=>point,1,2,0,.3,5);
+  assert.equal(edges.length,RIBBON_SEGMENTS+1);
+  for(const [a,b] of edges){assert.deepEqual(a,b);assert(a.every(Number.isFinite));}
+});

@@ -64,3 +64,11 @@ test("offline list access is opt-in and direct backup reads are never replaced b
   await assert.rejects(api.readStudyData(NOTE_PATH,{fresh:true}),{status:403});
   assert.equal(requests,2);
 });
+
+test("unverified offline note sync responses retain pending edits", async () => {
+  const { commitNote, NOTE_PATH } = await import("../src/services/offlineCore.mjs");
+  const local={_id:"owned",title:"Draft",content:"unsynced"}, v={pending:{owned:{local}},lists:{[NOTE_PATH]:{rows:[{...local,content:"cloud"}]}}};
+  const before=structuredClone(v);
+  assert.throws(()=>commitNote(v,"owned",{_id:"wrong"},"now"),/verified/);
+  assert.deepEqual(v,before);
+});

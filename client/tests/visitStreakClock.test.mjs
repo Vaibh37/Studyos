@@ -94,3 +94,11 @@ test("cleanup/account switch suppresses stale in-flight results and removes ever
   c.doc.dispatchEvent(new Event("visibilitychange")); c.win.dispatchEvent(new Event("focus")); c.win.dispatchEvent(new Event("pageshow")); c.win.dispatchEvent(new Event("studyos-streak-retry"));
   await c.advance(2 * hour); assert.equal(posts, 1); assert.deepEqual(seen, []); assert.equal(c.queue.size, 0);
 });
+
+test("server streak hints enforce an exact forty-eight-hour upper bound", async () => {
+  const { streakCheckInDelay } = await import("../src/services/visitStreakClock.js");
+  const max=48*60*60*1000;
+  assert.equal(streakCheckInDelay({checkInAfterMs:max}),max);
+  for(const hint of [max+1,-1,Infinity,"1000"])assert.equal(streakCheckInDelay({checkInAfterMs:hint}),120000);
+  assert.equal(streakCheckInDelay({checkInAfterMs:999}),1000);
+});

@@ -73,3 +73,13 @@ test("subject search does not rebuild activity keys or compare names again", () 
     String.prototype.localeCompare = original;
   }
 });
+
+test("subject search matches literal punctuation in codes and descriptions", async () => {
+  const { buildSubjectList } = await import("../src/services/subjectList.js");
+  const rows=[{_id:"2",name:"Zoology",code:"BIO.1"},{_id:"1",name:"Algorithms",description:"C++ patterns"},{_id:"3",name:"Physics",code:"BIOX1"}];
+  const list=buildSubjectList(rows,new Map(),"name");
+  assert.deepEqual(list.filter(" bio.1 "),[rows[0]]);
+  assert.deepEqual(list.filter("C++"),[rows[1]]);
+  assert.deepEqual(list.filter(".*"),[]);
+  assert.deepEqual(list.filter(""),[rows[1],rows[2],rows[0]]);
+});
