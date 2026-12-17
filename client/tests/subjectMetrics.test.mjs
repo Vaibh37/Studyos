@@ -159,3 +159,10 @@ test("subject completion rate rounds by completed task count without unrelated t
   const result=buildSubjectMetrics([{_id:"a",name:"Math"},{_id:"b",name:"Empty"}], [{subjectId:"a",completed:true},{subjectId:"a",completed:false},{subjectId:"a",completed:false},{subjectId:"missing",completed:true}],[],[]);
   assert.equal(result.get("a").completionRate,33);assert.equal(result.get("a").pendingTasks,2);assert.equal(result.get("b").completionRate,0);
 });
+
+test("ignore malformed nontext legacy subject names without losing valid ID totals", async () => {
+  const { buildSubjectMetrics } = await import("../src/services/subjectMetrics.js");
+  const result = buildSubjectMetrics([{ _id: "s", name: 123 }], [], [{ subjectId: "s", durationSeconds: 60 }, { subjectName: 42, durationSeconds: 80 }], [{ subjectName: {} }]);
+  assert.equal(result.get("s").totalFocusSeconds, 60);
+  assert.equal(result.get("s").noteCount, 0);
+});
