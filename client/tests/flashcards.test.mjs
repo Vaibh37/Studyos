@@ -68,3 +68,13 @@ test("all starter decks have valid unique cards, and server and client scheduler
   const server = await readFile(new URL("../../server/utils/flashcardCore.mjs", import.meta.url), "utf8");
   assert.equal(client, server);
 });
+
+test("restored flashcards reject impossible lapse history and validate IDs", async () => {
+  const { normalizeCard, validateId } = await import("../src/services/flashcardCore.mjs");
+  const raw={id:"card",front:"Q",back:"A",stage:"review",dueAt:1000,interval:1000,reviews:1,lapses:2,lastReviewedAt:10};
+  assert.throws(()=>normalizeCard(raw,true),/review history/);
+  assert.equal(normalizeCard({...raw,lapses:1},true).lapses,1);
+  assert.equal(normalizeCard(raw,false).reviews,0);
+  assert.throws(()=>validateId("a".repeat(65)),/identifier/);
+  assert.equal(validateId("a".repeat(64)).length,64);
+});
