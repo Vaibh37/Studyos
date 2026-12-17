@@ -143,3 +143,9 @@ test("prevent reentrant flashcard clock samples from scheduling duplicate timers
   const stop=watchFlashcardClock(()=>10000,()=>{samples++;if(samples===1)win.dispatchEvent(new Event("focus"));},{win,doc,now:()=>1000});
   assert.equal(samples,1);assert.equal(queue.size,1);stop();assert.equal(queue.size,0);
 });
+
+test("skip missing deck summary metadata when scheduling due refreshes", async () => {
+  const { nextLibraryDue } = await import("../src/services/flashcardView.js");
+  assert.equal(nextLibraryDue([null, {}, { stats: { nextDue: 3000 } }, { stats: { nextDue: 2000 } }]), 2000);
+  assert.equal(nextLibraryDue([{}, { stats: {} }]), null);
+});

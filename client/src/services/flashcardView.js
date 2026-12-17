@@ -27,7 +27,7 @@ export function nextDeckDisplayChange(cards, now) {
 export function nextLibraryDue(decks) {
   let next = null;
   for (const deck of decks || []) {
-    const due = deck.stats.nextDue;
+    const due = deck?.stats?.nextDue;
     if (Number.isFinite(due) && (next === null || due < next)) next = due;
   }
   return next;
