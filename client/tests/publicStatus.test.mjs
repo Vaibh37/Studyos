@@ -118,3 +118,8 @@ test("do not expose fabricated links from GitHub monitoring metadata", async () 
   const result=parseMonitorRuns({workflow_runs:[{id:123,event:"schedule",head_branch:"main",status:"completed",created_at:"2026-12-17T00:00:00Z",conclusion:"cancelled",html_url:"https://evil.example"}]});
   assert.equal(result[0].result,"inconclusive");assert.equal(result[0].url,"https://github.com/Vaibh37/Studyos/actions/runs/123");
 });
+
+test("accept standard case-insensitive JSON media type with parameters", async () => {
+  const fetcher=async url=>new Response(JSON.stringify(url.endsWith("/health")?{status:"ok",service:"studyos-api"}:url.endsWith("/uptime")?{status:"ok",service:"studyos-api",uptimeSeconds:0}:{status:"ok",checks:{studyDatabase:"ready"}}),{status:200,headers:{"Content-Type":"Application/JSON; Charset=UTF-8"}});
+  const result=await checkPublicStatus(api+"/",{fetcher});assert.equal(result.api,"ready");assert.equal(result.uptimeSeconds,0);assert.equal(result.studyDatabase,"ready");
+});
