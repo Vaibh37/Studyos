@@ -96,3 +96,10 @@ test("never index flashcard answers or note descriptions", async () => {
   assert.deepEqual(matchWorkspace("confidentialneedle",records),[]);
   assert.equal(matchWorkspace("physics",records)[0].id,"d");
 });
+
+test("do not resolve search intents against a different record kind", async () => {
+  const { resolveSearchIntent }=await import("../src/services/workspaceSearch.mjs");
+  const row={_id:"same"},state={workspaceSearch:{scope:"account:u",kind:"note",id:"same"}};
+  assert.equal(resolveSearchIntent(state,"account:u","task",[row]),null);
+  assert.equal(resolveSearchIntent(state,"account:u","note",[row]),row);
+});
