@@ -65,3 +65,7 @@ test("do not mistake annotated code fences for closing fences", async () => {
 test("keep recall deduplication case-insensitive across distinct definitions", async () => {
   assert.deepEqual(suggestRecallCards("Mass: inertia\nMASS: repeated\nForce: acceleration"),[{front:"Explain: Mass",back:"inertia"},{front:"Explain: Force",back:"acceleration"}]);
 });
+
+test("omit an orphaned question after a heading starts a new section", async () => {
+  assert.deepEqual(suggestRecallCards("Q: Old question\n# New section\nA: orphan\nVelocity: rate of change"),[{front:"Explain: Velocity",back:"rate of change"}]);
+});
