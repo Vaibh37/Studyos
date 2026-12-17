@@ -94,3 +94,18 @@ test("already elapsed and invalid deadlines never create an interval", () => {
   assert.deepEqual(values,[0]);
   assert.equal(c.queue.size,0);
 });
+
+test("a reentrant focus event keeps only one scheduled wake and cleanup removes it", () => {
+  const c = clock(), seen = [];
+  const stop = watchFocusCountdown(4500, seconds => {
+    seen.push(seconds);
+    c.win.dispatchEvent(new Event("focus"));
+  }, c.options);
+  assert.deepEqual(seen, [4]);
+  assert.equal(c.queue.size, 1);
+  c.advance(500);
+  assert.deepEqual(seen, [4, 3]);
+  assert.equal(c.queue.size, 1);
+  stop();
+  assert.equal(c.queue.size, 0);
+});
