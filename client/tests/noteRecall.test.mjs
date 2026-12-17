@@ -61,3 +61,7 @@ test("do not mistake annotated code fences for closing fences", async () => {
   const source = ["~~~js","~~~not-a-closer","Private: code not recall material","~~~","Term: useful fact"].join("\n");
   assert.deepEqual(suggestRecallCards(source), [{ front: "Explain: Term", back: "useful fact" }]);
 });
+
+test("keep recall deduplication case-insensitive across distinct definitions", async () => {
+  assert.deepEqual(suggestRecallCards("Mass: inertia\nMASS: repeated\nForce: acceleration"),[{front:"Explain: Mass",back:"inertia"},{front:"Explain: Force",back:"acceleration"}]);
+});
