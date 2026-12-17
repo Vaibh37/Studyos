@@ -29,3 +29,8 @@ test("invalid recap durations never appear as positive sub-minute focus", async 
   for(const seconds of [Infinity,NaN,-Infinity,-1,0]) assert.equal(recapDuration(seconds),"0m");
   assert.equal(recapDuration(0.5),"<1m");assert.equal(recapDuration(59),"<1m");assert.equal(recapDuration(3600),"1h 0m");
 });
+
+test("include both years in a recap spanning New Year", async () => {
+  const days = Array.from({ length: 7 }, (_, i) => ({ date: new Date(2026,11,29+i), focusSeconds: 0, tasks: 0 }));
+  assert.match(buildStudyRecap(days).range, /29 Dec 2026.*4 Jan 2027/);
+});

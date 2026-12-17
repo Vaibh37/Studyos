@@ -11,7 +11,7 @@ export function buildStudyRecap(weekActivity) {
   }));
   return {
     days,
-    range: `${shortDate(weekActivity[0].date)} – ${shortDate(weekActivity[6].date)} ${weekActivity[6].date.getFullYear()}`,
+    range: `${shortDate(weekActivity[0].date)}${weekActivity[0].date.getFullYear() !== weekActivity[6].date.getFullYear() ? " " + weekActivity[0].date.getFullYear() : ""} – ${shortDate(weekActivity[6].date)} ${weekActivity[6].date.getFullYear()}`,
     totalSeconds: days.reduce((sum, day) => sum + day.seconds, 0),
     activeDays: days.filter(day => day.seconds > 0).length,
     completed: days.reduce((sum, day) => sum + day.tasks, 0),
