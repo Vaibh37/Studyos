@@ -330,3 +330,23 @@ test("reject new requests immediately when shutdown starts", async () => {
   assert.equal(next, 1);
   assert.equal(await shutdown, true);
 });
+
+test("reset latency buckets after flushing a reporting window", async () => {
+  const { EventEmitter } = require("node:events");
+  const { createProductionMetrics } = require("../utils/productionMetrics");
+  let time = 0; const writes = [];
+  const metrics = createProductionMetrics({ monotonic: () => time, clock: () => time, write: value => writes.push(value) });
+  for (const duration of [25, 30001]) {
+    const res = Object.assign(new EventEmitter(), { statusCode: 200 });
+    metrics.middleware({ path: "/api/notes" }, res, () => {});
+    time += duration; res.emit("finish"); res.emit("close");
+  }
+  const first = metrics.flush();
+  assert.equal(first.counts.completed, 2);
+  assert.equal(first.p95UpperBoundMs, "over_30000");
+  assert.equal(first.latencyBuckets[0].count, 1);
+  assert.equal(first.latencyBuckets.at(-1).count, 1);
+  const next = metrics.flush();
+  assert.equal(next.counts.requests, 0); assert.equal(next.p95UpperBoundMs, null);
+  assert.equal(writes.length, 1);
+});
