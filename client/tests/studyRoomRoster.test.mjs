@@ -129,3 +129,10 @@ test("retain stable equal durations independently of previous sorting calls", as
   const sort=createRoomParticipantOrder([b,a],"self","duration");
   assert.deepEqual(sort(0),[b,a]);assert.equal(sort(1000),sort(0));
 });
+
+test("leave the incoming roster unchanged during duration ordering", async () => {
+  const initial=room.map(row=>Object.freeze({...row}));Object.freeze(initial);
+  const before=ids(initial);orderRoomParticipants(initial,"self","duration",12000);
+  createRoomParticipantOrder(initial,"self","duration")(30000);
+  assert.deepEqual(ids(initial),before);
+});
