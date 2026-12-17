@@ -39,3 +39,8 @@ test("round individual daily values before aggregating recap counts", async () =
   const days=Array.from({length:7},(_,i)=>({date:new Date(2026,11,i+1),focusSeconds:1.9,tasks:2.9}));
   const recap=buildStudyRecap(days);assert.equal(recap.totalSeconds,7);assert.equal(recap.completed,14);assert.equal(recap.activeDays,7);
 });
+
+test("handle unavailable canvas context without misleading image output", async () => {
+  const { drawStudyRecap }=await import("../src/services/studyRecap.js");
+  assert.throws(()=>drawStudyRecap({getContext:()=>null},buildStudyRecap(week)),/Image generation is unavailable/);
+});
