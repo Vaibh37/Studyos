@@ -110,3 +110,11 @@ test("snapshot-scoped activity order is reused; ambiguous or nonfinite ranks kee
     }
   }
 });
+
+test("running desk elapsed time never becomes negative after clock rollback", async () => {
+  const { participantSeconds, participantDisplaySeconds } = await import("../src/services/studyRoomRoster.js");
+  const row={id:"peer",status:"running",elapsedMs:2500,startedAt:10000};
+  assert.equal(participantSeconds(row,9000),2.5);
+  assert.equal(participantDisplaySeconds(row,9000),2);
+  assert.equal(participantDisplaySeconds({...row,startedAt:null,elapsedMs:-1000},9000),0);
+});
