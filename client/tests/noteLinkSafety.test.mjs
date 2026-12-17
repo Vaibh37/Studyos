@@ -20,3 +20,10 @@ test("reject backslash-obfuscated absolute note links", async () => {
   assert.equal(isSafeNoteLink("https://example.com/path\\other"),false);
   assert.equal(isSafeNoteLink("https://example.com/path"),true);
 });
+
+test("allow literal internal source links while denying scheme-relative paths", async () => {
+  const { isSafeNoteLink }=await import("../src/services/noteLinkSafety.js");
+  assert.equal(isSafeNoteLink("/app/notes?source="+"a".repeat(64)+"&page=1"),true);
+  assert.equal(isSafeNoteLink("//untrusted.invalid/notes"),false);
+  assert.equal(isSafeNoteLink("#chapter"),true);
+});
