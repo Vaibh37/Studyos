@@ -85,3 +85,12 @@ test("owner-scoped plan writes are retry-safe; recovery cannot overwrite complet
     await mongoose.disconnect();
   }
 });
+
+test("derive retry-safe exam task IDs from owner plan and item", async () => {
+  const { examTaskId } = require("../utils/examPlan");
+  const id = examTaskId("owner-a", "exam-plan-0000001", 0);
+  assert.equal(examTaskId("owner-a", "exam-plan-0000001", 0), id);
+  assert.notEqual(examTaskId("owner-b", "exam-plan-0000001", 0), id);
+  assert.notEqual(examTaskId("owner-a", "exam-plan-0000002", 0), id);
+  assert.notEqual(examTaskId("owner-a", "exam-plan-0000001", 1), id);
+});

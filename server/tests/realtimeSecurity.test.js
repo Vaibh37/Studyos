@@ -780,3 +780,22 @@ test("pending access is scoped to the revoked account, group and server, includi
   closed.socket.connected = false;
   assert.deepEqual(await closed.finish(), { ok: false, message: "Your group access ended." });
 });
+
+test("stop a revoked read receipt before database lookup", async () => {
+  const { advanceGroupReadReceipt } = require("../utils/groupReadReceipt");
+  let reads = 0;
+  const models = { GroupMember: { findOne() { reads++; } }, GroupMessage: { find() { reads++; } }, isCurrent: () => false };
+  const result = await advanceGroupReadReceipt({ groupId: "g", messageId: "m", user: { uid: "u" } }, models);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /access ended/);
+  assert.equal(reads, 0);
+});
+
+test("do not extend the rate-limit window with denied attempts", async () => {
+  const { createSocketRateLimiter } = require("../utils/socketRateLimiter");
+  let at = 0;
+  const check = createSocketRateLimiter([{ max: 1, windowMs: 1000 }], { clock: () => at });
+  assert.equal(check("u").allowed, true);
+  for (at of [1, 500, 999]) assert.equal(check("u").allowed, false);
+  at = 1000; assert.equal(check("u").allowed, true);
+});

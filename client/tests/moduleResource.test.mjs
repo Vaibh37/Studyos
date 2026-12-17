@@ -62,3 +62,12 @@ test("only measured direct-entry touch routes on eligible connections use the st
   assert.equal(getLoadedWorkspacePage("unknown"), undefined);
   await assert.rejects(loadWorkspacePage("unknown"), /Unknown workspace route/);
 });
+
+test("retry lazy module after synchronous loader exception", async () => {
+  const { createModuleResource } = await import("../src/services/moduleResource.js");
+  let attempts = 0; const module = { default: "ready" };
+  const resource = createModuleResource(() => { if (++attempts === 1) throw Error("broken"); return Promise.resolve(module); });
+  await assert.rejects(resource.load(), /broken/);
+  assert.equal(resource.started(), false); assert.equal(resource.peek(), undefined);
+  assert.equal(await resource.load(), module); assert.equal(attempts, 2);
+});

@@ -131,3 +131,22 @@ test("save only clears submitted edits, preserving even reverted fields during a
   store.commit(account, updated, noteFields(saved), saved);
   assert.equal(store.hasUnsaved(account), false);
 });
+
+test("preserve falsy parent cancellation reasons", async () => {
+  const { withDeadline } = await import("../src/services/deadline.js");
+  for (const reason of [false, 0, null]) {
+    const parent = new AbortController(); parent.abort(reason);
+    let called = false, caught = Symbol("unsettled");
+    try { await withDeadline(() => { called = true; }, { signal: parent.signal }); } catch (error) { caught = error; }
+    assert.equal(caught, reason); assert.equal(called, false);
+  }
+});
+
+test("preserve uncertain write errors without losing the original cause", async () => {
+  const { StudyApiError } = await import("../src/services/studyApiClient.js");
+  const cause = Error("response lost");
+  const error = new StudyApiError("Save uncertain", { code: "TIMEOUT", retryable: true, uncertain: true, cause });
+  assert.equal(error.name, "StudyApiError"); assert.equal(error.cause, cause);
+  assert.equal(error.retryable, true); assert.equal(error.uncertain, true);
+  assert.equal(new StudyApiError("Read failed").uncertain, false);
+});

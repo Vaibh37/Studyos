@@ -75,3 +75,13 @@ test("shared formatters preserve localized dates, relative labels and invalid va
   const indian = createChatDateFormatters("en-GB", "Asia/Kolkata");
   assert.equal(formatMessageTime("2026-01-01T12:00:00Z", indian), "17:30");
 });
+
+test("preserve Unicode code points in chat and group initials", async () => {
+  const chat = await import("../src/services/chatMessagePresentation.js");
+  const group = await import("../src/services/groupPresentation.js");
+  for (const getInitial of [chat.getInitial, group.getInitial]) {
+    assert.equal(getInitial("  🦊 fox"), "🦊");
+    assert.equal(getInitial("  élan"), "É");
+    assert.equal(getInitial("   "), "S");
+  }
+});

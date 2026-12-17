@@ -72,3 +72,11 @@ test("unverified offline note sync responses retain pending edits", async () => 
   assert.throws(()=>commitNote(v,"owned",{_id:"wrong"},"now"),/verified/);
   assert.deepEqual(v,before);
 });
+
+test("enforce offline capacity using UTF-8 bytes rather than character count", async () => {
+  const { limitVault, MAX_BYTES } = await import("../src/services/offlineCore.mjs");
+  const vault = { pending: {}, lists: { notes: "é".repeat(MAX_BYTES / 2) } };
+  assert.ok(JSON.stringify(vault).length < MAX_BYTES);
+  assert.throws(() => limitVault(vault), /Offline workspace is full/);
+  assert.equal(limitVault({ pending: {}, lists: {} }).pending instanceof Object, true);
+});

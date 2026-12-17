@@ -110,3 +110,23 @@ test("live append and echo avoid re-sorting or re-parsing the retained history",
   assert.equal(after, 400, "Only the new and tail/existing timestamps are read per delivery");
   assert(after < before / 100);
 });
+
+test("isolate pending history replay from a previously selected group", async () => {
+  const { createChatHistoryLoad } = await import("../src/services/chatHistory.js");
+  const tracker = createChatHistoryLoad();
+  const old = tracker.begin("old"), current = tracker.begin("current");
+  tracker.record("old", () => { throw Error("stale update applied"); });
+  tracker.cancel(old); assert.equal(tracker.resolve(old, []), null);
+  tracker.record("current", rows => [...rows, { _id: "live" }]);
+  assert.deepEqual(tracker.resolve(current, []), [{ _id: "live" }]);
+});
+
+test("ignore delayed reactions for redacted chat messages", async () => {
+  const { applyReactionUpdate } = await import("../src/services/chatHistory.js");
+  const redacted = Object.freeze({ _id: "redacted", isUnsent: true, reactions: [] });
+  const other = Object.freeze({ _id: "other", reactions: [] });
+  const messages = [redacted, other];
+  assert.equal(applyReactionUpdate(messages, null), messages);
+  const result = applyReactionUpdate(messages, { messageId: "redacted", reactions: [{ emoji: "👍" }] });
+  assert.equal(result[0], redacted); assert.equal(result[1], other);
+});

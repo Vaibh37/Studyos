@@ -242,3 +242,13 @@ test("45,000 records keep identical XP and streaks with one source-date read per
   assert.ok(oldCompletions >= 4 * taskCount);
   t.diagnostic(`Session date reads: ${oldSessionDates} -> ${sessionDateReads}; task date reads: ${oldTaskDates} -> ${taskDateReads}; duration reads: ${oldDurations} -> ${durationReads}; completion reads: ${oldCompletions} -> ${completionReads}; local elapsed: ${oldMs.toFixed(1)} ms -> ${newMs.toFixed(1)} ms (informational)`);
 });
+
+test("honor exact level thresholds and the corrupted XP safety ceiling", async () => {
+  const { getTotalXpForLevel, calculateLevel } = await import("../src/services/gamification.js");
+  for (const level of [2, 10, 100, 499]) {
+    const threshold = getTotalXpForLevel(level);
+    assert.equal(calculateLevel(threshold - 1).level, level - 1);
+    assert.equal(calculateLevel(threshold).level, level);
+  }
+  assert.equal(calculateLevel(Number.MAX_SAFE_INTEGER).level, 500);
+});

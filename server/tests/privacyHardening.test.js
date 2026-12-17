@@ -37,3 +37,27 @@ test('authentication token preflight rejects whitespace without changing the siz
   assert.equal(validAuthToken('a'.repeat(8192)), true);
   assert.equal(validAuthToken('a'.repeat(8193)), false);
 });
+
+test("reject control characters before Firebase token verification", async () => {
+  const { validAuthToken } = require("../utils/authToken");
+  for (const char of ["\0", "\x01", "\x1b", "\x7f", "\x85", "\x9f"]) {
+    assert.equal(validAuthToken("header." + char + ".signature"), false);
+  }
+  assert.equal(validAuthToken("header.payload.signature"), true);
+});
+
+test("keep error logging safe when provider properties throw", async () => {
+  const { safeErrorDetails } = require("../utils/safeLogger");
+  const error = { get name() { throw new Error("secret"); }, code: "ETIMEDOUT" };
+  assert.deepEqual(safeErrorDetails(error), { type: "Error", code: "ETIMEDOUT" });
+  assert.deepEqual(safeErrorDetails({ name: "TypeError", get code() { throw new Error("secret"); } }), { type: "TypeError" });
+});
+
+test("exclude inherited message fields from serialized group responses", async () => {
+  const { publicGroupMessage } = require("../utils/publicGroupMessage");
+  const message = Object.assign(Object.create({ displayName: "inherited", message: "private" }), { _id: "m", userId: "u" });
+  const result = publicGroupMessage(message);
+  assert.equal(result.message, null);
+  assert.equal(Object.hasOwn(result, "displayName"), false);
+  assert.equal(result._id, "m");
+});

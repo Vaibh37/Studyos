@@ -110,3 +110,11 @@ test("dropdown minimum width and horizontal clipping respect narrow viewports", 
   const right=getSelectPosition({width:220,left:290,top:200,bottom:230},320,600,2);
   assert.equal(right.left+right.width,310);
 });
+
+test("position a large dropdown above a near-bottom trigger", async () => {
+  const { getSelectPosition } = await import("../src/services/studySelectPosition.js");
+  const result = getSelectPosition({ top: 500, bottom: 540, left: 40, width: 200 }, 400, 560, 100);
+  assert.equal(result.maxHeight, 300);
+  assert.ok(result.top + result.maxHeight < 500);
+  assert.equal(result.width, 200); assert.equal(result.left, 40);
+});

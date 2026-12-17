@@ -78,3 +78,12 @@ test("exam calendar rejects nonexistent days and enforces ninety-day planning li
   assert.equal(scheduleExam([],{today:"2027-01-01",examDate:"2027-04-01",dailyMinutes:20}).daysRemaining,90);
   assert.throws(()=>scheduleExam([],{today:"2027-01-01",examDate:"2027-04-02",dailyMinutes:20}),/90 days/);
 });
+
+test("exclude malformed exam metadata from calendar plans", async () => {
+  const { groupExamPlans } = await import("../src/services/examPlan.mjs");
+  const plan = { planId: "valid", examDate: "2027-01-10", minutes: 30, dailyMinutes: 60, topic: 0, item: 0, kind: "learn" };
+  const valid = { _id: "v", examPlan: plan };
+  const invalid = [{ dailyMinutes: 241 }, { kind: "other" }, { examDate: "2027-02-30" }].map((overrides, i) => ({ _id: String(i), examPlan: { ...plan, ...overrides } }));
+  const result = groupExamPlans([valid, ...invalid]);
+  assert.equal(result.length, 1); assert.deepEqual(result[0].tasks, [valid]);
+});

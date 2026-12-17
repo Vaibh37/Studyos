@@ -294,3 +294,59 @@ test("flashcard requests have their own fixed-cardinality metrics area", () => {
   assert.equal(window.byArea.other.requests, 1);
   assert.ok(!JSON.stringify(window).includes("private-deck"));
 });
+
+test("make cached readiness results immutable until their exact expiry", async () => {
+  const { createReadinessProbe } = require("../utils/readiness");
+  let time = 0, calls = 0;
+  const probe = createReadinessProbe({ clock: () => time, healthyTtlMs: 100, checkMain: () => { calls++; return true; }, checkSocial: () => true, checkAuthConfiguration: () => true });
+  const first = await probe();
+  assert.ok(Object.isFrozen(first)); assert.ok(Object.isFrozen(first.checks));
+  time = 99; assert.equal(await probe(), first);
+  time = 100; assert.notEqual(await probe(), first);
+  assert.equal(calls, 2);
+});
+
+test("avoid pinging an unavailable database connection", async () => {
+  const { pingMongo } = require("../utils/readiness");
+  let calls = 0;
+  const db = { command: async () => { calls++; return { ok: 1 }; } };
+  assert.equal(await pingMongo({ readyState: 0, db }), false);
+  assert.equal(await pingMongo({ readyState: 1 }), false);
+  assert.equal(calls, 0);
+  assert.equal(await pingMongo({ readyState: 1, db }), true);
+  assert.equal(calls, 1);
+});
+
+test("reject new requests immediately when shutdown starts", async () => {
+  const { createServerLifecycle } = require("../utils/serverLifecycle");
+  let next = 0, status; const headers = {}, response = { set(key, value) { headers[key] = value; }, status(value) { status = value; return this; }, json(value) { return value; } };
+  const lifecycle = createServerLifecycle({ closeTransport: async () => {}, closeDatabases: async () => {}, flushMetrics() {}, logError() {} });
+  lifecycle.rejectNewRequests({}, response, () => next++);
+  const shutdown = lifecycle.shutdown();
+  assert.equal(lifecycle.shutdown(), shutdown);
+  lifecycle.rejectNewRequests({}, response, () => next++);
+  assert.equal(status, 503);
+  assert.deepEqual(headers, { Connection: "close", "Retry-After": "5" });
+  assert.equal(next, 1);
+  assert.equal(await shutdown, true);
+});
+
+test("reset latency buckets after flushing a reporting window", async () => {
+  const { EventEmitter } = require("node:events");
+  const { createProductionMetrics } = require("../utils/productionMetrics");
+  let time = 0; const writes = [];
+  const metrics = createProductionMetrics({ monotonic: () => time, clock: () => time, write: value => writes.push(value) });
+  for (const duration of [25, 30001]) {
+    const res = Object.assign(new EventEmitter(), { statusCode: 200 });
+    metrics.middleware({ path: "/api/notes" }, res, () => {});
+    time += duration; res.emit("finish"); res.emit("close");
+  }
+  const first = metrics.flush();
+  assert.equal(first.counts.completed, 2);
+  assert.equal(first.p95UpperBoundMs, "over_30000");
+  assert.equal(first.latencyBuckets[0].count, 1);
+  assert.equal(first.latencyBuckets.at(-1).count, 1);
+  const next = metrics.flush();
+  assert.equal(next.counts.requests, 0); assert.equal(next.p95UpperBoundMs, null);
+  assert.equal(writes.length, 1);
+});

@@ -541,3 +541,12 @@ test("realtime limiter default budgets ignore wall-clock jumps", t => {
   assert.ok(result.retryAfterMs >= 1 && result.retryAfterMs <= windowMs,
     "backward jump must not lengthen retry time");
 });
+
+test("enforce exact cosmetic unlock thresholds and strip extra fields", async () => {
+  const { DESK_DEFAULT, allowedDesk } = require("../utils/studyDesk");
+  const plant = { ...DESK_DEFAULT, accessory: "plant", privateField: "hidden" };
+  assert.equal(allowedDesk(plant, 2.99).accessory, "books"); assert.equal(allowedDesk(plant, 3).accessory, "plant");
+  assert.equal(Object.hasOwn(allowedDesk(plant, 3), "privateField"), false);
+  const bonsai = { ...DESK_DEFAULT, accessory: "bonsai" };
+  assert.equal(allowedDesk(bonsai, 9).accessory, "books"); assert.equal(allowedDesk(bonsai, 10).accessory, "bonsai");
+});

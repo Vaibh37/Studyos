@@ -14,3 +14,9 @@ test("task due date formatting keeps UTC deadlines and follows changes of locale
   assert.throws(() => formatTaskDueDate("2026-12-10", "invalid_locale"), RangeError);
   assert.equal(formatTaskDueDate("2026-12-10", "en-IN"), "10 Dec");
 });
+
+test("keep nonexistent task dates blank instead of formatting invalid dates", async () => {
+  const { formatTaskDueDate } = await import("../src/services/taskLibrary.js");
+  for (const value of [null, undefined, "", "not-a-date"]) assert.equal(formatTaskDueDate(value, "en-IN"), "");
+  assert.notEqual(formatTaskDueDate("2026-12-17", "en-IN"), "");
+});

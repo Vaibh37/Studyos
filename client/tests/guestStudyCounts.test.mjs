@@ -36,3 +36,11 @@ test("guest Settings counts avoid reading note bodies and histories and count ta
   assert.deepEqual(await readGuestStudyCounts(), { tasks: 6, subjects: 2, notes: 1000, events: 10, sessions: 20_000 });
   assert.deepEqual(fixture.reads, [["getAll", "tasks"], ["count", ["subjects", "notes", "events", "studySessions"]]]);
 });
+
+test("exclude completed guest deadlines from calendar totals", async () => {
+  fixture.reads.length = 0;
+  fixture.tasks = [{ dueDate: "2026-12-17", completed: true }, { completed: false }];
+  fixture.counts = { subjects: 0, notes: 0, events: 2, studySessions: 0 };
+  assert.deepEqual(await readGuestStudyCounts(), { tasks: 2, subjects: 0, notes: 0, events: 2, sessions: 0 });
+  assert.equal(fixture.reads.length, 2);
+});

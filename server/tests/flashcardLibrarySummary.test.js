@@ -76,3 +76,13 @@ test("MongoDB flashcard summaries match the scheduling oracle with bounded trans
     }
   }
 });
+
+test("project owner-scoped flashcard summaries without raw card material", async () => {
+  const { flashcardLibraryPipeline } = require("../utils/flashcardLibrarySummary");
+  const pipeline = flashcardLibraryPipeline("owner", 12345);
+  assert.deepEqual(pipeline[0], { $match: { userId: "owner" } });
+  const projection = pipeline.find(stage => stage.$project).$project;
+  assert.equal(Object.hasOwn(projection, "cards"), false);
+  assert.equal(Object.hasOwn(projection, "userId"), false);
+  assert.deepEqual(projection.stats.$reduce.in.$let.vars.isDue, { $lte: ["$$this.dueAt", 12345] });
+});

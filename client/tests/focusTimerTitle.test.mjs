@@ -121,3 +121,17 @@ test("stored focus indicator rejects invalid serialized timer data", async () =>
   assert.equal(hasStoredFocusTimer("key",storage('{"status":"paused","remainingSeconds":0}')),true);
   assert.equal(hasStoredFocusTimer("key",{getItem(){throw Error("blocked");}}),false);
 });
+
+test("prevent focus title and timer updates after a subscriber disposes", async () => {
+  const win = new EventTarget(), doc = Object.assign(new EventTarget(), { title: "StudyOS" });
+  const timers = new Map(); let seq = 0, samples = 0, stop;
+  win.setTimeout = fn => { timers.set(++seq, fn); return seq; };
+  win.clearTimeout = id => timers.delete(id);
+  stop = watchFocusTimerTitle("focus", { win, doc, now: () => 1000,
+    storage: { getItem: () => JSON.stringify({ status: "running", targetEndAt: 60000 }) },
+    onChange(value) { if (value && ++samples === 2) stop(); }
+  });
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(doc.title, "StudyOS");
+  assert.equal(timers.size, 0);
+});

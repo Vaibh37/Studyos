@@ -1,4 +1,4 @@
-export const getInitial = value => String(value || "S").trim().charAt(0).toUpperCase() || "S";
+export const getInitial = value => Array.from(String(value || "S").trim())[0]?.toUpperCase() || "S";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -34,15 +34,17 @@ export function nextGroupClockWake(starts, now) {
 export function watchGroupLiveClock(starts, onSample, { win = window, doc = document, now = Date.now } = {}) {
   let timeout = null;
   let stopped = false;
+  let sampling = false;
   function sample() {
-    if (stopped) return;
+    if (stopped || sampling) return;
     if (timeout !== null) win.clearTimeout(timeout);
     timeout = null;
     // No invisible page work; immediately resample after suspension/resume.
     if (doc.hidden) return;
     const time = now();
-    onSample(time);
-    if (stopped) return;
+    sampling = true;
+    try { onSample(time); } finally { sampling = false; }
+    if (stopped || doc.hidden) return;
     const next = nextGroupClockWake(starts, time);
     if (next !== null) {
       // Bound future-date/clock-change resampling to a minute.

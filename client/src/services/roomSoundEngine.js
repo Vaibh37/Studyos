@@ -93,6 +93,7 @@ export function createRoomSoundEngine(context, samples = createAmbientSamples, {
     }
   }
   async function start(mixer) {
+    if (disposed) return;
     sync(mixer);
     await context.resume();
   }

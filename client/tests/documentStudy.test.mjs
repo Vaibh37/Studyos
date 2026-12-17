@@ -85,3 +85,35 @@ test("PDF text extraction bounds large pages and searches formula punctuation li
   assert.equal(searchPage("aaab","a+b"),null);
   assert.equal(documentName("\u0000\u007f"),"Document.pdf");
 });
+
+test("abort a document database upgrade after a blocked open", async () => {
+  const { listDocuments } = await import("../src/services/documentLibrary.js");
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  let aborted = 0, closed = 0, stores = 0;
+  const request = { transaction: { abort() { aborted++; } }, result: { close() { closed++; }, createObjectStore() { stores++; return { createIndex() {} }; } } };
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: { open: () => request } });
+  try {
+    const pending = listDocuments("owner"); request.onblocked();
+    await assert.rejects(pending, /Close other StudyOS tabs/);
+    request.onupgradeneeded(); assert.equal(aborted, 1); assert.equal(stores, 0);
+    request.onsuccess(); assert.equal(closed, 1);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor);
+    else delete globalThis.indexedDB;
+  }
+});
+
+test("reject invalid document scopes before touching IndexedDB", async () => {
+  const { listDocuments, getDocumentFile } = await import("../src/services/documentLibrary.js");
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  let calls = 0;
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: { open() { calls++; throw Error("unexpected database open"); } } });
+  try {
+    await assert.rejects(listDocuments(""), /Invalid document scope/);
+    await assert.rejects(listDocuments("x".repeat(181)), /Invalid document scope/);
+    await assert.rejects(getDocumentFile("owner", ""), /Invalid document scope/);
+    assert.equal(calls, 0);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor); else delete globalThis.indexedDB;
+  }
+});

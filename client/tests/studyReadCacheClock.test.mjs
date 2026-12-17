@@ -49,3 +49,14 @@ test("overlapping writes keep cached private data disabled until both finish", a
   assert.deepEqual(await read(),[{count:2}]);assert.deepEqual(await read(),[{count:3}]);
   first();second();assert.deepEqual(await read(),[{count:4}]);assert.deepEqual(await read(),[{count:4}]);
 });
+
+test("release failed coalesced private reads for a clean retry", async () => {
+  const { createStudyReadCache } = await import("../src/services/studyReadCache.js");
+  const cache = createStudyReadCache(); let calls = 0;
+  const bad = () => { calls++; return Promise.reject(Error("offline")); };
+  const first = cache.read("uid", "/notes", bad), second = cache.read("uid", "/notes", bad);
+  await Promise.all([assert.rejects(first, /offline/), assert.rejects(second, /offline/)]);
+  assert.equal(calls, 1);
+  assert.deepEqual(await cache.read("uid", "/notes", () => { calls++; return [{ id: "n" }]; }), [{ id: "n" }]);
+  assert.equal(calls, 2);
+});

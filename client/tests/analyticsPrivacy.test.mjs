@@ -47,3 +47,26 @@ test("relative public URLs are sanitized and normalized private or lookalike ori
     assert.equal(filter(url), null);
   }
 });
+
+test("retain analytics opt-out even if preference storage is blocked", async () => {
+  const { browserAnalyticsAllowed, setBrowserAnalyticsAllowed } = await import("../src/services/analyticsPrivacy.js");
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let blocked = true, preference = "allow";
+  const win = Object.assign(new EventTarget(), { localStorage: {
+    getItem: () => preference,
+    setItem(_key, value) { if (blocked) throw Error("blocked"); preference = value; }
+  } });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: win });
+  try {
+    assert.equal(setBrowserAnalyticsAllowed(false), false);
+    assert.equal(preference, "allow");
+    assert.equal(browserAnalyticsAllowed(), false);
+    blocked = false;
+    assert.equal(setBrowserAnalyticsAllowed(false), true);
+    assert.equal(preference, "deny");
+    assert.equal(browserAnalyticsAllowed(), false);
+  } finally {
+    blocked = false; setBrowserAnalyticsAllowed(true);
+    if (descriptor) Object.defineProperty(globalThis, "window", descriptor); else delete globalThis.window;
+  }
+});

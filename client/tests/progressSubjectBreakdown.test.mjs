@@ -150,3 +150,9 @@ test("previous-week totals reuse seven local day buckets with matching inclusive
   }
   t.diagnostic("Previous-week comparison: 24,002 session date checks → at most seven day-index lookups per calculation");
 });
+
+test("keep orphan focus and unassigned tasks out of subject totals", async () => {
+  const rows = buildProgressSubjectBreakdown([{ _id: "math", name: "Math" }], [{ subjectId: "deleted", _duration: 60 }], [{ subjectId: "deleted", completed: true }], [{ subjectId: "deleted" }]);
+  const general = rows.find(row => row.id === "general");
+  assert.equal(general.focusSeconds, 60); assert.equal(general.tasks, 0); assert.equal(general.notes, 0);
+});

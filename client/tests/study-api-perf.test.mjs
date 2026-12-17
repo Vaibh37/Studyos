@@ -613,3 +613,12 @@ test("default fetch transport uses owned JSON copies without inspecting response
     assert.equal(copies, 2);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("preserve deeply nested JSON and special keys across cache copies", async () => {
+  const { copyParsedJson } = await import("../src/services/copyParsedJson.js");
+  const leaf = JSON.parse('{"__proto__":{"private":true},"value":[1,2]}');
+  let root = leaf; for (let i = 0; i < 30; i++) root = { next: root };
+  let clone = copyParsedJson(root); for (let i = 0; i < 30; i++) clone = clone.next;
+  assert.equal(Object.hasOwn(clone, "__proto__"), true); assert.equal(clone.__proto__.private, true);
+  clone.value.push(3); assert.deepEqual(leaf.value, [1,2]); assert.equal(Object.prototype.private, undefined);
+});

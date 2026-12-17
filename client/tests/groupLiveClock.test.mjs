@@ -109,3 +109,17 @@ test("future timestamps are resampled at most once a minute; invalid/empty lists
   assert.equal(labels.at(-1), "1s");
   stopFuture();
 });
+
+test("prevent reentrant group clock sampling from leaking timers", async () => {
+  const { watchGroupLiveClock } = await import("../src/services/groupPresentation.js");
+  const win = new EventTarget(), doc = Object.assign(new EventTarget(), { hidden: false });
+  const timers = new Map(); let seq = 0, samples = 0;
+  win.setTimeout = (fn) => { timers.set(++seq, fn); return seq; };
+  win.clearTimeout = id => timers.delete(id);
+  const stop = watchGroupLiveClock([1000], () => {
+    if (++samples === 1) win.dispatchEvent(new Event("focus"));
+  }, { win, doc, now: () => 2000 });
+  try { assert.equal(samples, 1); assert.equal(timers.size, 1); }
+  finally { stop(); }
+  assert.equal(timers.size, 0);
+});
