@@ -149,3 +149,8 @@ test("strip control characters from extracted PDF names before display", async (
   assert.equal(documentName("  Some\x00\x1fBook.pdf  "),"Some  Book.pdf");
   assert.equal(documentName("\x00\x1f"),"Document.pdf");
 });
+
+test("reject unsupported PDF source URL variants before resolving local files", async () => {
+  const {parseSourceLink}=await import("../src/services/documentStudyCore.mjs");const id="f".repeat(64);
+  for(const path of ["/app/notes?source="+id+"&page=01","/app/notes?source="+id+"&page=0","/app/notes?source="+id+"&page=1&extra=1","https://studyos37.space/app/notes?source="+id+"&page=1"])assert.equal(parseSourceLink(path),null);
+});
