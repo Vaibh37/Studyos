@@ -5,3 +5,11 @@ test('Markdown and pasted notes reject executable and obfuscated URL schemes', (
   for (const value of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java\nscript:alert(1)', 'data:text/html,unsafe', 'vbscript:run()', 'file:///etc/passwd', 'blob:https://example.test/id', '//attacker.example', '\\attacker.example', 'https://', 'http:\n//example.test', '', null]) assert.equal(isSafeNoteLink(value),false, String(value));
   for (const value of ['https://example.test/page?q=1', 'http://localhost:5173/', 'example.test', '#heading', '/notes']) assert.equal(isSafeNoteLink(value),true,value);
 });
+
+test("control characters anywhere inside a link are denied before URL parsing", () => {
+  for (const code of [...Array.from({ length: 33 }, (_, i) => i), ...Array.from({ length: 33 }, (_, i) => i + 127)]) {
+    const control = String.fromCharCode(code);
+    assert.equal(isSafeNoteLink("https://example.test/" + control + "path"), false, String(code));
+  }
+  assert.equal(isSafeNoteLink("HTTPS://example.test/path"), true);
+});
