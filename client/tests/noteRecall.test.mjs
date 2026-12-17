@@ -81,3 +81,7 @@ test("do not generate partial recall material from more than eight heading lines
   const source=["# Long heading",...Array.from({length:9},(_,i)=>"plain line "+i)].join("\n");
   assert.deepEqual(suggestRecallCards(source),[]);
 });
+
+test("retain only literal inline formatting text in definitions", async () => {
+  assert.deepEqual(suggestRecallCards("**Term**: `literal()` and __bold__"),[{front:"Explain: Term",back:"literal() and bold"}]);
+});
