@@ -133,3 +133,11 @@ test("calendar edits use the original form baseline for both local and account w
   }
   assert.deepEqual(fixture.reads, [], "Unapproved event updates cannot reach storage or the API");
 });
+
+test("reject attempts to update task-backed calendar deadlines before I/O", async () => {
+  fixture.reads = [];
+  for (const guest of [true, false]) {
+    await assert.rejects(updateCalendarEvent(guest, "task:one", { title: "wrong" }, { _id: "task:one" }), /edited from Tasks/);
+  }
+  assert.deepEqual(fixture.reads, []);
+});
