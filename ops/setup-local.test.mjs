@@ -63,3 +63,38 @@ test("uses fixed npm.cmd commands on Windows and stops after failure", (t) => {
   }, "win32"), /npm ci failed for client/);
   assert.deepEqual(calls, [["npm.cmd ci --prefix client", { cwd: root, stdio: "inherit", shell: true }]]);
 });
+
+test("preserves a configured client while recreating a missing server environment", (t) => {
+  const root = fixture(t);
+  const clientEnv = join(root, "client", ".env");
+  writeFileSync(clientEnv, "EXISTING=synthetic\n");
+  assert.deepEqual(prepareEnvFiles(root), [
+    { app: "client", created: false }, { app: "server", created: true },
+  ]);
+  assert.equal(readFileSync(clientEnv, "utf8"), "EXISTING=synthetic\n");
+  assert.equal(readFileSync(join(root, "server", ".env"), "utf8"), "DEMO=server\n");
+});
+
+test("does not create the target of a dangling env symlink", { skip: process.platform === "win32" }, (t) => {
+  const root = fixture(t);
+  const target = join(root, "missing-target");
+  symlinkSync(target, join(root, "client", ".env"));
+  assert.deepEqual(prepareEnvFiles(root), [
+    { app: "client", created: false }, { app: "server", created: true },
+  ]);
+  assert.throws(() => statSync(target), { code: "ENOENT" });
+});
+
+test("reports a failed second install and a missing npm executable", (t) => {
+  const root = fixture(t);
+  for (const failure of [{ status: 1 }, { status: null, error: new Error("spawn failed") }]) {
+    const calls = [];
+    assert.throws(() => installLockedDependencies(root, (...args) => {
+      calls.push(args);
+      return calls.length === 1 ? { status: 0 } : failure;
+    }, "linux"), /npm ci failed for server/);
+    assert.deepEqual(calls.map(([, args]) => args), [
+      ["ci", "--prefix", "client"], ["ci", "--prefix", "server"],
+    ]);
+  }
+});
