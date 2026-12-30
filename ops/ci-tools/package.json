@@ -7,7 +7,7 @@
     "node": "24.x"
   },
   "dependencies": {
-    "firebase-tools": "15.37.0",
+    "firebase-tools": "16.0.1",
     "playwright": "1.65.1"
   }
 }
