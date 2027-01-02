@@ -29,7 +29,10 @@
     "express-rate-limit": "^8.7.5",
     "firebase-admin": "^14.3.0",
     "jose": "6.2.12",
-    "mongoose": "^9.13.1",
+    "mongoose": "^9.13.5",
     "socket.io": "^4.8.4"
+  },
+  "overrides": {
+    "ws": "8.23.4"
   }
 }
