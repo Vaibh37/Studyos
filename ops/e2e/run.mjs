@@ -136,8 +136,9 @@ async function emailForm(page, account, register) {
   if (register) {
     const tour = page.getByRole("dialog", { name: "Welcome to StudyOS" });
     await visible(tour);
-    await visible(tour.getByText("Your study data saves to your account.", { exact: true }));
-    await button(tour, "Skip tour").click();
+    assert.equal(await tour.getByText("Guest data stays in this browser.", { exact: true }).count(), 0);
+    assert.equal(await tour.getByRole("button").count(), 1);
+    await button(tour, "Get started").click();
     await absent(tour);
   }
   await visible(page.getByRole("main"));
@@ -351,12 +352,9 @@ async function onboardingJourney() {
     await button(page, "Continue as Guest").click();
     const tour = page.getByRole("dialog", { name: "Welcome to StudyOS" });
     await visible(tour);
-    await visible(tour.getByText("Plan your day", { exact: true }));
-    await visible(tour.getByText("Find your focus", { exact: true }));
-    await visible(tour.getByText("See your progress", { exact: true }));
-    await visible(tour.getByText("Your guest study data stays in this browser.", { exact: false }));
+    await visible(tour.getByText("Guest data stays in this browser.", { exact: true }));
     assert.equal(await tour.locator("canvas").count(), 0, "Onboarding must not mount a canvas");
-    assert.equal(await tour.getByRole("button").count(), 2, "Onboarding should require only one decision");
+    assert.equal(await tour.getByRole("button").count(), 1, "Onboarding should require only one action");
     assert(await page.locator(".app-shell-v2").evaluate(node => node.inert), "Tour must make the workspace inert");
     assert.equal(await page.locator(".sf2-stage").count(), 0, "Streak celebration must not cover the tour");
     await assertNoOverflow(page);
@@ -364,8 +362,8 @@ async function onboardingJourney() {
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Get started");
     await page.keyboard.press("Tab");
-    assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Skip tour");
-    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Get started");
+    await page.keyboard.press("Shift+Tab");
     assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Get started");
     await button(tour, "Get started").click();
     await absent(tour);
@@ -391,7 +389,7 @@ async function onboardingJourney() {
     await page.goto(WEB + "/app/settings?section=general", { waitUntil: "domcontentloaded" });
     await button(page, "Replay tour").click();
     await visible(tour);
-    if (mobile) await button(tour, "Skip tour").tap();
+    if (mobile) await page.locator(".workspace-tour-overlay").tap({ position: { x: 5, y: 5 } });
     else await page.keyboard.press("Escape");
     await absent(tour);
     await visible(button(page, "Replay tour"));
