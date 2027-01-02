@@ -136,7 +136,9 @@ async function emailForm(page, account, register) {
   if (register) {
     const tour = page.getByRole("dialog", { name: "Welcome to StudyOS" });
     await visible(tour);
-    await button(tour, "Skip tour").click();
+    assert.equal(await tour.getByText("Guest data stays in this browser.", { exact: true }).count(), 0);
+    assert.equal(await tour.getByRole("button").count(), 1);
+    await button(tour, "Get started").click();
     await absent(tour);
   }
   await visible(page.getByRole("main"));
@@ -346,99 +348,27 @@ async function comebackJourney() {
 async function onboardingJourney() {
   for (const mobile of [false, true]) {
     const { context, page } = await newPage(mobile);
-    await page.addInitScript(() => {
-      window.__worldBackdropGradients = 0;
-      const linear = CanvasRenderingContext2D.prototype.createLinearGradient;
-      CanvasRenderingContext2D.prototype.createLinearGradient = function (x0, y0, x1, y1) {
-        // The opaque vertical backdrop's geometry is unique to its fixed layer.
-        if (this.canvas.classList.contains("journey-world") &&
-            x0 === 0 && y0 === 0 && x1 === 0 && y1 === this.canvas.clientHeight) {
-          window.__worldBackdropGradients++;
-        }
-        return linear.call(this, x0, y0, x1, y1);
-      };
-    });
     await page.goto(WEB + "/get-started", { waitUntil: "domcontentloaded" });
     await button(page, "Continue as Guest").click();
-    const tour = page.locator(".workspace-tour");
-    await visible(tour.getByRole("heading", { name: "Welcome to StudyOS" }));
-    await visible(tour.getByText("Practice environment · Nothing is saved to your study records"));
-    const world = tour.locator("canvas.journey-world");
-    await visible(world);
-    assert.equal(await world.getAttribute("aria-hidden"), "true", "Motion scenery must be decorative");
-    const scenery = await world.evaluateHandle(node => node);
-    // Reduced motion must retain a real, stationary illustration, not a blank
-    // stage. Read a small sample rather than an expensive full canvas export.
-    const worldSample = () => world.evaluate(node => {
-      const ctx = node.getContext("2d");
-      return Array.from(ctx.getImageData(Math.floor(node.width / 3), Math.floor(node.height / 3), 16, 16).data);
-    });
-    await page.waitForFunction(() => {
-      const node = document.querySelector("canvas.journey-world");
-      return node && node.getContext("2d")?.getImageData(Math.floor(node.width / 3), Math.floor(node.height / 3), 1, 1).data[0] > 0;
-    });
-    const still = await worldSample();
-    assert(still.some((value, i) => i % 4 !== 3 && value > 0), "Cinematic stage must render");
-    await delay(200);
-    assert.deepEqual(await worldSample(), still, "Reduced-motion scenery must remain stationary");
-    const backdropCount = await page.evaluate(() => window.__worldBackdropGradients);
-    assert(backdropCount > 0, "Initial fixed backdrop gradient must be created");
+    const tour = page.getByRole("dialog", { name: "Welcome to StudyOS" });
+    await visible(tour);
+    await visible(tour.getByText("Guest data stays in this browser.", { exact: true }));
+    assert.equal(await tour.locator("canvas").count(), 0, "Onboarding must not mount a canvas");
+    assert.equal(await tour.getByRole("button").count(), 1, "Onboarding should require only one action");
     assert(await page.locator(".app-shell-v2").evaluate(node => node.inert), "Tour must make the workspace inert");
     assert.equal(await page.locator(".sf2-stage").count(), 0, "Streak celebration must not cover the tour");
     await assertNoOverflow(page);
-    await button(tour, "Review one topic To do").click();
-    assert.equal(await button(tour, "Review one topic Done").getAttribute("aria-pressed"), "true");
-    await tour.getByRole("textbox", { name: "Practice task title" }).fill("Practice test");
-    await button(tour, "Add practice task").click();
-    await button(tour, "Practice test To do").click();
-    await visible(tour.getByText("2 tasks checked off. That's progress."));
-    assert.equal(await page.evaluate(() => window.__worldBackdropGradients), backdropCount,
-      "Task practice redraws must reuse fixed gradients");
-    await button(tour, "Continue").click();
-    await visible(tour.getByRole("heading", { name: "Find your focus" }));
-    await visible(tour.getByText("Sign in to join live rooms.", { exact: false }));
-    assert(await world.evaluate((node, previous) => node === previous, scenery), "Scene cuts must preserve the continuous world canvas");
-    await button(tour, "Start practice").click();
-    await delay(1250);
-    await button(tour, "Pause").click();
-    await visible(tour.getByText("Paused", { exact: true }));
-    const remaining = await tour.getByRole("timer").textContent();
-    await delay(600);
-    assert.equal(await tour.getByRole("timer").textContent(), remaining, "Paused timer must not advance");
-    await button(tour, "Resume").click();
-    await visible(tour.getByText("Session complete", { exact: true }), 7000);
-    assert.equal(await page.evaluate(() => window.__worldBackdropGradients), backdropCount,
-      "Timer updates must reuse fixed gradients");
-    await button(tour, "Back").click();
-    await visible(tour.getByRole("heading", { name: "Welcome to StudyOS" }));
-    await visible(tour.getByText("2 tasks checked off. That's progress."));
-    await button(tour, "Continue").click();
-    await visible(tour.getByText("Session complete", { exact: true }));
-    await button(tour, "Continue").click();
-    await visible(tour.getByRole("heading", { name: "See how far you've come" }));
-    assert.equal(await tour.getByRole("progressbar", { name: "Tour progress" }).getAttribute("aria-valuenow"), "3");
-    assert.equal(await tour.locator(".journey-result-face strong").textContent(), "2/2");
-    assert(await world.evaluate((node, previous) => node === previous, scenery), "Recap must reuse the same visual world");
-    await scenery.dispose();
-    await button(tour, "Focus 5s").click();
-    assert.equal(await tour.locator(".journey-result-face strong").textContent(), "5s");
-    await visible(tour.getByText("Your guest study data stays in this browser.", { exact: false }));
-    if (!mobile) {
-      const previous = await world.evaluate(node => ({ width: node.width, height: node.height }));
-      await page.setViewportSize({ width: 1120, height: 860 });
-      await page.waitForFunction(({ previous, backdropCount }) => {
-        const node = document.querySelector("canvas.journey-world");
-        return node && (node.width !== previous.width || node.height !== previous.height) &&
-          window.__worldBackdropGradients > backdropCount;
-      }, { previous, backdropCount });
-      assert((await worldSample()).some((value, i) => i % 4 !== 3 && value > 0),
-        "Resized scenery must rebuild the fixed lights and remain visible");
-    }
-    await assertNoOverflow(page);
-    await button(tour, "Done").click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "workspace-tour-title");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Get started");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Get started");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Get started");
+    await button(tour, "Get started").click();
     await absent(tour);
     assert.equal(await page.evaluate(() => localStorage.getItem("studyos_onboarding_v1:guest")), "completed");
-    const practiceCounts = await page.evaluate(async () => {
+    const studyCounts = await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open("studyos_guest_db");
         request.onsuccess = () => resolve(request.result);
@@ -452,21 +382,22 @@ async function onboardingJourney() {
         })));
       } finally { db.close(); }
     });
-    assert.deepEqual(practiceCounts, [0, 0], "Practice activity must never be saved as real study data");
+    assert.deepEqual(studyCounts, [0, 0], "Onboarding must not create study records");
     await page.reload({ waitUntil: "domcontentloaded" });
     await visible(page.getByRole("main"));
     await absent(tour);
     await page.goto(WEB + "/app/settings?section=general", { waitUntil: "domcontentloaded" });
     await button(page, "Replay tour").click();
     await visible(tour);
-    if (mobile) await button(tour, "Skip tour").tap();
+    if (mobile) await page.locator(".workspace-tour-overlay").tap({ position: { x: 5, y: 5 } });
     else await page.keyboard.press("Escape");
     await absent(tour);
     await visible(button(page, "Replay tour"));
     assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Replay tour");
+    assert.equal(await page.evaluate(() => localStorage.getItem("studyos_onboarding_v1:guest")), "dismissed");
     await context.close();
   }
-  console.log("PASS interactive guest first-run tour, task practice, live timer, recap, isolated practice data, dismissal, replay and completion");
+  console.log("PASS single-screen guest onboarding, keyboard focus, no study data writes, dismissal, replay and completion");
 }
 
 async function existingGuestOnboardingJourney() {
